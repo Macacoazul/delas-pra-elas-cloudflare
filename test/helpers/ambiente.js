@@ -15,6 +15,7 @@ const CONFIG_BASE = {
   ],
   transportadoras: ['Correios', 'Jadlog'],
   mostrarOutras: false,
+  provedorPagamento: 'mercadopago', // os testes antigos são do Mercado Pago; os do Asaas pedem 'asaas'
   formaPagamento: 'pix', // os testes de Pix; os do checkout pedem 'checkout' (ou incluem peças)
   pixValidadeMin: 1440,
   siteUrl: 'https://loja-teste.workers.dev',
@@ -76,6 +77,7 @@ async function criarAmbiente({ semConfig = false, semCredenciais = false, config
     db.gravar('privado/credenciais', {
       melhorEnvio: { token: mocks.meToken, ambiente: 'sandbox', emailContato: 'contato@exemplo.com' },
       mercadoPago: { accessToken: mocks.mpToken, webhookSecret: mocks.mpSecret },
+      asaas: { apiKey: mocks.asChave, ambiente: 'sandbox', webhookToken: mocks.asToken },
       remetenteDocumento: CPF_LOJA,
     });
   }

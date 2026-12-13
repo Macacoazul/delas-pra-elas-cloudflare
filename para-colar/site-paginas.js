@@ -251,7 +251,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   },
   "/frete.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "6109febcebdbcfd4",
+    etag: "b650a54686bfbc51",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Página do frete (a que a cliente abre pelo link).
 
@@ -802,7 +802,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
       email.rotulo, email.el,
       cpf.rotulo, cpf.el,
       h('p', { class: 'pequeno' }, usaCheckout()
-        ? 'O CPF é usado só na etiqueta do envio. Os dados do cartão você digita na página segura do Mercado Pago — esta loja não vê nem guarda.'
+        ? 'O CPF é usado só na etiqueta do envio. Os dados do cartão você digita na página segura do ' + (estado.view && estado.view.checkout && estado.view.checkout.provedor === 'asaas' ? 'Asaas' : 'Mercado Pago') + ' — esta loja não vê nem guarda.'
         : 'O CPF é exigido pelo Pix e usado só neste pagamento e na etiqueta do envio.'),
       resumoEndereco,
       rua ? [rua.rotulo, rua.el] : null,
@@ -834,9 +834,15 @@ a.botao { display: block; text-align: center; text-decoration: none; }
 
   /* ---- passo 4 (checkout): pagar na página do Mercado Pago */
 
-  function enderecoDoPagamento(url) {
+  var NOME_DO_PROVEDOR = { asaas: 'Asaas', mercadopago: 'Mercado Pago' };
+
+  function enderecoDoPagamento(url, provedor) {
     var seguro = linkSeguro(url);
     try {
+      if (provedor === 'asaas') {
+        var u = new URL(seguro);
+        return seguro && u.protocol === 'https:' && !u.port && !u.username && !u.password && /^(www\\.|sandbox\\.)?asaas\\.com$/.test(u.hostname) ? seguro : '';
+      }
       return seguro && /(^|\\.)mercadopago\\.(com|com\\.br|com\\.ar|com\\.mx|com\\.co|com\\.pe|com\\.uy|com\\.ve|cl)$/.test(new URL(seguro).hostname) ? seguro : '';
     } catch (e) { return ''; }
   }
@@ -844,11 +850,12 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   function telaCheckout() {
     var v = estado.view;
     var c = v.checkout;
-    var destino = enderecoDoPagamento(c.url);
+    var destino = enderecoDoPagamento(c.url, c.provedor);
+    var nomeProv = NOME_DO_PROVEDOR[c.provedor] || 'Mercado Pago';
     var servico = v.servico ? v.servico.empresa + ' ' + v.servico.nome : 'Frete';
-    var parcelas = c.parcelasMax > 1
+    var parcelas = c.parcelasMax > 1 && c.provedor !== 'asaas'
       ? 'Cartão de crédito à vista ou em até ' + c.parcelasMax + 'x (confira na página os juros, se houver)'
-      : 'Cartão de crédito à vista';
+      : c.provedor === 'asaas' ? 'Cartão de crédito (confira na página as parcelas disponíveis)' : 'Cartão de crédito à vista';
     var vence = h('p', { class: 'pequeno' }, '');
     function atualizarContagem() {
       var resta = c.expiraEm - agoraServidor();
@@ -869,7 +876,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
         destino
           ? h('a', { class: 'botao', href: destino, rel: 'noopener' }, 'Pagar ' + brl(c.valorCentavos))
           : h('p', { class: 'erro', role: 'alert' }, 'Não foi possível abrir o pagamento. Peça um novo link para a loja.'),
-        h('p', { class: 'pequeno' }, 'Você será levada para a página segura do Mercado Pago. Depois do pagamento, volte para este link: ele mostra o andamento do seu pedido.'),
+        h('p', { class: 'pequeno' }, 'Você será levada para a página segura do ' + nomeProv + '. Depois do pagamento, volte para este link: ele mostra o andamento do seu pedido.'),
         vence,
       ),
       h('div', { class: 'aviso', role: 'status' }, 'Assim que o pagamento for aprovado, esta página muda sozinha. Pode deixar aberta.'),

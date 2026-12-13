@@ -63,6 +63,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
     transportadoras: config.transportadoras.join(', '),
     mostrarOutras: !!config.mostrarOutras,
     pixMin: config.pixValidadeMin,
+    provedorPagamento: config.provedorPagamento === 'mercadopago' ? 'mercadopago' : 'asaas',
     formaPagamento: config.formaPagamento === 'pix' ? 'pix' : 'checkout',
     parcelasMax: String(config.parcelasMax || 3),
     parcelasAPartirDe: paraCampo(config.parcelasAPartirDe === undefined ? 120 : config.parcelasAPartirDe),
@@ -144,6 +145,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
       transportadoras,
       mostrarOutras: d.mostrarOutras,
       pixValidadeMin: d.pixMin,
+      provedorPagamento: d.provedorPagamento,
       formaPagamento: d.formaPagamento,
       parcelasMax: Number(d.parcelasMax),
       parcelasAPartirDe: lerNumero(d.parcelasAPartirDe),
@@ -220,30 +222,51 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
       <Interruptor ligado={d.mostrarOutras} onMudar={(v) => mudar('mostrarOutras', v)} titulo="Mostrar também outras transportadoras" ajuda="Se desligado, só aparecem as de cima." />
 
       <Campo
-        rotulo="Como a cliente paga"
-        ajuda="Página do Mercado Pago: a cliente escolhe Pix, cartão de crédito (à vista ou parcelado) ou débito, e pode pagar as peças junto com o frete. Só Pix: cobra apenas o frete, com o QR Code aqui no link. Links com peças sempre usam a página do Mercado Pago."
+        rotulo="Quem recebe o pagamento"
+        ajuda="Asaas: a cliente abre a fatura do Asaas e escolhe Pix, cartão de crédito ou débito; as peças podem ir junto com o frete. Mercado Pago: a versão anterior (Pix ou página do Mercado Pago). Links já enviados continuam no provedor em que foram criados."
       >
-        <div style={S.segmento} role="group" aria-label="Como a cliente paga">
-          {[['checkout', 'Pix, crédito e débito'], ['pix', 'Só Pix (só frete)']].map(([v, nome]) => (
-            <button key={v} style={{ ...S.segBtn, ...(d.formaPagamento === v ? S.segOn : {}) }} onClick={() => mudar('formaPagamento', v)} aria-pressed={d.formaPagamento === v}>
+        <div style={S.segmento} role="group" aria-label="Quem recebe o pagamento">
+          {[['asaas', 'Asaas'], ['mercadopago', 'Mercado Pago']].map(([v, nome]) => (
+            <button key={v} style={{ ...S.segBtn, ...(d.provedorPagamento === v ? S.segOn : {}) }} onClick={() => mudar('provedorPagamento', v)} aria-pressed={d.provedorPagamento === v}>
               {nome}
             </button>
           ))}
         </div>
       </Campo>
-      <Campo
-        rotulo="Parcelas no cartão de crédito (até)"
-        ajuda="Para parcelar SEM acréscimo para a cliente, ative “parcelamento sem juros” na sua conta do Mercado Pago (você escolhe quantas vezes). Aqui você só limita o máximo que a página oferece."
-      >
-        <select style={S.input} value={d.parcelasMax} onChange={(e) => mudar('parcelasMax', e.target.value)}>
-          {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) => (
-            <option key={n} value={String(n)}>{n === 1 ? 'Só à vista' : `${n}x`}</option>
-          ))}
-        </select>
-      </Campo>
-      <Campo rotulo="Parcelar só a partir de (R$)" ajuda="Abaixo desse total do pedido a página oferece apenas pagamento à vista. Exemplo: 120.">
-        <input style={S.input} inputMode="decimal" value={d.parcelasAPartirDe} onChange={(e) => mudar('parcelasAPartirDe', e.target.value)} />
-      </Campo>
+      {d.provedorPagamento === 'mercadopago' && (
+        <>
+          <Campo
+            rotulo="Como a cliente paga"
+            ajuda="Página do Mercado Pago: a cliente escolhe Pix, cartão de crédito (à vista ou parcelado) ou débito, e pode pagar as peças junto com o frete. Só Pix: cobra apenas o frete, com o QR Code aqui no link. Links com peças sempre usam a página do Mercado Pago."
+          >
+            <div style={S.segmento} role="group" aria-label="Como a cliente paga">
+              {[['checkout', 'Pix, crédito e débito'], ['pix', 'Só Pix (só frete)']].map(([v, nome]) => (
+                <button key={v} style={{ ...S.segBtn, ...(d.formaPagamento === v ? S.segOn : {}) }} onClick={() => mudar('formaPagamento', v)} aria-pressed={d.formaPagamento === v}>
+                  {nome}
+                </button>
+              ))}
+            </div>
+          </Campo>
+          <Campo
+            rotulo="Parcelas no cartão de crédito (até)"
+            ajuda="Para parcelar SEM acréscimo para a cliente, ative “parcelamento sem juros” na sua conta do Mercado Pago (você escolhe quantas vezes). Aqui você só limita o máximo que a página oferece."
+          >
+            <select style={S.input} value={d.parcelasMax} onChange={(e) => mudar('parcelasMax', e.target.value)}>
+              {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) => (
+                <option key={n} value={String(n)}>{n === 1 ? 'Só à vista' : `${n}x`}</option>
+              ))}
+            </select>
+          </Campo>
+          <Campo rotulo="Parcelar só a partir de (R$)" ajuda="Abaixo desse total do pedido a página oferece apenas pagamento à vista. Exemplo: 120.">
+            <input style={S.input} inputMode="decimal" value={d.parcelasAPartirDe} onChange={(e) => mudar('parcelasAPartirDe', e.target.value)} />
+          </Campo>
+        </>
+      )}
+      {d.provedorPagamento === 'asaas' && (
+        <p style={S.ajuda}>
+          No Asaas, as formas de pagamento e o parcelamento no cartão seguem o que estiver habilitado na sua conta do Asaas; esta tela não controla as parcelas. O link vale até o fim do dia do vencimento (o Asaas trabalha com dias).
+        </p>
+      )}
 
       <Campo rotulo="Quanto tempo o link de pagamento fica valendo" ajuda="Depois disso a cliente gera outro pagamento pelo mesmo link.">
         <select style={S.input} value={d.pixMin} onChange={(e) => mudar('pixMin', Number(e.target.value))}>
@@ -255,7 +278,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
 
       <Campo
         rotulo="Endereço do seu site"
-        ajuda="Igual aparece no navegador, começando com https://. Vai nos links da cliente e é por ele que o Mercado Pago avisa quando o Pix cai."
+        ajuda="Igual aparece no navegador, começando com https://. Vai nos links da cliente e é por ele que o Asaas (ou o Mercado Pago) avisa quando o pagamento cai."
       >
         <input style={S.input} inputMode="url" autoCapitalize="none" placeholder="https://delas-fretes.seu-usuario.workers.dev" value={d.siteUrl} onChange={(e) => mudar('siteUrl', e.target.value)} />
       </Campo>
@@ -326,7 +349,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
   );
 }
 
-/* ── Conexões: Melhor Envio e Mercado Pago ────────────────── */
+/* ── Conexões: Melhor Envio, Asaas e Mercado Pago ─────────── */
 function Selo({ ok, children }) {
   return (
     <span style={{ display: 'inline-block', fontSize: 12, padding: '3px 9px', borderRadius: 20, background: ok ? t.greenSoft : t.amberSoft, color: ok ? t.green : t.amber }}>
@@ -343,6 +366,8 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
   const [meEmail, setMeEmail] = useState(cred ? cred.melhorEnvio.emailContato || '' : '');
   const [mpToken, setMpToken] = useState('');
   const [mpSegredo, setMpSegredo] = useState('');
+  const [asChave, setAsChave] = useState('');
+  const [asToken, setAsToken] = useState('');
   const [documento, setDocumento] = useState('');
   const [ocupado, setOcupado] = useState('');
   const [teste, setTeste] = useState(null);
@@ -368,19 +393,25 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
   const webhook = `${(config.siteUrl || window.location.origin).replace(/\/+$/, '')}/api/mp/webhook`;
   const me = status && status.melhorEnvio;
   const mp = status && status.mercadoPago;
+  const as = status && status.asaas;
+  const webhookAsaas = `${(config.siteUrl || window.location.origin).replace(/\/+$/, '')}/api/asaas/webhook`;
 
   const salvar = async () => {
-    const entrada = { melhorEnvio: { ambiente }, mercadoPago: {} };
+    const entrada = { melhorEnvio: { ambiente }, mercadoPago: {}, asaas: {} };
     if (meToken.trim()) entrada.melhorEnvio.token = meToken;
     if (meEmail.trim()) entrada.melhorEnvio.emailContato = meEmail.trim();
     if (mpToken.trim()) entrada.mercadoPago.accessToken = mpToken;
     if (mpSegredo.trim()) entrada.mercadoPago.webhookSecret = mpSegredo;
+    if (asChave.trim()) entrada.asaas.apiKey = asChave;
+    if (asToken.trim()) entrada.asaas.webhookToken = asToken;
     if (documento.trim()) entrada.remetenteDocumento = documento;
     const novo = await chamar('salvarCredenciais', entrada);
     // Os segredos digitados saem da tela assim que o servidor guarda.
     setMeToken('');
     setMpToken('');
     setMpSegredo('');
+    setAsChave('');
+    setAsToken('');
     setDocumento('');
     setStatus(novo);
     onCred(novo);
@@ -423,7 +454,7 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
   return (
     <Folha titulo="Conexões" onClose={onClose}>
       <p style={{ ...S.subtitulo, lineHeight: 1.5 }}>
-        Aqui você liga o Melhor Envio (frete e etiqueta) e o Mercado Pago (Pix do frete). Os códigos ficam guardados só no servidor:
+        Aqui você liga o Melhor Envio (frete e etiqueta) e o Asaas ou o Mercado Pago (recebimento do pagamento). Os códigos ficam guardados só no servidor:
         depois de salvar, eles não voltam para a tela.
       </p>
       {!status && !erro && <p style={S.ajuda}>Carregando…</p>}
@@ -476,7 +507,50 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
       </div>
 
       <div style={S.bloco}>
-        <p style={S.blocoTitulo}>Mercado Pago</p>
+        <p style={S.blocoTitulo}>Asaas (Pix, crédito e débito)</p>
+        {as && (
+          <div style={{ marginBottom: 6 }}>
+            <Selo ok={as.configurado}>{as.configurado ? `Chave salva ${as.final}` : 'Sem chave'}</Selo>{' '}
+            {as.configurado && <Selo ok={as.ambiente === 'producao'}>{as.ambiente === 'producao' ? 'produção' : 'teste (sandbox)'}</Selo>}{' '}
+            <Selo ok={as.webhookConfigurado}>{as.webhookConfigurado ? 'aviso automático ligado' : 'sem aviso automático'}</Selo>
+          </div>
+        )}
+        {as && as.provedorAtivo !== 'asaas' && <div style={S.caixaAviso}>O Asaas está salvo, mas o provedor ativo em Ajustes é o Mercado Pago.</div>}
+        <label style={{ ...S.label, marginTop: 10 }}>Chave da API {as && as.configurado ? '(deixe vazio para manter a atual)' : ''}</label>
+        <input
+          style={S.input}
+          type="password"
+          autoComplete="new-password"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={asChave}
+          onChange={(e) => setAsChave(e.target.value)}
+          placeholder="$aact_prod_… ou $aact_hmlg_…"
+        />
+        <p style={S.ajuda}>
+          No Asaas: Menu do perfil → Integrações → Chaves de API → gerar chave. A chave que começa com $aact_hmlg_ é do teste (sandbox) e a $aact_prod_ é a valendo; o ambiente é reconhecido pela própria chave.
+        </p>
+
+        <label style={S.label}>Token do aviso automático (webhook)</label>
+        <input style={S.input} type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} value={asToken} onChange={(e) => setAsToken(e.target.value)} placeholder="Invente uma frase de 32+ letras e números, sem espaços" />
+        <p style={S.ajuda}>
+          No Asaas, em Integrações → Webhooks, crie um webhook com este endereço, versão da API v3, e cole nele o mesmo token que você digitou acima. Marque os eventos de cobrança (Pagamento confirmado/recebido, estornado, excluído):
+        </p>
+        <LinhaCopiavel texto={webhookAsaas} onCopiado={(ok) => onFlash(ok ? 'Endereço copiado' : 'Não consegui copiar')} />
+        {as && as.configurado && (
+          <button style={{ ...S.linkBtn, paddingLeft: 0, color: t.rose }} onClick={() => remover('asaasChave', 'Chave do Asaas removida')}>
+            Remover a chave salva
+          </button>
+        )}
+        {as && as.webhookConfigurado && (
+          <button style={{ ...S.linkBtn, paddingLeft: 0, color: t.rose }} onClick={() => remover('asaasWebhook', 'Token do aviso removido')}>
+            Remover o token do aviso
+          </button>
+        )}
+      </div>
+
+      <div style={S.bloco}>
+        <p style={S.blocoTitulo}>Mercado Pago (alternativa)</p>
         {mp && (
           <div style={{ marginBottom: 6 }}>
             <Selo ok={mp.configurado}>{mp.configurado ? `Credencial salva ${mp.final}` : 'Sem credencial'}</Selo>{' '}
@@ -521,7 +595,7 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
 
       {teste && (
         <div style={{ marginTop: 14 }} ref={resultadoRef}>
-          {[['Melhor Envio', teste.melhorEnvio], ['Mercado Pago', teste.mercadoPago]].map(([nome, r]) => (
+          {[['Melhor Envio', teste.melhorEnvio], ['Asaas', teste.asaas], ['Mercado Pago', teste.mercadoPago]].filter(([, r]) => r).map(([nome, r]) => (
             <div key={nome} style={r.ok ? S.caixaOk : S.caixaErro}>
               <strong>{r.ok ? '✓' : '✗'} {nome}:</strong> {r.mensagem}
             </div>

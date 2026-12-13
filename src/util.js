@@ -107,6 +107,7 @@ function limparParaLog(s) {
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [oculto]')
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[jwt oculto]')
     .replace(/(APP_USR|TEST)-[A-Za-z0-9-]{12,}/g, '$1-[oculto]')
+    .replace(/\$aact_[A-Za-z0-9_]+_[A-Za-z0-9_=:+/.-]{8,}/g, '$aact_[oculto]')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[cpf oculto]')
     .slice(0, 400);
 }

@@ -7,6 +7,7 @@
  */
 import * as ME from './melhor-envio.js';
 import * as MP from './mercado-pago.js';
+import * as AS from './asaas.js';
 import * as U from './util.js';
 import { deBase64 } from './cripto.js';
 import { ErroNegocio, lerConfig, lerCredenciais } from './dados.js';
@@ -63,6 +64,13 @@ async function status(ctx) {
       producao: c.mp.accessToken ? c.mp.accessToken.startsWith('APP_USR-') : null,
       webhookConfigurado: !!c.mp.webhookSecret,
     },
+    asaas: {
+      configurado: !!c.asaas.apiKey,
+      final: finalDe(c.asaas.apiKey),
+      ambiente: c.asaas.ambiente,
+      webhookConfigurado: !!c.asaas.webhookToken,
+      provedorAtivo: cfg.provedorPagamento,
+    },
     remetenteDocumentoConfigurado: !!c.remetenteDocumento,
     origemCepConfigurado: !!cfg.origemCep,
     escoposNecessarios: ESCOPOS_NECESSARIOS,
@@ -86,6 +94,7 @@ async function salvar(ctx, entrada) {
   const atual = (await ref.get()).data() || {};
   const me = { ...(atual.melhorEnvio || {}) };
   const mp = { ...(atual.mercadoPago || {}) };
+  const asaas = { ...(atual.asaas || {}) };
   let doc = atual.remetenteDocumento || '';
   const e = entrada || {};
   const agora = ctx.now();
@@ -123,6 +132,24 @@ async function salvar(ctx, entrada) {
       mp.webhookSecret = t;
     }
   }
+  if (e.asaas) {
+    const x = e.asaas;
+    if (x.apiKey !== undefined && String(x.apiKey).trim() !== '') {
+      const t = limparToken(x.apiKey, 400);
+      const amb = AS.ambienteDaChave(t);
+      if (!amb || !/^\$aact_(prod|hmlg)_[A-Za-z0-9_=:+/.-]{20,}$/.test(t)) {
+        throw new ErroNegocio('token_invalido', 'A chave da API do Asaas começa com $aact_prod_ (produção) ou $aact_hmlg_ (teste). Copie de novo, inteira.');
+      }
+      asaas.apiKey = t;
+      asaas.ambiente = amb; // o ambiente vem da própria chave: não dá para misturar teste com produção
+      asaas.salvoEm = agora;
+    }
+    if (x.webhookToken !== undefined && String(x.webhookToken).trim() !== '') {
+      const t = limparToken(x.webhookToken, 255);
+      if (t.length < 32) throw new ErroNegocio('segredo_invalido', 'O token do aviso do Asaas precisa ter de 32 a 255 caracteres, sem espaços.');
+      asaas.webhookToken = t;
+    }
+  }
   if (e.remetenteDocumento !== undefined && String(e.remetenteDocumento).trim() !== '') {
     const d = U.digitos(e.remetenteDocumento);
     if (!(U.cpfValido(d) || U.cnpjValido(d))) throw new ErroNegocio('documento_invalido', 'CPF ou CNPJ de quem envia está inválido.');
@@ -133,17 +160,23 @@ async function salvar(ctx, entrada) {
     if (chave === 'melhorEnvioToken') delete me.token;
     else if (chave === 'mercadoPagoToken') delete mp.accessToken;
     else if (chave === 'mercadoPagoWebhook') delete mp.webhookSecret;
+    else if (chave === 'asaasChave') delete asaas.apiKey;
+    else if (chave === 'asaasWebhook') delete asaas.webhookToken;
   }
 
-  await ref.set({ melhorEnvio: me, mercadoPago: mp, remetenteDocumento: doc, atualizadoEm: agora });
+  await ref.set({ melhorEnvio: me, mercadoPago: mp, asaas, remetenteDocumento: doc, atualizadoEm: agora });
   return status(ctx);
 }
 
 async function testar(ctx) {
   const c = await lerCredenciais(ctx);
   const cfg = await lerConfig(ctx);
-  const [me, mp] = await Promise.all([ME.testar(ctx, c.me, cfg.origemCep), MP.testar(ctx, c.mp)]);
-  return { melhorEnvio: me, mercadoPago: mp };
+  const [me, mp, asaas] = await Promise.all([
+    ME.testar(ctx, c.me, cfg.origemCep),
+    c.mp.accessToken || !c.asaas.apiKey ? MP.testar(ctx, c.mp) : Promise.resolve({ ok: false, mensagem: 'Não usado (o Asaas é o provedor).' }),
+    c.asaas.apiKey || !c.mp.accessToken ? AS.testar(ctx, c.asaas) : Promise.resolve({ ok: false, mensagem: 'Não usado.' }),
+  ]);
+  return { melhorEnvio: me, mercadoPago: mp, asaas };
 }
 
 export { status, salvar, testar, lerJwt, limparToken };

@@ -124,6 +124,7 @@ function limparParaLog(s) {
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [oculto]')
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[jwt oculto]')
     .replace(/(APP_USR|TEST)-[A-Za-z0-9-]{12,}/g, '$1-[oculto]')
+    .replace(/\$aact_[A-Za-z0-9_]+_[A-Za-z0-9_=:+/.-]{8,}/g, '$aact_[oculto]')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[cpf oculto]')
     .slice(0, 400);
 }
@@ -278,7 +279,7 @@ export const config_js = (() => {
  *   ROTINA_LIMITE            quantos fretes a rotina confere por execução (1 a 40; padrão 20).
  *   ENDERECOS_DE_TESTE       só para testes automáticos; só aceita endereços da própria máquina (loopback).
  */
-const CHAVES_DE_TESTE = ['viacep', 'mp', 'meSandbox', 'meProducao'];
+const CHAVES_DE_TESTE = ['viacep', 'mp', 'asaasSandbox', 'asaasProducao', 'meSandbox', 'meProducao'];
 const SEGREDO_MINIMO = 20;
 
 /** Só http://127.0.0.1, localhost e [::1]: um endereço de teste jamais pode apontar para a internet. */
@@ -405,7 +406,11 @@ function mensagemDeErro(body) {
       if (c && typeof c.description === 'string') partes.push(c.description);
     }
   }
-  if (body.errors && typeof body.errors === 'object') {
+  if (Array.isArray(body.errors)) {
+    for (const e of body.errors) {
+      if (e && typeof e.description === 'string') partes.push(e.description);
+    }
+  } else if (body.errors && typeof body.errors === 'object') {
     for (const [campo, msgs] of Object.entries(body.errors)) {
       const t = Array.isArray(msgs) ? msgs.filter((m) => typeof m === 'string').join(' ') : String(msgs);
       partes.push(`${campo}: ${t}`);
@@ -510,6 +515,7 @@ function normalizarConfig(raw) {
     transportadoras: transportadoras.length ? transportadoras : ['Correios', 'Jadlog'],
     mostrarOutras: c.mostrarOutras === true,
     pixValidadeMin: Math.round(numeroEntre(c.pixValidadeMin, 30, 43200, 1440)),
+    provedorPagamento: c.provedorPagamento === 'mercadopago' ? 'mercadopago' : 'asaas',
     formaPagamento: c.formaPagamento === 'pix' ? 'pix' : 'checkout',
     parcelasMax: Math.round(numeroEntre(c.parcelasMax, 1, 12, 3)),
     parcelasAPartirDe: numeroEntre(c.parcelasAPartirDe, 0, 10000, 120),
@@ -534,6 +540,7 @@ async function lerCredenciais(ctx) {
   const d = s.exists ? s.data() : {};
   const me = d.melhorEnvio || {};
   const mp = d.mercadoPago || {};
+  const asaas = d.asaas || {};
   return {
     me: {
       token: typeof me.token === 'string' ? me.token : '',
@@ -543,6 +550,11 @@ async function lerCredenciais(ctx) {
     mp: {
       accessToken: typeof mp.accessToken === 'string' ? mp.accessToken : '',
       webhookSecret: typeof mp.webhookSecret === 'string' ? mp.webhookSecret : '',
+    },
+    asaas: {
+      apiKey: typeof asaas.apiKey === 'string' ? asaas.apiKey : '',
+      ambiente: asaas.ambiente === 'producao' ? 'producao' : 'sandbox',
+      webhookToken: typeof asaas.webhookToken === 'string' ? asaas.webhookToken : '',
     },
     remetenteDocumento: digitos(d.remetenteDocumento),
   };

@@ -50,13 +50,13 @@ Faixas vermelhas dentro do frete são **alertas**: valor diferente, pagamento em
 ## Ajustes e Conexões
 
 - **Ajustes**: CEP de onde você envia, as **caixas** (altura, largura, comprimento), quem envia (vai na etiqueta), transportadoras, **como a cliente paga** (Pix, crédito e débito, ou só Pix com cobrança só do frete), **até quantas parcelas** e **a partir de quanto parcelar**, quanto tempo o link de pagamento vale e o texto da mensagem do link. Mude as medidas aqui quando mudar de embalagem.
-- **Conexões**: onde ficam o Melhor Envio e o Mercado Pago. Mostra se estão ligados, quando o token do Melhor Envio vence e o resultado do teste. Os tokens ficam guardados criptografados e nunca voltam para a tela.
+- **Conexões**: onde ficam o Melhor Envio, o Asaas e o Mercado Pago. Mostra se estão ligados, quando o token do Melhor Envio vence e o resultado do teste. Os tokens ficam guardados criptografados e nunca voltam para a tela.
 - **Conta** (menu do app): trocar a senha, cadastrar/remover a equipe, restaurar o backup antigo e sair.
 
 ## Dicas
 
 - **Peso certo**: o frete é calculado com o peso e as medidas que você informar. Se a transportadora medir diferente, pode cobrar a diferença.
-- **Cancelar um link** só é possível antes de a cliente pagar. Depois de pago, devolva o valor pelo Mercado Pago (a etiqueta e o status das peças você ajusta à mão). Se um pagamento chegar de um link cancelado, aparece um alerta.
+- **Cancelar um link** só é possível antes de a cliente pagar. Depois de pago, devolva o valor pelo painel do Asaas (ou do Mercado Pago) (a etiqueta e o status das peças você ajusta à mão). Se um pagamento chegar de um link cancelado, aparece um alerta.
 - **Uma cobrança por peça:** evite criar dois links com as mesmas peças; as peças só são marcadas como pagas quando um deles é pago, e o outro ainda poderia ser pago.
 - Se a cliente errar o CEP, ela pode tocar em **Trocar CEP** no próprio link.
 - O link é de uma única remessa e é secreto: quem tem o link vê o nome, o pacote e o andamento (nunca o CPF).

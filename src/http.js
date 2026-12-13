@@ -72,7 +72,11 @@ function mensagemDeErro(body) {
       if (c && typeof c.description === 'string') partes.push(c.description);
     }
   }
-  if (body.errors && typeof body.errors === 'object') {
+  if (Array.isArray(body.errors)) {
+    for (const e of body.errors) {
+      if (e && typeof e.description === 'string') partes.push(e.description);
+    }
+  } else if (body.errors && typeof body.errors === 'object') {
     for (const [campo, msgs] of Object.entries(body.errors)) {
       const t = Array.isArray(msgs) ? msgs.filter((m) => typeof m === 'string').join(' ') : String(msgs);
       partes.push(`${campo}: ${t}`);

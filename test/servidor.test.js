@@ -281,12 +281,13 @@ test('permissões: o nível de acesso de cada rota é exatamente este (mexer na 
       ['POST', '/api/frete/:token/cotar', 'publica'],
       ['POST', '/api/frete/:token/pagar', 'publica'],
       ['POST', '/api/mp/webhook', 'publica'],
+      ['POST', '/api/asaas/webhook', 'publica'],
     ],
   );
   // Só a cliente (com o link) e o Mercado Pago ficam fora da conferência de origem do pedido.
   assert.deepEqual(
     ROTAS.filter((r) => r.externa).map((r) => `${r.metodo} ${r.caminho}`),
-    ['GET /api/frete/:token', 'GET /api/frete/:token/status', 'POST /api/frete/:token/cotar', 'POST /api/frete/:token/pagar', 'POST /api/mp/webhook'],
+    ['GET /api/frete/:token', 'GET /api/frete/:token/status', 'POST /api/frete/:token/cotar', 'POST /api/frete/:token/pagar', 'POST /api/mp/webhook', 'POST /api/asaas/webhook'],
   );
 });
 

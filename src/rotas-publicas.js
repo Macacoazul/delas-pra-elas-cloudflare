@@ -27,6 +27,11 @@ async function tratar(ctx, req) {
       return await Fretes.tratarWebhookMp(ctx, { headers: req.headers || {}, query: req.query || {}, body: exigirObjeto(req.body) });
     }
 
+    if (caminho === '/api/asaas/webhook') {
+      if (metodo !== 'POST') return { http: 405, corpo: { erro: 'Método não permitido.' } };
+      return await Fretes.tratarWebhookAsaas(ctx, { headers: req.headers || {}, body: exigirObjeto(req.body) });
+    }
+
     if (m) {
       const token = m[1];
       const acao = m[2] || '';

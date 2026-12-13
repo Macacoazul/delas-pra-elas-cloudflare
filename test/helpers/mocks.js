@@ -22,6 +22,13 @@ class Mocks {
     this.meToken = 'ME-TOKEN-DE-TESTE-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     this.mpToken = 'APP_USR-1234567890123456-101010-abcdefabcdefabcdefabcdefabcdefab-123456789';
     this.mpSecret = 'segredo-do-webhook-de-teste-0123456789abcdef';
+    this.asChave = '$aact_hmlg_000MzkwODA2MWY2OGM3MWRlMDU2NWM3MzJlNzZmNGZhZGY6OjAwMDAwMDAwMDAwMDAwMDAwMDAwOjokYWFjaF8x';
+    this.asToken = 'token-do-aviso-asaas-0123456789abcdefghij';
+    this.asClientes = new Map();
+    this.asPagamentos = new Map();
+    this.proximoAs = 1;
+    this.asValorErrado = false;
+    this.asFaturaEstranha = false;
     this.saldo = 1000000; // centavos
     this.orders = new Map();
     this.pagamentos = new Map();
@@ -44,7 +51,7 @@ class Mocks {
   }
 
   get urls() {
-    return { viacep: `${this.base}/viacep`, meSandbox: `${this.base}/me`, meProducao: `${this.base}/me`, mp: `${this.base}/mp` };
+    return { viacep: `${this.base}/viacep`, meSandbox: `${this.base}/me`, meProducao: `${this.base}/me`, mp: `${this.base}/mp`, asaasSandbox: `${this.base}/as`, asaasProducao: `${this.base}/as` };
   }
 
   async iniciar() {
@@ -137,6 +144,90 @@ class Mocks {
     return { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': requestId };
   }
 
+  /* ----- Asaas ----- */
+  _asaas(req, caminho, url, corpo, responder) {
+    if (req.headers.authorization) return responder(401, { errors: [{ code: 'invalid_access_token', description: 'Autenticação por Bearer não é aceita no Asaas.' }] });
+    if (req.headers.access_token !== this.asChave) return responder(401, { errors: [{ code: 'invalid_access_token', description: 'A chave de API fornecida é inválida' }] });
+    if (!req.headers['user-agent'] || /^(node|undici)/i.test(req.headers['user-agent'])) return responder(403, { errors: [{ code: 'user_agent_required', description: 'User-Agent obrigatório' }] });
+
+    if (req.method === 'GET' && caminho === '/customers') {
+      const cpf = url.searchParams.get('cpfCnpj');
+      const achados = [...this.asClientes.values()].filter((c) => !cpf || c.cpfCnpj === cpf);
+      return responder(200, { object: 'list', data: achados.slice(0, 1), totalCount: achados.length });
+    }
+    if (req.method === 'POST' && caminho === '/customers') {
+      const b = corpo || {};
+      if (!b.name || !/^\d{11}$|^\d{14}$/.test(String(b.cpfCnpj))) return responder(400, { errors: [{ code: 'invalid_object', description: 'name e cpfCnpj são obrigatórios' }] });
+      const id = `cus_${String(this.proximoAs).padStart(12, '0')}`;
+      this.proximoAs += 1;
+      const c = { id, name: b.name, cpfCnpj: b.cpfCnpj, email: b.email || '' };
+      this.asClientes.set(id, c);
+      return responder(200, { object: 'customer', ...c });
+    }
+    if (req.method === 'POST' && caminho === '/payments') {
+      if (this._falhar('asaas')) return responder(500, { errors: [{ code: 'internal', description: 'erro interno' }] });
+      const b = corpo || {};
+      const erros = [];
+      if (!this.asClientes.has(b.customer)) erros.push('customer inválido');
+      if (b.billingType !== 'UNDEFINED') erros.push('billingType deve ser UNDEFINED para a cliente escolher');
+      if (!(typeof b.value === 'number' && b.value > 0)) erros.push('value inválido');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate))) erros.push('dueDate inválida');
+      if (!/^DPE-[A-Za-z0-9]{20}$/.test(String(b.externalReference))) erros.push('externalReference inesperada');
+      if (erros.length) return responder(400, { errors: erros.map((d) => ({ code: 'invalid_object', description: d })) });
+      const id = `pay_${String(this.proximoAs).padStart(16, '0')}`;
+      this.proximoAs += 1;
+      const pag = {
+        object: 'payment',
+        id,
+        customer: b.customer,
+        status: 'PENDING',
+        billingType: 'UNDEFINED',
+        value: this.asValorErrado ? b.value + 1 : b.value,
+        dueDate: b.dueDate,
+        externalReference: b.externalReference,
+        description: b.description,
+        invoiceUrl: this.asFaturaEstranha ? `https://asaas.com.golpe.example/i/${id}` : `https://sandbox.asaas.com/i/${id}`,
+        deleted: false,
+      };
+      this.asPagamentos.set(id, pag);
+      return responder(200, pag);
+    }
+    if (req.method === 'GET' && caminho === '/payments') {
+      const ref = url.searchParams.get('externalReference');
+      const lista = [...this.asPagamentos.values()].filter((p) => !p.deleted && (!ref || p.externalReference === ref));
+      return responder(200, { object: 'list', data: lista, totalCount: lista.length });
+    }
+    const m = caminho.match(/^\/payments\/([^/]+)$/);
+    if (m) {
+      const p = this.asPagamentos.get(m[1]);
+      if (!p) return responder(404, { errors: [{ code: 'invalid_object', description: 'Pagamento não encontrado' }] });
+      if (req.method === 'GET') return responder(200, p);
+      if (req.method === 'DELETE') {
+        if (['RECEIVED', 'CONFIRMED'].includes(p.status)) return responder(400, { errors: [{ code: 'invalid_action', description: 'Cobrança já paga não pode ser excluída' }] });
+        p.deleted = true;
+        return responder(200, { deleted: true, id: p.id });
+      }
+    }
+    return responder(404, { errors: [{ code: 'not_found', description: 'rota desconhecida' }] });
+  }
+
+  /** Simula a cliente pagando (ou algo acontecendo) na fatura do Asaas. */
+  pagarFatura(id, { status = 'CONFIRMED', valor = null } = {}) {
+    const p = this.asPagamentos.get(id);
+    p.status = status;
+    if (valor !== null) p.value = valor;
+    return p;
+  }
+
+  ultimaFatura() {
+    return [...this.asPagamentos.values()].pop();
+  }
+
+  /** Corpo de aviso no formato do Asaas. */
+  avisoAsaas(evento, pagamento, idEvento = `evt_${Math.random().toString(36).slice(2)}`) {
+    return { id: idEvento, event: evento, dateCreated: '2026-12-13 10:00:00', payment: { object: 'payment', id: pagamento.id, status: pagamento.status, externalReference: pagamento.externalReference, value: pagamento.value } };
+  }
+
   /* ----- servidor ----- */
   _rotear(req, res) {
     const partes = [];
@@ -151,7 +242,7 @@ class Mocks {
       }
       const url = new URL(req.url, this.base);
       const caminho = url.pathname;
-      const servico = caminho.startsWith('/viacep') ? 'viacep' : caminho.startsWith('/me') ? 'melhorenvio' : caminho.startsWith('/mp') ? 'mercadopago' : 'outro';
+      const servico = caminho.startsWith('/viacep') ? 'viacep' : caminho.startsWith('/me') ? 'melhorenvio' : caminho.startsWith('/mp') ? 'mercadopago' : caminho.startsWith('/as') ? 'asaas' : 'outro';
       this.chamadas.push({ servico, metodo: req.method, caminho, headers: req.headers, corpo });
       const responder = (status, obj) => {
         res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -161,6 +252,7 @@ class Mocks {
         if (servico === 'viacep') return this._viacep(caminho, responder);
         if (servico === 'melhorenvio') return this._me(req, caminho.slice(3), corpo, responder);
         if (servico === 'mercadopago') return this._mp(req, caminho.slice(3), corpo, responder);
+        if (servico === 'asaas') return this._asaas(req, caminho.slice(3), url, corpo, responder);
         return responder(404, { message: 'rota desconhecida' });
       } catch (e) {
         return responder(500, { message: `erro no simulador: ${e.message}` });

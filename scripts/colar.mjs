@@ -47,8 +47,8 @@ export const CAMADAS = [
   },
   {
     arquivo: 'servicos.js',
-    resumo: 'A conversa com os serviços de fora (CEP, Melhor Envio, Mercado Pago) e o cofre das chaves de acesso deles.',
-    modulos: ['viacep', 'melhor-envio', 'mercado-pago', 'credenciais'],
+    resumo: 'A conversa com os serviços de fora (CEP, Melhor Envio, Asaas, Mercado Pago) e o cofre das chaves de acesso deles.',
+    modulos: ['viacep', 'melhor-envio', 'mercado-pago', 'asaas', 'credenciais'],
   },
   {
     arquivo: 'negocio.js',

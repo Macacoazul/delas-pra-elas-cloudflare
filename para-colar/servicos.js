@@ -1,11 +1,12 @@
 /**
  * Delas pra Elas — servicos.js
- * A conversa com os serviços de fora (CEP, Melhor Envio, Mercado Pago) e o cofre das chaves de acesso deles.
+ * A conversa com os serviços de fora (CEP, Melhor Envio, Asaas, Mercado Pago) e o cofre das chaves de acesso
+ * deles.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome servicos.js no editor do Cloudflare. Não precisa mudar nada nele.
  *
- * Dentro, nesta ordem: viacep.js, melhor-envio.js, mercado-pago.js, credenciais.js.
+ * Dentro, nesta ordem: viacep.js, melhor-envio.js, mercado-pago.js, asaas.js, credenciais.js.
  * Cada bloco é um arquivo de src/ (o mesmo código, com os comentários); o que um arquivo exporta, o bloco entrega
  * no "return" do fim; o que um arquivo importa, o bloco pega do bloco de origem no começo.
  */
@@ -736,6 +737,206 @@ return { baseUrl, traduzirErro, formatarExpiracao, criarPix, criarPreferencia, b
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
+ * asaas_js  —  o arquivo src/asaas.js (o código abaixo é o do arquivo, sem alteração)
+ * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+export const asaas_js = (() => {
+/**
+ * Asaas — cliente, cobrança com fatura hospedada (a cliente escolhe Pix, cartão de crédito ou débito), consulta,
+ * exclusão e conferência do aviso (webhook).
+ *
+ * Contratos lidos na documentação oficial do Asaas (docs.asaas.com):
+ *  - Autenticação: cabeçalho `access_token` com a chave da API (não é "Bearer") e `User-Agent` identificando o app.
+ *    Sandbox: https://api-sandbox.asaas.com/v3 ($aact_hmlg_…)  |  Produção: https://api.asaas.com/v3 ($aact_prod_…).
+ *  - POST /v3/customers (name e cpfCnpj obrigatórios); GET /v3/customers?cpfCnpj=… para reaproveitar.
+ *  - POST /v3/payments com billingType UNDEFINED: a cliente escolhe a forma na fatura (`invoiceUrl`). Na fatura de uma
+ *    cobrança CREDIT_CARD ou UNDEFINED a opção de cartão de débito também aparece.
+ *  - GET /v3/payments/{id} e GET /v3/payments?externalReference=…; DELETE /v3/payments/{id}.
+ *  - Webhook: o Asaas NÃO assina o corpo; ele repete o `authToken` que você cadastrou no cabeçalho `asaas-access-token`.
+ *    Por isso, depois de conferir o token, o pagamento é sempre consultado de novo na API (nunca se confia no corpo).
+ *
+ * Não confirmado nas páginas lidas (depende da sua conta): se a fatura mostra boleto, e se a cliente pode parcelar
+ * uma cobrança avulsa no cartão. Não testado contra a conta real do Asaas neste ambiente (só contra simulador).
+ */
+const { requisitar } = http_js;
+const { deCentavos, texto, digitos } = util_js;
+const { sha256Hex, textosIguais } = cripto_js;
+
+const USER_AGENT = 'DelasPraElas/3.0 (loja de brechó; Cloudflare Workers)';
+const ID_PAGAMENTO = /^pay_[A-Za-z0-9]{1,40}$/;
+const ID_CLIENTE = /^cus_[A-Za-z0-9]{1,40}$/;
+const HOSTS_DA_FATURA = new Set(['asaas.com', 'www.asaas.com', 'sandbox.asaas.com']);
+
+const BASES = { sandbox: 'https://api-sandbox.asaas.com/v3', producao: 'https://api.asaas.com/v3' };
+
+function baseUrl(ctx, creds) {
+  const urls = ctx.urls || {};
+  if (creds.ambiente === 'producao') return urls.asaasProducao || BASES.producao;
+  return urls.asaasSandbox || BASES.sandbox;
+}
+
+function cabecalhos(creds) {
+  return { access_token: creds.apiKey, 'User-Agent': USER_AGENT };
+}
+
+/** Ambiente pela chave: $aact_prod_… é produção; $aact_hmlg_… é teste (sandbox). */
+function ambienteDaChave(chave) {
+  if (/^\$aact_prod_/.test(chave)) return 'producao';
+  if (/^\$aact_hmlg_/.test(chave)) return 'sandbox';
+  return null;
+}
+
+function traduzirErro(r, padrao) {
+  if (r.rede) return 'Não foi possível falar com o Asaas agora. Tente de novo em instantes.';
+  const msg = String(r.erro || '');
+  if (r.status === 401) return 'O Asaas recusou a chave da API (não autorizado). Confira se copiou a chave certa e se o ambiente (teste ou produção) combina com ela.';
+  if (r.status === 403) return 'O Asaas negou a operação com esta chave (confira as permissões da chave e se a conta está aprovada).';
+  if (r.status === 429) return 'O Asaas pediu para esperar um pouco. Tente de novo em alguns minutos.';
+  if (r.status === 400 || r.status === 422) return `O Asaas não aceitou os dados${msg ? `: ${msg}` : '.'}`;
+  return padrao || 'O Asaas devolveu um erro. Tente de novo.';
+}
+
+/** Data (AAAA-MM-DD) no horário de Brasília — o Asaas trabalha com datas, não com minutos. */
+function dataBrasilia(ms) {
+  return new Date(ms - 3 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** Último instante (ms) do dia AAAA-MM-DD em Brasília: até aí a fatura vale. */
+function fimDoDia(data) {
+  return Date.parse(`${data}T23:59:59-03:00`);
+}
+
+/** Só aceita faturas em https e nos domínios do próprio Asaas (nada de enviar a cliente para outro lugar). */
+function enderecoDaFatura(valor) {
+  try {
+    const u = new URL(String(valor));
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    return HOSTS_DA_FATURA.has(u.hostname) ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Status do Asaas -> os que o resto do sistema entende. */
+function mapearStatus(s) {
+  switch (String(s || '')) {
+    case 'RECEIVED':
+    case 'CONFIRMED':
+      return 'approved';
+    case 'OVERDUE':
+      return 'expired';
+    case 'DELETED':
+      return 'cancelled';
+    case 'REFUNDED':
+    case 'REFUND_REQUESTED':
+    case 'REFUND_IN_PROGRESS':
+    case 'CHARGEBACK_REQUESTED':
+    case 'CHARGEBACK_DISPUTE':
+    case 'AWAITING_CHARGEBACK_REVERSAL':
+      return 'refunded';
+    default:
+      return 'pending';
+  }
+}
+
+function interpretarPagamento(p) {
+  const valor = Number(p && p.value);
+  return {
+    provedor: 'asaas',
+    id: p && typeof p.id === 'string' ? p.id : '',
+    status: p && p.deleted === true ? 'cancelled' : mapearStatus(p && p.status),
+    referencia: p && typeof p.externalReference === 'string' ? p.externalReference : '',
+    valorCentavos: Number.isFinite(valor) ? Math.round(valor * 100) : NaN,
+    fatura: enderecoDaFatura(p && p.invoiceUrl),
+  };
+}
+
+async function acharOuCriarCliente(ctx, creds, p) {
+  const cpf = digitos(p.cpf);
+  const busca = await requisitar(ctx, 'asaas', 'GET', `${baseUrl(ctx, creds)}/customers?cpfCnpj=${encodeURIComponent(cpf)}&limit=1`, { headers: cabecalhos(creds), timeoutMs: 15000 });
+  if (!busca.ok) return { ok: false, retentavel: busca.rede || busca.status >= 500, erro: traduzirErro(busca, 'O Asaas não respondeu ao procurar a cliente.') };
+  const achado = busca.body && Array.isArray(busca.body.data) ? busca.body.data[0] : null;
+  if (achado && ID_CLIENTE.test(String(achado.id))) return { ok: true, id: achado.id };
+
+  const corpo = { name: texto(p.nome, 100), cpfCnpj: cpf, notificationDisabled: true };
+  if (p.email) corpo.email = texto(p.email, 120);
+  const celular = digitos(p.telefone);
+  if (celular.length >= 10 && celular.length <= 11) corpo.mobilePhone = celular;
+  const r = await requisitar(ctx, 'asaas', 'POST', `${baseUrl(ctx, creds)}/customers`, { headers: cabecalhos(creds), json: corpo, timeoutMs: 20000 });
+  if (!r.ok || !r.body || !ID_CLIENTE.test(String(r.body.id))) {
+    return { ok: false, retentavel: r.rede || r.status >= 500, erro: traduzirErro(r, 'O Asaas recusou o cadastro da cliente.') };
+  }
+  return { ok: true, id: r.body.id };
+}
+
+/**
+ * Cria a cobrança com fatura e devolve o endereço dela.
+ * @param {{valorCentavos:number,descricao:string,referencia:string,nome:string,cpf:string,email:string,telefone?:string,expiraEmMs:number}} p
+ */
+async function criarFatura(ctx, creds, p) {
+  if (!creds || !creds.apiKey) return { ok: false, retentavel: false, erro: 'A chave da API do Asaas ainda não foi salva (Fretes → Ajustes → Conexões).' };
+  const cliente = await acharOuCriarCliente(ctx, creds, p);
+  if (!cliente.ok) return cliente;
+
+  const vence = dataBrasilia(p.expiraEmMs);
+  const corpo = {
+    customer: cliente.id,
+    billingType: 'UNDEFINED',
+    value: deCentavos(p.valorCentavos),
+    dueDate: vence,
+    description: texto(p.descricao, 500),
+    externalReference: p.referencia,
+  };
+  const r = await requisitar(ctx, 'asaas', 'POST', `${baseUrl(ctx, creds)}/payments`, { headers: cabecalhos(creds), json: corpo, timeoutMs: 25000 });
+  if (!r.ok) return { ok: false, retentavel: r.rede || r.status >= 500, erro: traduzirErro(r, 'O Asaas recusou a criação da cobrança.') };
+  const pag = interpretarPagamento(r.body || {});
+  if (!ID_PAGAMENTO.test(pag.id)) return { ok: false, retentavel: false, erro: 'O Asaas não devolveu o identificador da cobrança.' };
+  if (!pag.fatura) return { ok: false, retentavel: false, erro: 'O Asaas devolveu um endereço de pagamento inesperado; por segurança ele não foi usado.' };
+  return { ok: true, pagamento: pag, venceEm: vence, expiraEmMs: fimDoDia(vence) };
+}
+
+async function consultarPagamento(ctx, creds, id) {
+  if (!creds || !creds.apiKey) return { ok: false, retentavel: false, erro: 'A chave da API do Asaas ainda não foi salva.' };
+  if (!ID_PAGAMENTO.test(String(id))) return { ok: false, retentavel: false, naoExiste: true, erro: 'Identificador de pagamento inválido.' };
+  const r = await requisitar(ctx, 'asaas', 'GET', `${baseUrl(ctx, creds)}/payments/${id}`, { headers: cabecalhos(creds), timeoutMs: 15000 });
+  if (r.status === 404) return { ok: false, retentavel: false, naoExiste: true, erro: 'Pagamento não encontrado no Asaas.' };
+  if (!r.ok || !r.body) return { ok: false, retentavel: r.rede || r.status >= 500, erro: traduzirErro(r, 'Não foi possível consultar o pagamento no Asaas.') };
+  return { ok: true, pagamento: interpretarPagamento(r.body) };
+}
+
+async function buscarPorReferencia(ctx, creds, referencia) {
+  if (!creds || !creds.apiKey) return { ok: false, retentavel: false, erro: 'A chave da API do Asaas ainda não foi salva.' };
+  const r = await requisitar(ctx, 'asaas', 'GET', `${baseUrl(ctx, creds)}/payments?externalReference=${encodeURIComponent(referencia)}&limit=20`, { headers: cabecalhos(creds), timeoutMs: 15000 });
+  if (!r.ok || !r.body || !Array.isArray(r.body.data)) return { ok: false, retentavel: r.rede || r.status >= 500, erro: traduzirErro(r, 'Não foi possível consultar os pagamentos no Asaas.') };
+  return { ok: true, pagamentos: r.body.data.map(interpretarPagamento).filter((x) => ID_PAGAMENTO.test(x.id)) };
+}
+
+/** Exclui uma cobrança ainda pendente (para a cliente não pagar um link antigo). */
+async function excluirPagamento(ctx, creds, id) {
+  if (!creds || !creds.apiKey || !ID_PAGAMENTO.test(String(id))) return { ok: false };
+  const r = await requisitar(ctx, 'asaas', 'DELETE', `${baseUrl(ctx, creds)}/payments/${id}`, { headers: cabecalhos(creds), timeoutMs: 15000 });
+  return { ok: r.ok };
+}
+
+/** Botão "Testar conexões": só lê (lista 1 cliente). */
+async function testar(ctx, creds) {
+  if (!creds || !creds.apiKey) return { ok: false, mensagem: 'Chave da API do Asaas não salva.' };
+  const r = await requisitar(ctx, 'asaas', 'GET', `${baseUrl(ctx, creds)}/customers?limit=1`, { headers: cabecalhos(creds), timeoutMs: 15000 });
+  if (!r.ok) return { ok: false, mensagem: traduzirErro(r, 'O Asaas não respondeu como esperado.') };
+  const ambiente = creds.ambiente === 'producao' ? 'produção' : 'teste (sandbox)';
+  return { ok: true, mensagem: `Conectado ao Asaas (${ambiente}).` };
+}
+
+/** O Asaas repete o token que você cadastrou no cabeçalho `asaas-access-token`. Comparação em tempo constante. */
+async function tokenDoAvisoConfere(recebido, esperado) {
+  if (!esperado || typeof recebido !== 'string' || !recebido) return false;
+  const [a, b] = await Promise.all([sha256Hex(recebido), sha256Hex(esperado)]);
+  return textosIguais(a, b);
+}
+
+return { baseUrl, ambienteDaChave, enderecoDaFatura, interpretarPagamento, mapearStatus, criarFatura, consultarPagamento, buscarPorReferencia, excluirPagamento, testar, tokenDoAvisoConfere, dataBrasilia, fimDoDia, ID_PAGAMENTO };
+})();
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────────
  * credenciais_js  —  o arquivo src/credenciais.js (o código abaixo é o do arquivo, sem alteração)
  * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
 export const credenciais_js = (() => {
@@ -748,6 +949,7 @@ export const credenciais_js = (() => {
  */
 const ME = melhor_envio_js;
 const MP = mercado_pago_js;
+const AS = asaas_js;
 const U = util_js;
 const { deBase64 } = cripto_js;
 const { ErroNegocio, lerConfig, lerCredenciais } = dados_js;
@@ -804,6 +1006,13 @@ async function status(ctx) {
       producao: c.mp.accessToken ? c.mp.accessToken.startsWith('APP_USR-') : null,
       webhookConfigurado: !!c.mp.webhookSecret,
     },
+    asaas: {
+      configurado: !!c.asaas.apiKey,
+      final: finalDe(c.asaas.apiKey),
+      ambiente: c.asaas.ambiente,
+      webhookConfigurado: !!c.asaas.webhookToken,
+      provedorAtivo: cfg.provedorPagamento,
+    },
     remetenteDocumentoConfigurado: !!c.remetenteDocumento,
     origemCepConfigurado: !!cfg.origemCep,
     escoposNecessarios: ESCOPOS_NECESSARIOS,
@@ -827,6 +1036,7 @@ async function salvar(ctx, entrada) {
   const atual = (await ref.get()).data() || {};
   const me = { ...(atual.melhorEnvio || {}) };
   const mp = { ...(atual.mercadoPago || {}) };
+  const asaas = { ...(atual.asaas || {}) };
   let doc = atual.remetenteDocumento || '';
   const e = entrada || {};
   const agora = ctx.now();
@@ -864,6 +1074,24 @@ async function salvar(ctx, entrada) {
       mp.webhookSecret = t;
     }
   }
+  if (e.asaas) {
+    const x = e.asaas;
+    if (x.apiKey !== undefined && String(x.apiKey).trim() !== '') {
+      const t = limparToken(x.apiKey, 400);
+      const amb = AS.ambienteDaChave(t);
+      if (!amb || !/^\$aact_(prod|hmlg)_[A-Za-z0-9_=:+/.-]{20,}$/.test(t)) {
+        throw new ErroNegocio('token_invalido', 'A chave da API do Asaas começa com $aact_prod_ (produção) ou $aact_hmlg_ (teste). Copie de novo, inteira.');
+      }
+      asaas.apiKey = t;
+      asaas.ambiente = amb; // o ambiente vem da própria chave: não dá para misturar teste com produção
+      asaas.salvoEm = agora;
+    }
+    if (x.webhookToken !== undefined && String(x.webhookToken).trim() !== '') {
+      const t = limparToken(x.webhookToken, 255);
+      if (t.length < 32) throw new ErroNegocio('segredo_invalido', 'O token do aviso do Asaas precisa ter de 32 a 255 caracteres, sem espaços.');
+      asaas.webhookToken = t;
+    }
+  }
   if (e.remetenteDocumento !== undefined && String(e.remetenteDocumento).trim() !== '') {
     const d = U.digitos(e.remetenteDocumento);
     if (!(U.cpfValido(d) || U.cnpjValido(d))) throw new ErroNegocio('documento_invalido', 'CPF ou CNPJ de quem envia está inválido.');
@@ -874,17 +1102,23 @@ async function salvar(ctx, entrada) {
     if (chave === 'melhorEnvioToken') delete me.token;
     else if (chave === 'mercadoPagoToken') delete mp.accessToken;
     else if (chave === 'mercadoPagoWebhook') delete mp.webhookSecret;
+    else if (chave === 'asaasChave') delete asaas.apiKey;
+    else if (chave === 'asaasWebhook') delete asaas.webhookToken;
   }
 
-  await ref.set({ melhorEnvio: me, mercadoPago: mp, remetenteDocumento: doc, atualizadoEm: agora });
+  await ref.set({ melhorEnvio: me, mercadoPago: mp, asaas, remetenteDocumento: doc, atualizadoEm: agora });
   return status(ctx);
 }
 
 async function testar(ctx) {
   const c = await lerCredenciais(ctx);
   const cfg = await lerConfig(ctx);
-  const [me, mp] = await Promise.all([ME.testar(ctx, c.me, cfg.origemCep), MP.testar(ctx, c.mp)]);
-  return { melhorEnvio: me, mercadoPago: mp };
+  const [me, mp, asaas] = await Promise.all([
+    ME.testar(ctx, c.me, cfg.origemCep),
+    c.mp.accessToken || !c.asaas.apiKey ? MP.testar(ctx, c.mp) : Promise.resolve({ ok: false, mensagem: 'Não usado (o Asaas é o provedor).' }),
+    c.asaas.apiKey || !c.mp.accessToken ? AS.testar(ctx, c.asaas) : Promise.resolve({ ok: false, mensagem: 'Não usado.' }),
+  ]);
+  return { melhorEnvio: me, mercadoPago: mp, asaas };
 }
 
 return { status, salvar, testar, lerJwt, limparToken };

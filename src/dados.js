@@ -87,6 +87,7 @@ function normalizarConfig(raw) {
     transportadoras: transportadoras.length ? transportadoras : ['Correios', 'Jadlog'],
     mostrarOutras: c.mostrarOutras === true,
     pixValidadeMin: Math.round(numeroEntre(c.pixValidadeMin, 30, 43200, 1440)),
+    provedorPagamento: c.provedorPagamento === 'mercadopago' ? 'mercadopago' : 'asaas',
     formaPagamento: c.formaPagamento === 'pix' ? 'pix' : 'checkout',
     parcelasMax: Math.round(numeroEntre(c.parcelasMax, 1, 12, 3)),
     parcelasAPartirDe: numeroEntre(c.parcelasAPartirDe, 0, 10000, 120),
@@ -111,6 +112,7 @@ async function lerCredenciais(ctx) {
   const d = s.exists ? s.data() : {};
   const me = d.melhorEnvio || {};
   const mp = d.mercadoPago || {};
+  const asaas = d.asaas || {};
   return {
     me: {
       token: typeof me.token === 'string' ? me.token : '',
@@ -120,6 +122,11 @@ async function lerCredenciais(ctx) {
     mp: {
       accessToken: typeof mp.accessToken === 'string' ? mp.accessToken : '',
       webhookSecret: typeof mp.webhookSecret === 'string' ? mp.webhookSecret : '',
+    },
+    asaas: {
+      apiKey: typeof asaas.apiKey === 'string' ? asaas.apiKey : '',
+      ambiente: asaas.ambiente === 'producao' ? 'producao' : 'sandbox',
+      webhookToken: typeof asaas.webhookToken === 'string' ? asaas.webhookToken : '',
     },
     remetenteDocumento: digitos(d.remetenteDocumento),
   };

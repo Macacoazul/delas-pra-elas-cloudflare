@@ -101,7 +101,7 @@ test('pagar no checkout: uma cobrança com as peças e o frete, só Pix/crédito
   assert.equal(doc.servico.precoCentavos, f.op.precoCentavos, 'a etiqueta continua comprada só com o preço do frete');
 
   assert.ok(f.vis.checkout.url.startsWith('https://www.mercadopago.com.br/'));
-  assert.deepEqual(Object.keys(f.vis.checkout).sort(), ['expiraEm', 'parcelasMax', 'url', 'valorCentavos'], 'a cliente só recebe o necessário');
+  assert.deepEqual(Object.keys(f.vis.checkout).sort(), ['expiraEm', 'parcelasMax', 'provedor', 'url', 'valorCentavos'], 'a cliente só recebe o necessário');
   assert.equal(f.vis.checkout.valorCentavos, 9980 + f.op.precoCentavos);
   assert.equal(f.vis.checkout.parcelasMax, 3);
   assert.equal(f.vis.pix, null);

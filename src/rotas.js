@@ -63,6 +63,7 @@ const ROTAS = [
   rota('POST', '/api/frete/:token/cotar', 'publica', publicaDaCliente, { externa: true }),
   rota('POST', '/api/frete/:token/pagar', 'publica', publicaDaCliente, { externa: true }),
   rota('POST', '/api/mp/webhook', 'publica', publicaDaCliente, { externa: true }),
+  rota('POST', '/api/asaas/webhook', 'publica', publicaDaCliente, { externa: true }),
 ];
 
 /**

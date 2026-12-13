@@ -248,6 +248,11 @@ async function tratar(ctx, req) {
       return await Fretes.tratarWebhookMp(ctx, { headers: req.headers || {}, query: req.query || {}, body: exigirObjeto(req.body) });
     }
 
+    if (caminho === '/api/asaas/webhook') {
+      if (metodo !== 'POST') return { http: 405, corpo: { erro: 'Método não permitido.' } };
+      return await Fretes.tratarWebhookAsaas(ctx, { headers: req.headers || {}, body: exigirObjeto(req.body) });
+    }
+
     if (m) {
       const token = m[1];
       const acao = m[2] || '';
@@ -338,6 +343,7 @@ const ROTAS = [
   rota('POST', '/api/frete/:token/cotar', 'publica', publicaDaCliente, { externa: true }),
   rota('POST', '/api/frete/:token/pagar', 'publica', publicaDaCliente, { externa: true }),
   rota('POST', '/api/mp/webhook', 'publica', publicaDaCliente, { externa: true }),
+  rota('POST', '/api/asaas/webhook', 'publica', publicaDaCliente, { externa: true }),
 ];
 
 /**
@@ -438,7 +444,7 @@ function montarContexto(cfg, agora) {
     senhaDeInstalacao: cfg.senhaDeInstalacao,
     fetch: buscar,
     now: agora,
-    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao },
+    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, asaasSandbox: cfg.enderecos.asaasSandbox, asaasProducao: cfg.enderecos.asaasProducao, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao },
     log,
     dormir: (ms) => new Promise((r) => setTimeout(r, ms)),
     limiteRotina: cfg.limiteDaRotina,

@@ -591,6 +591,7 @@
     transportadoras: ["Correios", "Jadlog"],
     mostrarOutras: false,
     pixValidadeMin: 1440,
+    provedorPagamento: "asaas",
     formaPagamento: "checkout",
     parcelasMax: 3,
     parcelasAPartirDe: 120,
@@ -1298,6 +1299,7 @@
       transportadoras: config.transportadoras.join(", "),
       mostrarOutras: !!config.mostrarOutras,
       pixMin: config.pixValidadeMin,
+      provedorPagamento: config.provedorPagamento === "mercadopago" ? "mercadopago" : "asaas",
       formaPagamento: config.formaPagamento === "pix" ? "pix" : "checkout",
       parcelasMax: String(config.parcelasMax || 3),
       parcelasAPartirDe: paraCampo(config.parcelasAPartirDe === void 0 ? 120 : config.parcelasAPartirDe),
@@ -1399,6 +1401,7 @@
         transportadoras,
         mostrarOutras: d.mostrarOutras,
         pixValidadeMin: d.pixMin,
+        provedorPagamento: d.provedorPagamento,
         formaPagamento: d.formaPagamento,
         parcelasMax: Number(d.parcelasMax),
         parcelasAPartirDe: lerNumero(d.parcelasAPartirDe),
@@ -1540,58 +1543,96 @@
       h(
         Campo,
         {
-          rotulo: "Como a cliente paga",
+          rotulo: "Quem recebe o pagamento",
           ajuda:
-            "Página do Mercado Pago: a cliente escolhe Pix, cartão de crédito (à vista ou parcelado) ou débito, e pode pagar as peças junto com o frete. Só Pix: cobra apenas o frete, com o QR Code aqui no link. Links com peças sempre usam a página do Mercado Pago.",
+            "Asaas: a cliente abre a fatura do Asaas e escolhe Pix, cartão de crédito ou débito; as peças podem ir junto com o frete. Mercado Pago: a versão anterior (Pix ou página do Mercado Pago). Links já enviados continuam no provedor em que foram criados.",
         },
         h(
           "div",
-          { style: S2.segmento, role: "group", "aria-label": "Como a cliente paga" },
+          { style: S2.segmento, role: "group", "aria-label": "Quem recebe o pagamento" },
           [
-            ["checkout", "Pix, crédito e débito"],
-            ["pix", "Só Pix (só frete)"],
+            ["asaas", "Asaas"],
+            ["mercadopago", "Mercado Pago"],
           ].map(([v, nome]) =>
             h(
               "button",
               {
                 key: v,
-                style: { ...S2.segBtn, ...(d.formaPagamento === v ? S2.segOn : {}) },
-                onClick: () => mudar("formaPagamento", v),
-                "aria-pressed": d.formaPagamento === v,
+                style: { ...S2.segBtn, ...(d.provedorPagamento === v ? S2.segOn : {}) },
+                onClick: () => mudar("provedorPagamento", v),
+                "aria-pressed": d.provedorPagamento === v,
               },
               nome,
             ),
           ),
         ),
       ),
-      h(
-        Campo,
-        {
-          rotulo: "Parcelas no cartão de crédito (até)",
-          ajuda:
-            "Para parcelar SEM acréscimo para a cliente, ative “parcelamento sem juros” na sua conta do Mercado Pago (você escolhe quantas vezes). Aqui você só limita o máximo que a página oferece.",
-        },
+      d.provedorPagamento === "mercadopago" &&
         h(
-          "select",
-          { style: S2.input, value: d.parcelasMax, onChange: (e) => mudar("parcelasMax", e.target.value) },
-          [1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) =>
-            h("option", { key: n, value: String(n) }, n === 1 ? "Só à vista" : `${n}x`),
+          Fragment,
+          null,
+          h(
+            Campo,
+            {
+              rotulo: "Como a cliente paga",
+              ajuda:
+                "Página do Mercado Pago: a cliente escolhe Pix, cartão de crédito (à vista ou parcelado) ou débito, e pode pagar as peças junto com o frete. Só Pix: cobra apenas o frete, com o QR Code aqui no link. Links com peças sempre usam a página do Mercado Pago.",
+            },
+            h(
+              "div",
+              { style: S2.segmento, role: "group", "aria-label": "Como a cliente paga" },
+              [
+                ["checkout", "Pix, crédito e débito"],
+                ["pix", "Só Pix (só frete)"],
+              ].map(([v, nome]) =>
+                h(
+                  "button",
+                  {
+                    key: v,
+                    style: { ...S2.segBtn, ...(d.formaPagamento === v ? S2.segOn : {}) },
+                    onClick: () => mudar("formaPagamento", v),
+                    "aria-pressed": d.formaPagamento === v,
+                  },
+                  nome,
+                ),
+              ),
+            ),
+          ),
+          h(
+            Campo,
+            {
+              rotulo: "Parcelas no cartão de crédito (até)",
+              ajuda:
+                "Para parcelar SEM acréscimo para a cliente, ative “parcelamento sem juros” na sua conta do Mercado Pago (você escolhe quantas vezes). Aqui você só limita o máximo que a página oferece.",
+            },
+            h(
+              "select",
+              { style: S2.input, value: d.parcelasMax, onChange: (e) => mudar("parcelasMax", e.target.value) },
+              [1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) =>
+                h("option", { key: n, value: String(n) }, n === 1 ? "Só à vista" : `${n}x`),
+              ),
+            ),
+          ),
+          h(
+            Campo,
+            {
+              rotulo: "Parcelar só a partir de (R$)",
+              ajuda: "Abaixo desse total do pedido a página oferece apenas pagamento à vista. Exemplo: 120.",
+            },
+            h("input", {
+              style: S2.input,
+              inputMode: "decimal",
+              value: d.parcelasAPartirDe,
+              onChange: (e) => mudar("parcelasAPartirDe", e.target.value),
+            }),
           ),
         ),
-      ),
-      h(
-        Campo,
-        {
-          rotulo: "Parcelar só a partir de (R$)",
-          ajuda: "Abaixo desse total do pedido a página oferece apenas pagamento à vista. Exemplo: 120.",
-        },
-        h("input", {
-          style: S2.input,
-          inputMode: "decimal",
-          value: d.parcelasAPartirDe,
-          onChange: (e) => mudar("parcelasAPartirDe", e.target.value),
-        }),
-      ),
+      d.provedorPagamento === "asaas" &&
+        h(
+          "p",
+          { style: S2.ajuda },
+          "No Asaas, as formas de pagamento e o parcelamento no cartão seguem o que estiver habilitado na sua conta do Asaas; esta tela não controla as parcelas. O link vale até o fim do dia do vencimento (o Asaas trabalha com dias).",
+        ),
       h(
         Campo,
         {
@@ -1609,7 +1650,7 @@
         {
           rotulo: "Endereço do seu site",
           ajuda:
-            "Igual aparece no navegador, começando com https://. Vai nos links da cliente e é por ele que o Mercado Pago avisa quando o Pix cai.",
+            "Igual aparece no navegador, começando com https://. Vai nos links da cliente e é por ele que o Asaas (ou o Mercado Pago) avisa quando o pagamento cai.",
         },
         h("input", {
           style: S2.input,
@@ -1814,6 +1855,8 @@
     const [meEmail, setMeEmail] = useState(cred ? cred.melhorEnvio.emailContato || "" : "");
     const [mpToken, setMpToken] = useState("");
     const [mpSegredo, setMpSegredo] = useState("");
+    const [asChave, setAsChave] = useState("");
+    const [asToken, setAsToken] = useState("");
     const [documento, setDocumento] = useState("");
     const [ocupado, setOcupado] = useState("");
     const [teste, setTeste] = useState(null);
@@ -1836,17 +1879,23 @@
     const webhook = `${(config.siteUrl || window.location.origin).replace(/\/+$/, "")}/api/mp/webhook`;
     const me = status && status.melhorEnvio;
     const mp = status && status.mercadoPago;
+    const as = status && status.asaas;
+    const webhookAsaas = `${(config.siteUrl || window.location.origin).replace(/\/+$/, "")}/api/asaas/webhook`;
     const salvar = async () => {
-      const entrada = { melhorEnvio: { ambiente }, mercadoPago: {} };
+      const entrada = { melhorEnvio: { ambiente }, mercadoPago: {}, asaas: {} };
       if (meToken.trim()) entrada.melhorEnvio.token = meToken;
       if (meEmail.trim()) entrada.melhorEnvio.emailContato = meEmail.trim();
       if (mpToken.trim()) entrada.mercadoPago.accessToken = mpToken;
       if (mpSegredo.trim()) entrada.mercadoPago.webhookSecret = mpSegredo;
+      if (asChave.trim()) entrada.asaas.apiKey = asChave;
+      if (asToken.trim()) entrada.asaas.webhookToken = asToken;
       if (documento.trim()) entrada.remetenteDocumento = documento;
       const novo = await chamar("salvarCredenciais", entrada);
       setMeToken("");
       setMpToken("");
       setMpSegredo("");
+      setAsChave("");
+      setAsToken("");
       setDocumento("");
       setStatus(novo);
       onCred(novo);
@@ -1888,7 +1937,7 @@
       h(
         "p",
         { style: { ...S2.subtitulo, lineHeight: 1.5 } },
-        "Aqui você liga o Melhor Envio (frete e etiqueta) e o Mercado Pago (Pix do frete). Os códigos ficam guardados só no servidor: depois de salvar, eles não voltam para a tela.",
+        "Aqui você liga o Melhor Envio (frete e etiqueta) e o Asaas ou o Mercado Pago (recebimento do pagamento). Os códigos ficam guardados só no servidor: depois de salvar, eles não voltam para a tela.",
       ),
       !status && !erro && h("p", { style: S2.ajuda }, "Carregando…"),
       h(
@@ -1989,7 +2038,91 @@
       h(
         "div",
         { style: S2.bloco },
-        h("p", { style: S2.blocoTitulo }, "Mercado Pago"),
+        h("p", { style: S2.blocoTitulo }, "Asaas (Pix, crédito e débito)"),
+        as &&
+          h(
+            "div",
+            { style: { marginBottom: 6 } },
+            h(Selo, { ok: as.configurado }, as.configurado ? `Chave salva ${as.final}` : "Sem chave"),
+            " ",
+            as.configurado &&
+              h(Selo, { ok: as.ambiente === "producao" }, as.ambiente === "producao" ? "produção" : "teste (sandbox)"),
+            " ",
+            h(
+              Selo,
+              { ok: as.webhookConfigurado },
+              as.webhookConfigurado ? "aviso automático ligado" : "sem aviso automático",
+            ),
+          ),
+        as &&
+          as.provedorAtivo !== "asaas" &&
+          h("div", { style: S2.caixaAviso }, "O Asaas está salvo, mas o provedor ativo em Ajustes é o Mercado Pago."),
+        h(
+          "label",
+          { style: { ...S2.label, marginTop: 10 } },
+          "Chave da API ",
+          as && as.configurado ? "(deixe vazio para manter a atual)" : "",
+        ),
+        h("input", {
+          style: S2.input,
+          type: "password",
+          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: asChave,
+          onChange: (e) => setAsChave(e.target.value),
+          placeholder: "$aact_prod_… ou $aact_hmlg_…",
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "No Asaas: Menu do perfil → Integrações → Chaves de API → gerar chave. A chave que começa com $aact_hmlg_ é do teste (sandbox) e a $aact_prod_ é a valendo; o ambiente é reconhecido pela própria chave.",
+        ),
+        h("label", { style: S2.label }, "Token do aviso automático (webhook)"),
+        h("input", {
+          style: S2.input,
+          type: "password",
+          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: asToken,
+          onChange: (e) => setAsToken(e.target.value),
+          placeholder: "Invente uma frase de 32+ letras e números, sem espaços",
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "No Asaas, em Integrações → Webhooks, crie um webhook com este endereço, versão da API v3, e cole nele o mesmo token que você digitou acima. Marque os eventos de cobrança (Pagamento confirmado/recebido, estornado, excluído):",
+        ),
+        h(LinhaCopiavel, {
+          texto: webhookAsaas,
+          onCopiado: (ok) => onFlash(ok ? "Endereço copiado" : "Não consegui copiar"),
+        }),
+        as &&
+          as.configurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("asaasChave", "Chave do Asaas removida"),
+            },
+            "Remover a chave salva",
+          ),
+        as &&
+          as.webhookConfigurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("asaasWebhook", "Token do aviso removido"),
+            },
+            "Remover o token do aviso",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Mercado Pago (alternativa)"),
         mp &&
           h(
             "div",
@@ -2094,16 +2227,19 @@
           { style: { marginTop: 14 }, ref: resultadoRef },
           [
             ["Melhor Envio", teste.melhorEnvio],
+            ["Asaas", teste.asaas],
             ["Mercado Pago", teste.mercadoPago],
-          ].map(([nome, r]) =>
-            h(
-              "div",
-              { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
-              h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
-              " ",
-              r.mensagem,
+          ]
+            .filter(([, r]) => r)
+            .map(([nome, r]) =>
+              h(
+                "div",
+                { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
+                h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
+                " ",
+                r.mensagem,
+              ),
             ),
-          ),
         ),
       erro && h("p", { style: S2.erro, role: "alert" }, erro),
       h(BotaoAcao, {
@@ -2828,13 +2964,19 @@ Acompanhe aqui: ${link}`
     } else if (cred && !cred.melhorEnvio.configurado) {
       texto = "Falta conectar o Melhor Envio (calcula o frete e faz a etiqueta).";
       acao = ["Abrir Conexões", onConexoes];
-    } else if (cred && !cred.mercadoPago.configurado) {
+    } else if (cred && config.provedorPagamento !== "mercadopago" && !cred.asaas.configurado) {
+      texto = "Falta conectar o Asaas (recebe o pagamento no Pix, crédito e débito).";
+      acao = ["Abrir Conexões", onConexoes];
+    } else if (cred && config.provedorPagamento === "mercadopago" && !cred.mercadoPago.configurado) {
       texto = "Falta conectar o Mercado Pago (cobra o frete no Pix).";
       acao = ["Abrir Conexões", onConexoes];
     } else if (cred && cred.melhorEnvio.escoposFaltando && cred.melhorEnvio.escoposFaltando.length) {
       texto = `O token do Melhor Envio não tem todas as permissões (faltam ${cred.melhorEnvio.escoposFaltando.length}).`;
       acao = ["Ver em Conexões", onConexoes];
-    } else if (cred && !cred.mercadoPago.webhookConfigurado) {
+    } else if (cred && config.provedorPagamento !== "mercadopago" && !cred.asaas.webhookConfigurado) {
+      texto = "Sem o token do aviso do Asaas, o pagamento só é confirmado por consulta (pode demorar até 30 minutos).";
+      acao = ["Abrir Conexões", onConexoes];
+    } else if (cred && config.provedorPagamento === "mercadopago" && !cred.mercadoPago.webhookConfigurado) {
       texto =
         "Sem a assinatura do aviso do Mercado Pago, o Pix só é confirmado por consulta (pode demorar até 30 minutos).";
       acao = ["Abrir Conexões", onConexoes];

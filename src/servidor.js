@@ -66,7 +66,7 @@ function montarContexto(cfg, agora) {
     senhaDeInstalacao: cfg.senhaDeInstalacao,
     fetch: buscar,
     now: agora,
-    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao },
+    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, asaasSandbox: cfg.enderecos.asaasSandbox, asaasProducao: cfg.enderecos.asaasProducao, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao },
     log,
     dormir: (ms) => new Promise((r) => setTimeout(r, ms)),
     limiteRotina: cfg.limiteDaRotina,

@@ -573,13 +573,19 @@ function Pendencia({ cred, credErro, config, onAjustes, onConexoes }) {
   } else if (cred && !cred.melhorEnvio.configurado) {
     texto = 'Falta conectar o Melhor Envio (calcula o frete e faz a etiqueta).';
     acao = ['Abrir Conexões', onConexoes];
-  } else if (cred && !cred.mercadoPago.configurado) {
+  } else if (cred && config.provedorPagamento !== 'mercadopago' && !cred.asaas.configurado) {
+    texto = 'Falta conectar o Asaas (recebe o pagamento no Pix, crédito e débito).';
+    acao = ['Abrir Conexões', onConexoes];
+  } else if (cred && config.provedorPagamento === 'mercadopago' && !cred.mercadoPago.configurado) {
     texto = 'Falta conectar o Mercado Pago (cobra o frete no Pix).';
     acao = ['Abrir Conexões', onConexoes];
   } else if (cred && cred.melhorEnvio.escoposFaltando && cred.melhorEnvio.escoposFaltando.length) {
     texto = `O token do Melhor Envio não tem todas as permissões (faltam ${cred.melhorEnvio.escoposFaltando.length}).`;
     acao = ['Ver em Conexões', onConexoes];
-  } else if (cred && !cred.mercadoPago.webhookConfigurado) {
+  } else if (cred && config.provedorPagamento !== 'mercadopago' && !cred.asaas.webhookConfigurado) {
+    texto = 'Sem o token do aviso do Asaas, o pagamento só é confirmado por consulta (pode demorar até 30 minutos).';
+    acao = ['Abrir Conexões', onConexoes];
+  } else if (cred && config.provedorPagamento === 'mercadopago' && !cred.mercadoPago.webhookConfigurado) {
     texto = 'Sem a assinatura do aviso do Mercado Pago, o Pix só é confirmado por consulta (pode demorar até 30 minutos).';
     acao = ['Abrir Conexões', onConexoes];
   } else if (cred && !cred.remetenteDocumentoConfigurado) {

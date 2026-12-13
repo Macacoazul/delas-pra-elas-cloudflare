@@ -10,6 +10,7 @@
  */
 import * as ME from './melhor-envio.js';
 import * as MP from './mercado-pago.js';
+import * as AS from './asaas.js';
 import * as ViaCep from './viacep.js';
 import * as U from './util.js';
 import * as Cripto from './cripto.js';
@@ -74,8 +75,8 @@ async function criarFrete(ctx, admin, e) {
   const agora = ctx.now();
   const token = Cripto.novoToken();
   const frete = {
-    // Com peças no mesmo pagamento, só a página de pagamento do Mercado Pago atende (Pix, crédito e débito).
-    forma: pecas.length ? 'checkout' : cfg.formaPagamento,
+    // Com o Asaas, ou com peças no mesmo pagamento, a cliente sempre paga na página (fatura) do provedor: Pix, crédito e débito.
+    forma: pecas.length || cfg.provedorPagamento === 'asaas' ? 'checkout' : cfg.formaPagamento,
     pecas,
     pecasCentavos,
     token,
@@ -143,7 +144,7 @@ function visaoPublica(ctx, frete, priv) {
     pagamento: pag
       ? { status: pag.status, valorCentavos: pag.valorCentavos, expiraEm: pag.expiraEm || 0, pagoEm: pag.pagoEm || 0 }
       : null,
-    checkout: checkoutAtivo ? { url: priv.checkout.url, valorCentavos: pag.valorCentavos, parcelasMax: pag.parcelasMax || 1, expiraEm: pag.expiraEm } : null,
+    checkout: checkoutAtivo ? { provedor: pag.provedor === 'asaas' ? 'asaas' : 'mercadopago', url: priv.checkout.url, valorCentavos: pag.valorCentavos, parcelasMax: pag.parcelasMax || 1, expiraEm: pag.expiraEm } : null,
     pix: pixAtivo
       ? {
           copiaECola: priv.pix.qrCode,
@@ -342,7 +343,7 @@ async function pagar(ctx, token, entrada) {
     const pag = f.pagamento;
     const checkout = f.forma === 'checkout';
     const guardado = checkout ? !!(p.checkout && p.checkout.url) : !!(p.pix && p.pix.qrCode);
-    if (pag && pag.status === 'pending' && pag.expiraEm > agora && (pag.tipo === 'checkout') === checkout && f.servico && f.servico.opcaoId === opcao.id && f.servico.precoCentavos === opcao.precoCentavos && guardado) {
+    if (pag && pag.status === 'pending' && pag.expiraEm > agora && (pag.tipo === 'checkout') === checkout && (!checkout || (pag.provedor || 'mercadopago') === cfg.provedorPagamento) && f.servico && f.servico.opcaoId === opcao.id && f.servico.precoCentavos === opcao.precoCentavos && guardado) {
       return { reaproveitar: true };
     }
     if (f.pagando && agora - f.pagando < 45000) {
@@ -354,6 +355,7 @@ async function pagar(ctx, token, entrada) {
       opcao,
       dest,
       pixAntigo: pag && pag.status === 'pending' && pag.tipo !== 'checkout' ? pag.id : null,
+      faturaAntiga: pag && pag.status === 'pending' && pag.tipo === 'checkout' && pag.provedor === 'asaas' ? pag.id : null,
       tentativas: f.tentativasPix || 0,
       clienteNome: f.clienteNome,
       checkout,
@@ -367,7 +369,8 @@ async function pagar(ctx, token, entrada) {
   const liberar = () => fr.update({ pagando: null }).catch(() => {});
 
   if (reserva.checkout) {
-    await pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, liberar });
+    if (cfg.provedorPagamento === 'asaas') await pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar });
+    else await pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, liberar });
     return infoPublica(ctx, token);
   }
 
@@ -541,6 +544,90 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
   ctx.log.info('Pagamento (checkout) do frete criado', { frete: id });
 }
 
+/**
+ * Pagamento pela fatura do Asaas: uma cobrança só (peças + frete) em que a cliente escolhe Pix, crédito ou débito.
+ * O valor é calculado aqui, do que foi gravado no link e da cotação — nunca de algo enviado pela tela.
+ * Validade: o Asaas trabalha com datas, então o link vale até o fim do dia do vencimento (horário de Brasília).
+ */
+async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar }) {
+  const fr = refFrete(ctx, id);
+  const pr = refPriv(ctx, id);
+  const totalCentavos = reserva.pecasCentavos + reserva.opcao.precoCentavos;
+  const dias = Math.max(1, Math.ceil(Math.min(43200, Math.max(30, cfg.pixValidadeMin)) / 1440));
+  const descricao = reserva.pecasCentavos > 0 ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) + frete ${reserva.opcao.empresa} ${reserva.opcao.nome}` : `Delas pra Elas: frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`;
+
+  // Uma fatura antiga ainda pendente seria um segundo pagamento possível: sai do ar antes de criar a nova.
+  if (reserva.faturaAntiga) {
+    const antiga = await AS.excluirPagamento(ctx, cred.asaas, reserva.faturaAntiga).catch(() => ({ ok: false }));
+    if (!antiga.ok) ctx.log.warn('Não foi possível excluir a fatura antiga no Asaas');
+  }
+
+  let r;
+  try {
+    r = await AS.criarFatura(ctx, cred.asaas, {
+      valorCentavos: totalCentavos,
+      descricao,
+      referencia: `DPE-${id}`,
+      nome: reserva.dest.nome,
+      cpf: reserva.dest.cpf,
+      email: reserva.dest.email,
+      telefone: reserva.dest.telefone,
+      expiraEmMs: agora + dias * 86400000,
+    });
+  } catch (e) {
+    await liberar();
+    throw e;
+  }
+  if (!r.ok) {
+    await liberar();
+    await fr.update({ alerta: { texto: `Pagamento (Asaas): ${r.erro}`, em: ctx.now() } }).catch(() => {});
+    throw new ErroNegocio('pagamento_indisponivel', 'Não conseguimos abrir o pagamento agora. Tente de novo em instantes ou avise a loja.', 502);
+  }
+  if (r.pagamento.valorCentavos !== totalCentavos) {
+    await AS.excluirPagamento(ctx, cred.asaas, r.pagamento.id).catch(() => {});
+    await liberar();
+    ctx.log.error('Valor da cobrança do Asaas divergente do total', { frete: id });
+    throw new ErroNegocio('pagamento_divergente', 'O valor da cobrança não confere com o total. Nada foi cobrado; tente de novo.', 502);
+  }
+
+  await ctx.db.runTransaction(async (tx) => {
+    const sf = await tx.get(fr);
+    const f = sf.data();
+    tx.update(fr, {
+      status: ANTES_DO_PAGAMENTO.includes(f.status) ? 'aguardando_pagamento' : f.status,
+      servico: {
+        opcaoId: reserva.opcao.id,
+        servicoId: reserva.opcao.servicoId,
+        empresa: reserva.opcao.empresa,
+        nome: reserva.opcao.nome,
+        precoCentavos: reserva.opcao.precoCentavos,
+        prazoDias: reserva.opcao.prazoDias,
+      },
+      destinatarioNome: reserva.dest.nome,
+      cep: reserva.dest.cep,
+      cidade: reserva.dest.cidade,
+      uf: reserva.dest.uf,
+      pagamento: {
+        provedor: 'asaas',
+        tipo: 'checkout',
+        id: r.pagamento.id,
+        status: 'pending',
+        valorCentavos: totalCentavos,
+        parcelasMax: 1,
+        criadoEm: agora,
+        expiraEm: r.expiraEmMs,
+        pagoEm: 0,
+      },
+      pagando: null,
+      tentativasPix: (f.tentativasPix || 0) + 1,
+      alerta: null,
+      atualizadoEm: agora,
+    });
+    tx.set(pr, { destinatario: reserva.dest, checkout: { url: r.pagamento.fatura, pagamentoId: r.pagamento.id } }, { merge: true });
+  });
+  ctx.log.info('Pagamento (fatura Asaas) do frete criado', { frete: id });
+}
+
 /* ------------------------------------------------------------- Conciliação */
 
 /**
@@ -586,10 +673,12 @@ async function aplicarPagamentoNoFrete(ctx, remoto) {
     const atual = f.pagamento || {};
     const agora = ctx.now();
     const checkout = f.forma === 'checkout';
+    const provedor = atual.provedor === 'asaas' ? 'asaas' : 'mercadopago';
+    const nomeProv = provedor === 'asaas' ? 'Asaas' : 'Mercado Pago';
     // Pix direto: só reconhece pagamentos que NÓS criamos. Página do Mercado Pago: o pagamento nasce lá, então vale o que
     // traz a referência deste frete (o Mercado Pago só a coloca em cobranças da nossa conta) e o valor tem que bater.
     if (!checkout && !(p.pagamentos || []).includes(remoto.id)) return { tratado: false, motivo: 'pagamento_desconhecido' };
-    if (checkout && atual.tipo !== 'checkout') return { tratado: false, motivo: 'pagamento_desconhecido' };
+    if (checkout && (atual.tipo !== 'checkout' || (remoto.provedor || 'mercadopago') !== provedor)) return { tratado: false, motivo: 'pagamento_desconhecido' };
     const esperado = checkout ? atual.valorCentavos : f.servico && f.servico.precoCentavos;
     const nomeDoPagamento = checkout ? 'pagamento' : 'Pix';
 
@@ -597,7 +686,7 @@ async function aplicarPagamentoNoFrete(ctx, remoto) {
       if (JA_PAGOS.includes(f.status)) {
         if (atual.id === remoto.id) return { tratado: true, mudou: false };
         // Segundo Pix aprovado para o mesmo frete: dinheiro em duplicidade — a loja precisa saber.
-        tx.update(fr, { alerta: { texto: `Pagamento em duplicidade: o ${nomeDoPagamento} ${remoto.id} também foi aprovado. Devolva um deles no Mercado Pago.`, em: agora } });
+        tx.update(fr, { alerta: { texto: `Pagamento em duplicidade: o ${nomeDoPagamento} ${remoto.id} também foi aprovado. Devolva um deles no ${nomeProv}.`, em: agora } });
         return { tratado: true, mudou: true, motivo: 'duplicado' };
       }
       if (f.status === 'aguardando_pagamento' && f.servico && Number.isFinite(esperado) && remoto.valorCentavos === esperado) {
@@ -611,7 +700,7 @@ async function aplicarPagamentoNoFrete(ctx, remoto) {
       }
       tx.update(fr, {
         alerta: {
-          texto: `O ${nomeDoPagamento} ${remoto.id} foi aprovado (${U.reais(remoto.valorCentavos)}), mas não confere com ${checkout ? 'o total do link' : 'o frete escolhido'}${Number.isFinite(esperado) ? ` (${U.reais(esperado)})` : ''}${f.status === 'cancelado' ? ' — o link estava cancelado' : ''}. Confira no Mercado Pago.`,
+          texto: `O ${nomeDoPagamento} ${remoto.id} foi aprovado (${U.reais(remoto.valorCentavos)}), mas não confere com ${checkout ? 'o total do link' : 'o frete escolhido'}${Number.isFinite(esperado) ? ` (${U.reais(esperado)})` : ''}${f.status === 'cancelado' ? ' — o link estava cancelado' : ''}. Confira no ${nomeProv}.`,
           em: agora,
         },
       });
@@ -623,12 +712,12 @@ async function aplicarPagamentoNoFrete(ctx, remoto) {
     if (remoto.status === 'refunded' && atual.status === 'approved') {
       tx.update(fr, {
         pagamento: { ...atual, status: 'refunded' },
-        alerta: { texto: 'Este pagamento foi estornado ou contestado no Mercado Pago.', em: agora },
+        alerta: { texto: `Este pagamento foi estornado ou contestado no ${nomeProv}.`, em: agora },
         atualizadoEm: agora,
       });
       return { tratado: true, mudou: true, motivo: 'estornado' };
     }
-    // Na página do Mercado Pago uma tentativa recusada não encerra nada: a cliente pode tentar outro cartão no mesmo link.
+    // Na página do provedor uma tentativa recusada não encerra nada: a cliente pode tentar outro cartão no mesmo link.
     if (!checkout && ['expired', 'cancelled', 'rejected'].includes(remoto.status) && atual.status === 'pending') {
       tx.update(fr, { pagamento: { ...atual, status: remoto.status }, atualizadoEm: agora });
       return { tratado: true, mudou: true, motivo: remoto.status };
@@ -646,6 +735,16 @@ async function sincronizarPagamento(ctx, id, { minIntervaloMs = 0 } = {}) {
 
   const cred = await lerCredenciais(ctx);
   await refFrete(ctx, id).update({ pagamentoVerificadoEm: ctx.now() });
+  if (f.pagamento.provedor === 'asaas') {
+    const b = await AS.buscarPorReferencia(ctx, cred.asaas, `DPE-${id}`);
+    if (!b.ok) return { mudou: false, erro: b.erro, retentavel: b.retentavel };
+    let mudou = false;
+    for (const pag of b.pagamentos.sort((x, y) => Number(y.status === 'approved') - Number(x.status === 'approved'))) {
+      const res = await aplicarPagamentoRemoto(ctx, pag);
+      mudou = mudou || !!res.mudou;
+    }
+    return { tratado: true, mudou };
+  }
   if (f.pagamento.tipo === 'checkout') {
     // O pagamento nasce na página do Mercado Pago: procura pelos pagamentos desta referência.
     const b = await MP.buscarPorReferencia(ctx, cred.mp, `DPE-${id}`);
@@ -711,6 +810,41 @@ async function tratarWebhookMp(ctx, { headers, query, body }) {
   return { http: 200, corpo: { status: res.motivo || 'ok' } };
 }
 
+/**
+ * Aviso automático do Asaas. Pública por necessidade, então:
+ *  1. exige o token do aviso salvo aqui (sem ele recusa tudo com 503);
+ *  2. compara o cabeçalho `asaas-access-token` com ele em tempo constante (o Asaas não assina o corpo);
+ *  3. não confia no corpo: só usa o identificador e reconsulta o pagamento na API com a chave da loja;
+ *  4. é idempotente (a conciliação só aplica transições condicionais), então avisos repetidos não fazem mal.
+ * Erros definitivos respondem 200 (o Asaas pausa a fila de avisos quando recebe erro); só falha de rede/5xx pede reenvio.
+ */
+async function tratarWebhookAsaas(ctx, { headers, body }) {
+  const recebido = String((headers && headers['asaas-access-token']) || '');
+  if (!recebido) {
+    ctx.log.warn('Aviso do Asaas sem token recusado');
+    return { http: 401, corpo: { status: 'token_invalido' } };
+  }
+  const cred = await lerCredenciais(ctx);
+  if (!cred.asaas.webhookToken) return { http: 503, corpo: { status: 'webhook_nao_configurado' } };
+  if (!(await AS.tokenDoAvisoConfere(recebido, cred.asaas.webhookToken))) {
+    ctx.log.warn('Aviso do Asaas com token inválido recusado');
+    return { http: 401, corpo: { status: 'token_invalido' } };
+  }
+
+  const evento = body && typeof body.event === 'string' ? body.event : '';
+  if (!evento.startsWith('PAYMENT_')) return { http: 200, corpo: { status: 'ignorado' } };
+  const idPag = body && body.payment && typeof body.payment.id === 'string' ? body.payment.id : '';
+  if (!AS.ID_PAGAMENTO.test(idPag)) return { http: 200, corpo: { status: 'id_invalido' } };
+
+  const r = await AS.consultarPagamento(ctx, cred.asaas, idPag);
+  if (!r.ok) {
+    ctx.log.warn('Não foi possível consultar o pagamento notificado (Asaas)');
+    return { http: r.retentavel ? 503 : 200, corpo: { status: 'consulta_falhou' } };
+  }
+  const res = await aplicarPagamentoRemoto(ctx, r.pagamento);
+  return { http: 200, corpo: { status: res.motivo || 'ok' } };
+}
+
 /* ---------------------------------------------------------------- Cancelar */
 
 async function cancelarFrete(ctx, freteId) {
@@ -721,12 +855,15 @@ async function cancelarFrete(ctx, freteId) {
     if (!sf.exists) throw new ErroNegocio('nao_existe', 'Frete não encontrado.', 404);
     const f = sf.data();
     if (!ANTES_DO_PAGAMENTO.includes(f.status)) {
-      throw new ErroNegocio('nao_cancela', f.status === 'cancelado' ? 'Este frete já está cancelado.' : 'Este frete já foi pago e não pode ser cancelado por aqui. Devolva o valor pelo Mercado Pago, se for o caso.');
+      throw new ErroNegocio('nao_cancela', f.status === 'cancelado' ? 'Este frete já está cancelado.' : 'Este frete já foi pago e não pode ser cancelado por aqui. Devolva o valor pelo painel do provedor de pagamento, se for o caso.');
     }
     tx.update(fr, { status: 'cancelado', canceladoEm: ctx.now(), atualizadoEm: ctx.now() });
     return f;
   });
   if (antes.pagamento && antes.pagamento.status === 'pending' && antes.pagamento.tipo !== 'checkout') await cancelarPixSilencioso(ctx, cred, antes.pagamento.id);
+  if (antes.pagamento && antes.pagamento.status === 'pending' && antes.pagamento.provedor === 'asaas') {
+    await AS.excluirPagamento(ctx, cred.asaas, antes.pagamento.id).catch((e) => ctx.log.warn('Erro ao excluir a fatura do Asaas', { motivo: U.limparParaLog(e && e.message) }));
+  }
   return { ok: true };
 }
 
@@ -1024,6 +1161,7 @@ export {
   pagar,
   consultarStatus,
   tratarWebhookMp,
+  tratarWebhookAsaas,
   sincronizarPagamento,
   cancelarFrete,
   gerarEtiqueta,

@@ -77,6 +77,7 @@ export const CONFIG_FRETE_PADRAO = {
   transportadoras: ['Correios', 'Jadlog'],
   mostrarOutras: false,
   pixValidadeMin: 1440,
+  provedorPagamento: 'asaas',
   formaPagamento: 'checkout',
   parcelasMax: 3,
   parcelasAPartirDe: 120,

@@ -1,4 +1,4 @@
-# Guia das integrações — Melhor Envio, Mercado Pago e ViaCEP
+# Guia das integrações — Melhor Envio, Asaas, Mercado Pago e ViaCEP
 
 O que fazer **nos painéis dos serviços** e onde colar cada dado na tela **Fretes → Conexões**. Foi escrito a partir da documentação oficial dos provedores (consultada em outubro de 2026) e do código do servidor de fretes.
 
@@ -9,7 +9,8 @@ O que fazer **nos painéis dos serviços** e onde colar cada dado na tela **Fret
 | Serviço | Para quê | Credencial | Onde colar |
 |---|---|---|---|
 | **Melhor Envio** | Calcular o frete (Correios, Jadlog…), criar/pagar/gerar a etiqueta e acompanhar o rastreio | Token de acesso | Fretes → Conexões → Melhor Envio |
-| **Mercado Pago** | Cobrar **peças + frete** (Pix, crédito, débito) numa página do Mercado Pago, ou só o frete por Pix, e **avisar quando for pago** | Access Token de produção + assinatura secreta do webhook | Fretes → Conexões → Mercado Pago |
+| **Asaas** (padrão) | Cobrar **peças + frete** numa fatura do Asaas em que a cliente escolhe **Pix, cartão de crédito ou cartão de débito**, e **avisar quando for pago** | Chave da API (`$aact_…`) + token do aviso (você inventa) | Fretes → Conexões → Asaas |
+| **Mercado Pago** (alternativa) | Cobrar **peças + frete** (Pix, crédito, débito) numa página do Mercado Pago, ou só o frete por Pix, e **avisar quando for pago** | Access Token de produção + assinatura secreta do webhook | Fretes → Conexões → Mercado Pago |
 | **ViaCEP** | Preencher rua, bairro e cidade a partir do CEP da cliente | nenhuma | — |
 
 Os tokens ficam guardados **só no servidor** (banco D1, **criptografados** com AES-GCM por uma chave derivada do `SEGREDO`; nenhum navegador consegue ler). Depois de salvar, a tela nunca os recebe de volta: mostra apenas "salvo", os 4 últimos caracteres, a validade e as permissões que faltam.
@@ -24,6 +25,32 @@ Os tokens ficam guardados **só no servidor** (banco D1, **criptografados** com 
 6. O rastreio (`POST /api/v2/me/shipment/tracking`) é conferido: pela página da cliente (no máximo a cada 10 minutos enquanto ela estiver aberta), pela administradora (*Atualizar rastreio*) e por uma rotina a cada 30 minutos. A cliente vê o código e o andamento no **mesmo link** que recebeu.
 
 Segurança do caminho: o preço sai do servidor; só Pix criados por ele são aceitos; valor e referência são conferidos; toques repetidos não geram dois Pix nem duas etiquetas; links da cliente são códigos aleatórios de 32 caracteres; a resposta pública nunca traz CPF, endereço completo, token ou dados internos.
+
+## 2-A. Asaas — Pix, crédito e débito (provedor padrão)
+
+Em **Fretes → Ajustes → Quem recebe o pagamento** escolha *Asaas*. Todo link passa a abrir a **fatura do Asaas**; a cliente escolhe Pix, cartão de crédito ou cartão de débito (a documentação do Asaas diz que o débito aparece na fatura de cobranças do tipo *indefinido*/cartão). As peças marcadas no link vão **na mesma cobrança** do frete. Links já criados no Mercado Pago continuam nele.
+
+**Como funciona por baixo (o que o servidor faz):**
+1. Procura a cliente no Asaas pelo CPF (`GET /v3/customers?cpfCnpj=…`) ou a cadastra (`POST /v3/customers`). O Asaas exige nome e CPF.
+2. Cria **uma cobrança** (`POST /v3/payments`, `billingType: UNDEFINED`) com o total calculado no servidor, vencimento e referência `DPE-<id do frete>`, e entrega à cliente o `invoiceUrl` (só se for https de asaas.com ou sandbox.asaas.com).
+3. Quando o Asaas avisa (`PAYMENT_CONFIRMED` / `PAYMENT_RECEIVED`), o servidor **consulta a cobrança de novo** (`GET /v3/payments/{id}`), confere valor e referência e marca o frete como pago; as peças do link passam a *pagas* no app da live. Sem o aviso, a página da cliente e a rotina de 30 minutos consultam por `externalReference`.
+4. Trocar o frete cria uma fatura nova e **exclui a antiga** (`DELETE /v3/payments/{id}`) para não existirem dois pagamentos possíveis. Cancelar o link também exclui a fatura.
+
+**Passo a passo no Asaas:**
+1. Crie a conta e, para testar, use o **sandbox** (sandbox.asaas.com): chaves do sandbox começam com `$aact_hmlg_`, as de produção com `$aact_prod_`. O ambiente é reconhecido pela própria chave.
+2. Gere a chave em *Menu do perfil → Integrações → Chaves de API* (o Asaas mostra a chave uma vez só) e cole em **Fretes → Conexões → Asaas → Chave da API**.
+3. Invente um **token do aviso** (32 a 255 caracteres, sem espaços, diferente da chave da API) e cole em *Token do aviso automático*.
+4. No Asaas, em *Integrações → Webhooks*, crie um webhook: URL `https://SEU-ENDERECO/api/asaas/webhook`, versão da API **v3**, fila sequencial, **o mesmo token** em *Token de autenticação* e os eventos de cobrança (criada, confirmada, recebida, vencida, estornada, excluída). Sandbox e produção são configurados separadamente.
+5. Em Conexões toque em **Salvar e testar**.
+
+**Limites e cuidados (leia):**
+- **Parcelamento:** o código cria uma cobrança avulsa; **não foi possível confirmar na documentação** como a fatura de uma cobrança avulsa oferece parcelas no cartão. O que a cliente vê depende do que está habilitado na sua conta do Asaas. O Asaas Checkout/link de pagamento têm parcelas configuráveis (`maxInstallmentCount`), **mas não têm débito**, e por isso não foram usados. A regra "3x sem acréscimo acima de R$ 120" **não é controlada por este sistema no Asaas** (os campos de parcelas em Ajustes só valem para o Mercado Pago). Teste no sandbox o que aparece e, se precisar, fale com o suporte do Asaas.
+- **Boleto:** com o tipo *indefinido* a fatura pode mostrar também boleto, conforme o que sua conta permite; não há como esconder pelo código.
+- **Validade:** o Asaas trabalha com **datas**, não minutos. O link vale até o fim do dia do vencimento (horário de Brasília); o tempo de validade em Ajustes é arredondado para dias (mínimo 1).
+- **CPF:** é enviado ao Asaas porque o cadastro do pagador exige.
+- **Taxas:** são as do seu contrato com o Asaas (Pix, cartão, débito); confira na sua conta, pois mudam por plano.
+- **Pix e cartão confirmam em momentos diferentes:** o servidor trata *confirmado* e *recebido* como pago; o dinheiro disponível para saque segue o prazo do Asaas (Pix na hora; cartão de crédito em cerca de 32 dias; débito em cerca de 3 dias, segundo a documentação).
+- **Nada foi testado contra a conta real do Asaas.** Só contra um simulador feito a partir da documentação. O primeiro teste é o seu, no sandbox, com valor baixo.
 
 ## 2. Mercado Pago — pagamento e aviso
 
@@ -140,16 +167,17 @@ Os registros do servidor (Cloudflare → seu Worker → Logs) mascaram tokens, C
 
 **Testado (automático, tudo na máquina de desenvolvimento):**
 
-- **249 testes de unidade e de servidor** (19 deles do checkout: peças, total, parcelas, aprovação, recusa, valor divergente, duplicidade, link cancelado, aviso atrasado), rodados duas vezes (banco em memória e banco D1 simulado sobre SQLite), com simuladores do ViaCEP, do Melhor Envio e do Mercado Pago que seguem a documentação: cotação, escolha de opção, Pix (valor, expiração, idempotência), webhook assinado (certo, errado, ausente, repetido, simultâneo), Pix de valor diferente ou duplicado, Pix vencido, etiqueta em etapas com retomada, diferença de preço, saldo insuficiente, etiqueta cancelada, rastreio, limites de tentativas, login (senha, sessão, bloqueio, papéis), tamanho dos pedidos, cabeçalhos de segurança e que nenhuma resposta pública ou registro vaza token, CPF ou segredo.
+- **277 testes de unidade e de servidor** (19 do checkout do Mercado Pago e 28 do Asaas: fatura, total, cliente reaproveitada, token do aviso, corpo falso, valor divergente, duplicidade, estorno, vencimento, link cancelado, endereço da fatura, chaves), rodados duas vezes (banco em memória e banco D1 simulado sobre SQLite), com simuladores do ViaCEP, do Melhor Envio e do Mercado Pago que seguem a documentação: cotação, escolha de opção, Pix (valor, expiração, idempotência), webhook assinado (certo, errado, ausente, repetido, simultâneo), Pix de valor diferente ou duplicado, Pix vencido, etiqueta em etapas com retomada, diferença de preço, saldo insuficiente, etiqueta cancelada, rastreio, limites de tentativas, login (senha, sessão, bloqueio, papéis), tamanho dos pedidos, cabeçalhos de segurança e que nenhuma resposta pública ou registro vaza token, CPF ou segredo.
 - **14 testes de API no motor do Cloudflare (workerd)** com D1 local, usando os próprios arquivos de `para-colar/` copiados para uma pasta vazia, e **6 testes de navegador** (Chromium) contra esse mesmo Worker.
 - **20 testes no motor do Cloudflare (workerd), 6 deles de navegador, inclusive o caminho do pagamento no checkout**, e **55 passos de navegador (Chromium)** nas telas do app, dos Fretes e da cliente: criar link → cliente digita CEP, escolhe e recebe o Pix → webhook assinado → aviso na tela da dona → etiqueta → postado → entregue; cancelar; Pix vencido; link inválido; sem login; Ajustes e Conexões; política de segurança da página (CSP) sem violações.
 - **63 alterações de propósito** no código de segurança (login, sessão, CSRF, webhook, criptografia, limites, permissões de cada rota…) e os testes denunciaram todas.
+- **12 alterações de propósito** no código novo do Asaas (token do aviso aceito sempre, endereço da fatura livre, valor não conferido, corpo do aviso confiado, fatura antiga não excluída, ambiente trocado etc.): os testes denunciaram 11; a restante (aviso sem cabeçalho) é equivalente, pois o token vazio já é recusado na comparação.
 
 **NÃO testado, e por quê:**
 
-- **Nenhuma chamada aos servidores reais** do Melhor Envio, Mercado Pago ou ViaCEP: exige suas credenciais e, no Pix, dinheiro. Só a prática confirma: campos exatos do carrinho do Melhor Envio na sua conta (documento de quem envia, `non_commercial`, seguro), permissões do seu token, se o Mercado Pago aceita o `notification_url` do seu site, e o tempo que o Melhor Envio leva para liberar a etiqueta.
+- **Nenhuma chamada aos servidores reais** do Melhor Envio, Asaas, Mercado Pago ou ViaCEP: exige suas credenciais e, no Pix, dinheiro. Só a prática confirma: campos exatos do carrinho do Melhor Envio na sua conta (documento de quem envia, `non_commercial`, seguro), permissões do seu token, se o Mercado Pago aceita o `notification_url` do seu site, e o tempo que o Melhor Envio leva para liberar a etiqueta.
 - **Cloudflare e D1 de verdade:** o motor (workerd) e o D1 local são os mesmos de lá, mas o painel, o domínio `workers.dev`, o agendamento real e o **limite de 10 ms de CPU por pedido do plano grátis** só aparecem depois de publicar (não dá para medir localmente). Se o painel mostrar erro de limite de CPU, avise.
 - **Limite de chamadas:** o plano grátis permite 50 chamadas externas por execução; a documentação do Cloudflare de fev/2026 fala em 1.000 chamadas a serviços do próprio Cloudflare (como o D1), mas a página de limites do D1 ainda cita 50. O servidor trabalha com folga (orçamento de 44) e a rotina automática para sozinha ao chegar perto: se o limite menor valer, ela só confere menos fretes por vez.
 - Impressão física da etiqueta, outros navegadores além do Chromium, leitores de tela.
 
-O frete **nunca** é marcado como pago sem que o servidor tenha consultado o pagamento direto no Mercado Pago.
+O frete **nunca** é marcado como pago sem que o servidor tenha consultado o pagamento direto no Asaas (ou no Mercado Pago).
