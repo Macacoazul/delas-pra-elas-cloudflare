@@ -159,7 +159,7 @@ test('endereço da fatura: só https e só asaas.com / sandbox.asaas.com', () =>
 
 test('consulta: identificador fora do formato pay_… nunca vira caminho de rede', () => comAmbiente(async (env) => {
   const antes = env.mocks.chamadas.length;
-  for (const ruim of ['../customers', 'pay_1/../../x', '', 'cus_000000000001', 'pay_1?x=1']) {
+  for (const ruim of ['../customers', 'pay_1/../../x', '', 'pay', 'pay_1?x=1', 'pay 1', 'a'.repeat(81)]) {
     const r = await AS.consultarPagamento(env.ctx, { apiKey: env.mocks.asChave, ambiente: 'sandbox' }, ruim);
     assert.equal(r.ok, false, ruim);
   }

@@ -251,7 +251,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   },
   "/frete.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "b650a54686bfbc51",
+    etag: "5b534634c6e0653a",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Página do frete (a que a cliente abre pelo link).
 
@@ -802,7 +802,9 @@ a.botao { display: block; text-align: center; text-decoration: none; }
       email.rotulo, email.el,
       cpf.rotulo, cpf.el,
       h('p', { class: 'pequeno' }, usaCheckout()
-        ? 'O CPF é usado só na etiqueta do envio. Os dados do cartão você digita na página segura do ' + (estado.view && estado.view.checkout && estado.view.checkout.provedor === 'asaas' ? 'Asaas' : 'Mercado Pago') + ' — esta loja não vê nem guarda.'
+        ? (estado.view && estado.view.provedor === 'asaas'
+          ? 'O CPF vai na etiqueta do envio e no cadastro do pagamento no Asaas. Os dados do cartão você digita na página segura do Asaas — esta loja não vê nem guarda.'
+          : 'O CPF é usado só na etiqueta do envio. Os dados do cartão você digita na página segura do Mercado Pago — esta loja não vê nem guarda.')
         : 'O CPF é exigido pelo Pix e usado só neste pagamento e na etiqueta do envio.'),
       resumoEndereco,
       rua ? [rua.rotulo, rua.el] : null,

@@ -77,6 +77,7 @@ async function criarFrete(ctx, admin, e) {
   const frete = {
     // Com o Asaas, ou com peças no mesmo pagamento, a cliente sempre paga na página (fatura) do provedor: Pix, crédito e débito.
     forma: pecas.length || cfg.provedorPagamento === 'asaas' ? 'checkout' : cfg.formaPagamento,
+    provedor: cfg.provedorPagamento,
     pecas,
     pecasCentavos,
     token,
@@ -135,6 +136,7 @@ function visaoPublica(ctx, frete, priv) {
     pecas: pecas.map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
     pecasCentavos: frete.pecasCentavos || 0,
     forma: frete.forma === 'checkout' ? 'checkout' : 'pix',
+    provedor: frete.provedor === 'asaas' ? 'asaas' : 'mercadopago',
     cep: frete.cep || '',
     cidade: frete.cidade || '',
     uf: frete.uf || '',

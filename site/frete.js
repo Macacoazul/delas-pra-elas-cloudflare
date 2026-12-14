@@ -548,7 +548,9 @@
       email.rotulo, email.el,
       cpf.rotulo, cpf.el,
       h('p', { class: 'pequeno' }, usaCheckout()
-        ? 'O CPF é usado só na etiqueta do envio. Os dados do cartão você digita na página segura do ' + (estado.view && estado.view.checkout && estado.view.checkout.provedor === 'asaas' ? 'Asaas' : 'Mercado Pago') + ' — esta loja não vê nem guarda.'
+        ? (estado.view && estado.view.provedor === 'asaas'
+          ? 'O CPF vai na etiqueta do envio e no cadastro do pagamento no Asaas. Os dados do cartão você digita na página segura do Asaas — esta loja não vê nem guarda.'
+          : 'O CPF é usado só na etiqueta do envio. Os dados do cartão você digita na página segura do Mercado Pago — esta loja não vê nem guarda.')
         : 'O CPF é exigido pelo Pix e usado só neste pagamento e na etiqueta do envio.'),
       resumoEndereco,
       rua ? [rua.rotulo, rua.el] : null,

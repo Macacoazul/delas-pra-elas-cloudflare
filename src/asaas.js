@@ -20,8 +20,9 @@ import { deCentavos, texto, digitos } from './util.js';
 import { sha256Hex, textosIguais } from './cripto.js';
 
 const USER_AGENT = 'DelasPraElas/3.0 (loja de brechó; Cloudflare Workers)';
-const ID_PAGAMENTO = /^pay_[A-Za-z0-9]{1,40}$/;
-const ID_CLIENTE = /^cus_[A-Za-z0-9]{1,40}$/;
+// Só caracteres seguros para ir no caminho da URL; o formato exato do id é do Asaas e pode mudar.
+const ID_PAGAMENTO = /^[A-Za-z0-9_-]{4,80}$/;
+const ID_CLIENTE = /^[A-Za-z0-9_-]{4,80}$/;
 const HOSTS_DA_FATURA = new Set(['asaas.com', 'www.asaas.com', 'sandbox.asaas.com']);
 
 const BASES = { sandbox: 'https://api-sandbox.asaas.com/v3', producao: 'https://api.asaas.com/v3' };
@@ -147,7 +148,16 @@ async function criarFatura(ctx, creds, p) {
   const r = await requisitar(ctx, 'asaas', 'POST', `${baseUrl(ctx, creds)}/payments`, { headers: cabecalhos(creds), json: corpo, timeoutMs: 25000 });
   if (!r.ok) return { ok: false, retentavel: r.rede || r.status >= 500, erro: traduzirErro(r, 'O Asaas recusou a criação da cobrança.') };
   const pag = interpretarPagamento(r.body || {});
-  if (!ID_PAGAMENTO.test(pag.id)) return { ok: false, retentavel: false, erro: 'O Asaas não devolveu o identificador da cobrança.' };
+  if (!ID_PAGAMENTO.test(pag.id)) {
+    const b = r.body;
+    ctx.log.error('Resposta inesperada do Asaas ao criar cobrança', {
+      status: r.status,
+      tipo: Array.isArray(b) ? 'lista' : typeof b,
+      campos: b && typeof b === 'object' ? Object.keys(b).slice(0, 20).join(',') : '',
+      formatoId: b && b.id !== undefined ? `${typeof b.id}:${String(b.id).replace(/[A-Za-z]/g, 'a').replace(/[0-9]/g, '9').slice(0, 40)}` : 'sem id',
+    });
+    return { ok: false, retentavel: false, erro: `O Asaas não devolveu o identificador da cobrança (HTTP ${r.status}). Confira em Cobranças, no Asaas, se alguma foi criada agora e exclua.` };
+  }
   if (!pag.fatura) return { ok: false, retentavel: false, erro: 'O Asaas devolveu um endereço de pagamento inesperado; por segurança ele não foi usado.' };
   return { ok: true, pagamento: pag, venceEm: vence, expiraEmMs: fimDoDia(vence) };
 }
