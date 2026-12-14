@@ -1,7 +1,7 @@
 # Só para quem publica pelo terminal (npx wrangler deploy) e para o teste local (npm run dev).
 # Quem cola os arquivos no editor do painel do Cloudflare não usa este arquivo.
 # Antes: npm run colar  (gera a pasta para-colar/ a partir de src/, app/ e site/)
-name = "delas-pra-elas"
+name = "delas-pra-elass"
 main = "para-colar/worker.js"
 compatibility_date = "2025-06-01"
 
