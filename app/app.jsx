@@ -9,9 +9,8 @@ import { createRoot } from 'react-dom/client';
 import { criarCliente, novoId } from './api.js';
 import { criarArmazem } from './armazem.js';
 import { t, S, sans, carregarFontes } from './estilos.js';
-import {
-  norm, brl, todayKey, shiftKey, dateLabel, parseMoney, preencher, CONFIG_PADRAO, calcResumo, dataCurta, arquivoNome, itemLinha, csvVendas,
-} from './util.js';
+import { norm, todayKey, shiftKey, dateLabel, parseMoney, CONFIG_PADRAO, calcResumo, dataCurta, arquivoNome, csvVendas } from './util.js';
+import { agruparPorCliente, mensagemDaLive, comprasDaCliente, mensagemHistorico, relatorioDoDia, relatorioGeral } from './mensagens.js';
 import { planilhaDoDia } from './planilha.js';
 import { Barreira } from './telas/erro.jsx';
 import { Entrada } from './telas/entrada.jsx';
@@ -20,6 +19,7 @@ import { SheetVenda } from './telas/venda.jsx';
 import { Clientes } from './telas/clientes.jsx';
 import { Calendario } from './telas/calendario.jsx';
 import { SheetMensagem, SheetExport, SheetBackup } from './telas/exportar.jsx';
+import { SheetEncerrar } from './telas/encerrar.jsx';
 import { SheetConta, SheetTrocarSenha, SheetEquipe, SheetRestaurar } from './telas/conta.jsx';
 
 /* ── avisos de conexão ──────────────────────────────────── */
@@ -87,6 +87,7 @@ function App({ cliente }) {
   const [backup, setBackup] = useState(null);
   const [exportar, setExportar] = useState(null);
   const [msg, setMsg] = useState(false);
+  const [encerrar, setEncerrar] = useState(false);
   const [conta, setConta] = useState(null); // null | 'menu' | 'senha' | 'equipe' | 'restaurar'
   const [toast, setToast] = useState('');
   const relogioDoAviso = useRef(null);
@@ -164,21 +165,8 @@ function App({ cliente }) {
     [data.vendas, data.clientes, dia]
   );
 
-  const grupos = useMemo(() => {
-    const map = new Map();
-    vendasDoDia.forEach((v) => {
-      if (!map.has(v.clienteId)) map.set(v.clienteId, []);
-      map.get(v.clienteId).push(v);
-    });
-    return [...map.entries()]
-      .map(([id, vs]) => ({
-        cliente: clientePorId[id],
-        vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
-        total: vs.reduce((s, v) => s + v.valor, 0),
-        ultima: Math.max(...vs.map((v) => v.criadaEm)),
-      }))
-      .sort((a, b) => b.ultima - a.ultima);
-  }, [vendasDoDia, clientePorId]);
+  const grupos = useMemo(() => agruparPorCliente(vendasDoDia, clientePorId), [vendasDoDia, clientePorId]);
+
   /* ações */
   const salvarVenda = async (form, vendaEditada) => {
     const novas = [];
@@ -283,63 +271,28 @@ function App({ cliente }) {
 
   const togglePago = (id, pago) => gravar([{ col: 'vendas', id, op: 'mesclar', dados: { pago: !pago } }]);
 
+  /** Marca várias peças como pagas de uma vez (usado ao encerrar a live). */
+  const marcarPagas = (ids) => (ids.length ? gravar(ids.map((id) => ({ col: 'vendas', id, op: 'mesclar', dados: { pago: true } }))) : Promise.resolve(true));
+
   const carregarFoto = (idVenda) => cliente.foto(idVenda);
 
   /* exportações */
   const exportarCliente = (g) => {
     const c = g.cliente;
-    const cfg = data.config || CONFIG_PADRAO;
-
-    // desta live
-    const ordem = [...g.vendas].reverse();
-    const pagoDia = ordem.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-    const vals = {
-      nome: c.nome,
-      data: dataCurta(dia),
-      total: brl(g.total),
-      apagar: brl(g.total - pagoDia),
-    };
-    const corpo =
-      ordem.map((v) => itemLinha(v, false)).join('\n') +
-      `\n\n*Valor total: ${brl(g.total)}*` +
-      `\n*Valor a pagar: ${brl(g.total - pagoDia)}*`;
-
-    const abertura = preencher(cfg.abertura, vals).trim();
-    const fechamento = preencher(cfg.fechamento, vals).trim();
-    const txtDia = [abertura, corpo, fechamento].filter(Boolean).join('\n\n');
-
-    // histórico dela, live por live
-    const todas = data.vendas
-      .filter((v) => v.clienteId === c.id)
-      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
-    const totalGeral = todas.reduce((s, v) => s + v.valor, 0);
-    const pagoGeral = todas.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-    const porData = [];
-    todas.forEach((v) => {
-      const bloco = porData.find((b) => b.data === v.data);
-      if (bloco) bloco.itens.push(v);
-      else porData.push({ data: v.data, itens: [v] });
-    });
-    let txtTudo = `*Delas pra Elas*\n*${c.nome}* — histórico\n\n`;
-    txtTudo += porData
-      .map((b) => `${dataCurta(b.data)}\n${b.itens.map((v) => itemLinha(v, false)).join('\n')}`)
-      .join('\n\n');
-    txtTudo += `\n\n*Valor total: ${brl(totalGeral)}*`;
-    txtTudo += `\n*Valor a pagar: ${brl(totalGeral - pagoGeral)}*`;
-
+    const todas = comprasDaCliente(data.vendas, c.id);
     setExportar({
       titulo: c.nome,
       whatsapp: c.whatsapp,
       opcoes: [
         {
           rotulo: 'Desta live',
-          texto: txtDia,
+          texto: mensagemDaLive(g, dia, data.config),
           csv: csvVendas(g.vendas, data.clientes),
           arquivo: `${arquivoNome(c.nome)}-${dia}.csv`,
         },
         {
           rotulo: 'Histórico dela',
-          texto: txtTudo,
+          texto: mensagemHistorico(c, todas),
           csv: csvVendas(todas, data.clientes),
           arquivo: `${arquivoNome(c.nome)}-historico.csv`,
         },
@@ -348,27 +301,12 @@ function App({ cliente }) {
   };
 
   const exportarDia = () => {
-    const blocos = [...grupos].reverse().map((g) => {
-      const itens = [...g.vendas].reverse().map((v) => `   ${itemLinha(v, true)}`).join('\n');
-      const qtd = `${g.vendas.length} ${g.vendas.length === 1 ? 'peça' : 'peças'}`;
-      const pago = g.vendas.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-      let bloco = `*${g.cliente.nome}* — ${brl(g.total)} (${qtd})\n${itens}`;
-      if (g.total - pago > 0) bloco += `\n   A pagar: ${brl(g.total - pago)}`;
-      return bloco;
-    });
-    let txt = `*Delas pra Elas*\nLive de ${dataCurta(dia)}\n\n${blocos.join('\n\n')}`;
-    txt += `\n\n──────────\n*Valor total: ${brl(resumo.total)}*`;
-    txt += `\n*Valor a pagar: ${brl(resumo.pendente)}*`;
-    txt += `\nPeças: ${resumo.pecas}`;
-    txt += `\nClientes: ${resumo.clientes}`;
-    if (resumo.novas > 0)
-      txt += ` (${resumo.novas} ${resumo.novas === 1 ? 'nova' : 'novas'})`;
     setExportar({
       titulo: `Live de ${dataCurta(dia)}`,
       opcoes: [
         {
           rotulo: 'Live do dia',
-          texto: txt,
+          texto: relatorioDoDia(grupos, dia, resumo),
           arquivo: `live-${dia}.xlsx`,
           rotuloArquivo: 'Baixar planilha da live (.xlsx)',
           gerarArquivo: () =>
@@ -381,31 +319,19 @@ function App({ cliente }) {
   };
 
   const exportarTudo = () => {
-    const dias = [...new Set(data.vendas.map((v) => v.data))].sort();
-    const linhas = dias.map((d) => {
-      const r = calcResumo(data.vendas, data.clientes, d);
-      let l = `${dataCurta(d)} — ${brl(r.total)} · ${r.pecas} ${r.pecas === 1 ? 'peça' : 'peças'} · ${r.clientes} ${r.clientes === 1 ? 'cliente' : 'clientes'}`;
-      if (r.novas > 0) l += ` (${r.novas} ${r.novas === 1 ? 'nova' : 'novas'})`;
-      return l;
-    });
-    const total = data.vendas.reduce((s, v) => s + v.valor, 0);
-    const pago = data.vendas.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-    let txt = `*Delas pra Elas* — histórico completo\n\n${linhas.join('\n')}`;
-    txt += `\n\n──────────\n*Valor total: ${brl(total)}*`;
-    txt += `\n*Valor a pagar: ${brl(total - pago)}*`;
-    txt += `\nLives: ${dias.length}\nPeças: ${data.vendas.length}`;
     setExportar({
       titulo: 'Histórico completo',
       opcoes: [
         {
           rotulo: 'Tudo',
-          texto: txt,
+          texto: relatorioGeral(data.vendas, data.clientes),
           csv: csvVendas(data.vendas, data.clientes),
           arquivo: 'historico-delas-pra-elas.csv',
         },
       ],
     });
   };
+
   const salvarCliente = async (c) => {
     const dados = { nome: c.nome, whatsapp: c.whatsapp || '', preExistente: !!c.preExistente };
     if (DIA_VALIDO.test(c.criadaEm || '')) dados.criadaEm = c.criadaEm;
@@ -469,6 +395,11 @@ function App({ cliente }) {
             >
               Clientes
             </button>
+            {estado.usuario && estado.usuario.papel === 'dono' && (
+              <a style={{ ...S.tab, textDecoration: 'none' }} href="/fretes.html">
+                Fretes
+              </a>
+            )}
           </div>
         </header>
 
@@ -523,9 +454,14 @@ function App({ cliente }) {
                 ))
               )}
               {grupos.length > 0 && (
-                <button style={{ ...S.ctaGhost, marginTop: 8 }} onClick={exportarDia}>
-                  Exportar relatório do dia
-                </button>
+                <>
+                  <button style={{ ...S.ctaSecundario, marginTop: 8 }} onClick={() => setEncerrar(true)}>
+                    Encerrar a live
+                  </button>
+                  <button style={S.ctaGhost} onClick={exportarDia}>
+                    Exportar relatório do dia
+                  </button>
+                </>
               )}
               <div style={{ height: 96 }} />
             </main>
@@ -584,6 +520,21 @@ function App({ cliente }) {
           onClose={() => setMsg(false)}
           onFlash={flash}
           onSave={salvarConfig}
+        />
+      )}
+
+      {encerrar && (
+        <SheetEncerrar
+          grupos={grupos}
+          dia={dia}
+          config={data.config}
+          onMarcarPago={marcarPagas}
+          onExportarDia={() => {
+            setEncerrar(false);
+            exportarDia();
+          }}
+          onClose={() => setEncerrar(false)}
+          onFlash={flash}
         />
       )}
 

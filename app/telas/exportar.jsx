@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { t, S } from '../estilos.js';
 import { ABERTURA_PADRAO, FECHAMENTO_PADRAO, todayKey } from '../util.js';
+import { numeroDoWhatsapp, linkDoWhatsapp } from '../mensagens.js';
 
 /* ── mensagem do whatsapp ───────────────────────────────── */
 function SheetMensagem({ config, onClose, onSave, onFlash }) {
@@ -97,15 +98,11 @@ function SheetExport({ dados, onClose, onFlash }) {
     }
   };
 
-  const numeroLimpo = String(dados.whatsapp || '').replace(/\D/g, '');
-  const temNumero = numeroLimpo.length >= 10;
+  const temNumero = !!numeroDoWhatsapp(dados.whatsapp);
 
   const enviar = () => {
-    // wa.me espera só dígitos com o código do país junto
-    const completo = numeroLimpo.length <= 11 ? `55${numeroLimpo}` : numeroLimpo;
-    const url = `https://wa.me/${completo}?text=${encodeURIComponent(op.texto)}`;
     try {
-      const aba = window.open(url, '_blank');
+      const aba = window.open(linkDoWhatsapp(dados.whatsapp, op.texto), '_blank');
       if (aba) aba.opener = null; // a outra aba não ganha controle sobre esta
       else setBaixou('bloqueado');
     } catch (e) {

@@ -47,7 +47,8 @@
   var S = {
     screen: { minHeight: "100vh", background: t.bg, fontFamily: sans, color: t.ink },
     frame: { maxWidth: 480, margin: "0 auto", minHeight: "100vh", background: t.bg, position: "relative" },
-    header: { padding: "16px 20px 0" },
+    // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
+    header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
     brand: { fontFamily: display, fontSize: 21, color: t.ink },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
@@ -222,6 +223,16 @@
       borderRadius: 10,
       padding: "15px 16px",
       fontSize: 16,
+      fontWeight: 500,
+    },
+    ctaSecundario: {
+      width: "100%",
+      background: t.surface,
+      color: t.rose,
+      border: `1.5px solid ${t.rose}`,
+      borderRadius: 10,
+      padding: "13px 16px",
+      fontSize: 15,
       fontWeight: 500,
     },
     ctaGhost: {
@@ -523,6 +534,17 @@
   var brl = (n) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   var preencher = (txt, vals) => String(txt || "").replace(/\{(\w+)\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
 
+  // app/mensagens.js
+  function numeroDoWhatsapp(whatsapp) {
+    let d = String(whatsapp || "").replace(/\D/g, "");
+    if (d.length === 10 || d.length === 11) d = `55${d}`;
+    return d.length >= 12 && d.length <= 15 ? d : "";
+  }
+  function linkDoWhatsapp(whatsapp, texto) {
+    const numero = numeroDoWhatsapp(whatsapp);
+    return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+  }
+
   // app/fretes/base.js
   var brlCentavos = (c) => brl((Number(c) || 0) / 100);
   var lerNumero = (s) => {
@@ -559,12 +581,6 @@
     } catch {
       return "";
     }
-  };
-  var waLink = (whatsapp, texto) => {
-    let d = soDigitos(whatsapp);
-    if (d.length === 10 || d.length === 11) d = `55${d}`;
-    const base = d.length >= 12 ? `https://wa.me/${d}` : "https://wa.me/";
-    return `${base}?text=${encodeURIComponent(texto)}`;
   };
   var CAIXAS_PADRAO = [
     { id: "p", nome: "Pequena", altura: 6, largura: 20, comprimento: 25 },
@@ -2443,7 +2459,7 @@
           "a",
           {
             style: { ...S2.ctaVerde, marginTop: 14 },
-            href: waLink(criado.whatsapp, mensagem),
+            href: linkDoWhatsapp(criado.whatsapp, mensagem),
             target: "_blank",
             rel: "noopener noreferrer",
           },
@@ -2736,7 +2752,7 @@ Acompanhe aqui: ${link}`
             "a",
             {
               style: { ...S2.ctaGhost, marginTop: 10 },
-              href: waLink(f.whatsapp, r && f.status !== "criado" ? msgRastreio : msgLink),
+              href: linkDoWhatsapp(f.whatsapp, r && f.status !== "criado" ? msgRastreio : msgLink),
               target: "_blank",
               rel: "noopener noreferrer",
             },

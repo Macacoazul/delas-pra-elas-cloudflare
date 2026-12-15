@@ -51,12 +51,8 @@ export const httpsOuVazio = (url) => {
   }
 };
 
-export const waLink = (whatsapp, texto) => {
-  let d = soDigitos(whatsapp);
-  if (d.length === 10 || d.length === 11) d = `55${d}`;
-  const base = d.length >= 12 ? `https://wa.me/${d}` : 'https://wa.me/';
-  return `${base}?text=${encodeURIComponent(texto)}`;
-};
+// Um só jeito de montar o link do WhatsApp no app inteiro.
+export { linkDoWhatsapp as waLink } from '../mensagens.js';
 
 /* ── ajustes da loja: valores de partida quando ainda não há nada salvo ── */
 export const CAIXAS_PADRAO = [

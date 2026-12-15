@@ -12,26 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "016cefdaa9efa744",
+    etag: "61ed41a5c912d44a",
     parte: 3,
     de: 3,
-    corpo: `              },
-            },
-            d,
-            teve && h("span", { style: { ...S.calPonto, background: escolhido ? "#fff" : t.rose } }),
-          );
-        }),
-      ),
-      h(
-        "div",
-        { style: S.calDetalhe },
-        h("div", { style: S.calDataSel }, dateLabel(sel)),
-        resumoSel.pecas > 0
-          ? h(
-              Fragment,
-              null,
-              h("div", { style: { ...S.totalNum, fontSize: 34, marginTop: 4 } }, brl(resumoSel.total)),
-              h(
+    corpo: `              h(
                 "div",
                 { style: S.metaRow },
                 h(Meta, { n: resumoSel.pecas, l: resumoSel.pecas === 1 ? "peça" : "peças" }),
@@ -168,13 +152,10 @@ export default {
         setBaixou("erro");
       }
     };
-    const numeroLimpo = String(dados.whatsapp || "").replace(/\\D/g, "");
-    const temNumero = numeroLimpo.length >= 10;
+    const temNumero = !!numeroDoWhatsapp(dados.whatsapp);
     const enviar = () => {
-      const completo = numeroLimpo.length <= 11 ? \`55\${numeroLimpo}\` : numeroLimpo;
-      const url = \`https://wa.me/\${completo}?text=\${encodeURIComponent(op.texto)}\`;
       try {
-        const aba = window.open(url, "_blank");
+        const aba = window.open(linkDoWhatsapp(dados.whatsapp, op.texto), "_blank");
         if (aba) aba.opener = null;
         else setBaixou("bloqueado");
       } catch (e) {
@@ -332,6 +313,188 @@ export default {
     );
   }
 
+  // app/telas/encerrar.jsx
+  var st = {
+    numeros: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, margin: "4px 0 18px" },
+    caixa: {
+      background: t.surface,
+      border: \`1px solid \${t.line}\`,
+      borderRadius: 10,
+      padding: "10px 8px",
+      textAlign: "center",
+    },
+    valor: { fontFamily: display, fontSize: 18, color: t.ink },
+    rotulo: { fontSize: 12, color: t.inkSoft, marginTop: 2 },
+    titulo: { fontSize: 13, color: t.inkSoft, textTransform: "uppercase", letterSpacing: 0.6, margin: "6px 0 8px" },
+    cliente: { background: t.surface, border: \`1px solid \${t.line}\`, borderRadius: 12, padding: 12, marginBottom: 10 },
+    linha: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 },
+    nome: {
+      fontSize: 15,
+      color: t.ink,
+      fontWeight: 500,
+      minWidth: 0,
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    },
+    falta: { fontSize: 15, color: t.amber, flexShrink: 0 },
+    sub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
+    acoes: { display: "flex", gap: 8, marginTop: 10 },
+    botao: {
+      flex: 1,
+      borderRadius: 9,
+      padding: "10px 8px",
+      fontSize: 14,
+      border: \`1px solid \${t.line}\`,
+      background: t.surface,
+      color: t.ink,
+    },
+    botaoWhats: {
+      flex: 1.4,
+      borderRadius: 9,
+      padding: "10px 8px",
+      fontSize: 14,
+      border: "none",
+      background: t.green,
+      color: "#fff",
+    },
+    enviada: { fontSize: 12, color: t.green, marginTop: 8 },
+    pagou: {
+      display: "flex",
+      justifyContent: "space-between",
+      fontSize: 14,
+      color: t.ink,
+      padding: "9px 2px",
+      borderBottom: \`1px solid \${t.line}\`,
+    },
+  };
+  function SheetEncerrar({ grupos, dia, config, onMarcarPago, onExportarDia, onClose, onFlash }) {
+    const [enviadas, setEnviadas] = useState({});
+    const [marcando, setMarcando] = useState("");
+    const { faltam, pagaram, total, recebido, falta } = fechamentoDaLive(grupos);
+    const anotar = (id) => setEnviadas((e) => ({ ...e, [id]: true }));
+    const cobrar = (g) => {
+      const aba = window.open(linkDoWhatsapp(g.cliente.whatsapp, mensagemDaLive(g, dia, config)), "_blank", "noopener");
+      if (aba) aba.opener = null;
+      anotar(g.cliente.id);
+    };
+    const copiar2 = async (g) => {
+      try {
+        await navigator.clipboard.writeText(mensagemDaLive(g, dia, config));
+        onFlash(\`Mensagem de \${g.cliente.nome.split(" ")[0]} copiada\`);
+        anotar(g.cliente.id);
+      } catch (e) {
+        onFlash('Não deu para copiar. Use "Exportar lista dela" na tela da live.');
+      }
+    };
+    const marcarPago = async (g) => {
+      setMarcando(g.cliente.id);
+      const ok = await onMarcarPago(g.vendas.filter((v) => !v.pago).map((v) => v.id));
+      setMarcando("");
+      if (ok) onFlash(\`\${g.cliente.nome.split(" ")[0]} marcada como paga\`);
+    };
+    return h(
+      "div",
+      { style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        { style: S.sheet, onClick: (e) => e.stopPropagation(), role: "dialog", "aria-label": "Encerrar a live" },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, "Live de ", dataCurta(dia)),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h(
+            "div",
+            { style: st.numeros },
+            h(
+              "div",
+              { style: st.caixa },
+              h("div", { style: st.valor }, brl(total)),
+              h("div", { style: st.rotulo }, "vendido"),
+            ),
+            h(
+              "div",
+              { style: st.caixa },
+              h("div", { style: { ...st.valor, color: t.green } }, brl(recebido)),
+              h("div", { style: st.rotulo }, "recebido"),
+            ),
+            h(
+              "div",
+              { style: st.caixa },
+              h("div", { style: { ...st.valor, color: falta > 0 ? t.amber : t.green } }, brl(falta)),
+              h("div", { style: st.rotulo }, "falta receber"),
+            ),
+          ),
+          faltam.length === 0
+            ? h("p", { style: { ...S.ok, margin: "0 0 18px" } }, "Todo mundo já pagou. Live encerrada! 🎉")
+            : h(
+                Fragment,
+                null,
+                h("p", { style: st.titulo }, "Falta pagar (", faltam.length, ")"),
+                faltam.map((g) => {
+                  const id = g.cliente.id;
+                  const temNumero = !!numeroDoWhatsapp(g.cliente.whatsapp);
+                  const pendentes = g.vendas.filter((v) => !v.pago).length;
+                  return h(
+                    "div",
+                    { key: id, style: st.cliente },
+                    h(
+                      "div",
+                      { style: st.linha },
+                      h("span", { style: st.nome }, g.cliente.nome),
+                      h("span", { style: st.falta }, brl(g.falta)),
+                    ),
+                    h(
+                      "div",
+                      { style: st.sub },
+                      pendentes,
+                      " ",
+                      pendentes === 1 ? "peça pendente" : "peças pendentes",
+                      " de ",
+                      g.vendas.length,
+                      !temNumero && " · sem WhatsApp no cadastro",
+                    ),
+                    h(
+                      "div",
+                      { style: st.acoes },
+                      temNumero
+                        ? h("button", { style: st.botaoWhats, onClick: () => cobrar(g) }, "Cobrar no WhatsApp")
+                        : h("button", { style: st.botaoWhats, onClick: () => copiar2(g) }, "Copiar mensagem"),
+                      h(
+                        "button",
+                        { style: st.botao, disabled: marcando === id, onClick: () => marcarPago(g) },
+                        marcando === id ? "Salvando…" : "Já pagou",
+                      ),
+                    ),
+                    enviadas[id] && h("div", { style: st.enviada }, "✓ mensagem enviada nesta tela"),
+                  );
+                }),
+              ),
+          pagaram.length > 0 &&
+            h(
+              Fragment,
+              null,
+              h("p", { style: { ...st.titulo, marginTop: 14 } }, "Já pagaram (", pagaram.length, ")"),
+              pagaram.map((g) =>
+                h(
+                  "div",
+                  { key: g.cliente.id, style: st.pagou },
+                  h("span", null, g.cliente.nome),
+                  h("span", { style: { color: t.green } }, brl(g.total)),
+                ),
+              ),
+            ),
+          h("button", { style: { ...S.ctaGhost, marginTop: 16 }, onClick: onExportarDia }, "Exportar relatório do dia"),
+        ),
+      ),
+    );
+  }
+
   // app/telas/folha.jsx
   function Folha({ titulo, aoFechar, rotuloFechar = "Fechar", children }) {
     return h(
@@ -359,7 +522,7 @@ export default {
 
   // app/telas/conta.jsx
   var SENHA_MIN = 8;
-  var plural = (n, um, varios) => \`\${n.toLocaleString("pt-BR")} \${n === 1 ? um : varios}\`;
+  var plural2 = (n, um, varios) => \`\${n.toLocaleString("pt-BR")} \${n === 1 ? um : varios}\`;
   function SheetConta({ usuario, pendentes, aoFechar, aoAbrir, aoSair }) {
     const [confirmando, setConfirmando] = useState(false);
     const [saindo, setSaindo] = useState(false);
@@ -406,7 +569,7 @@ export default {
             h(
               "div",
               { style: { fontSize: 14, color: t.ink, lineHeight: 1.5 } },
-              plural(pendentes, "alteração ainda não foi enviada", "alterações ainda não foram enviadas"),
+              plural2(pendentes, "alteração ainda não foi enviada", "alterações ainda não foram enviadas"),
               ". Se você sair agora, elas serão perdidas.",
             ),
             h(
@@ -713,7 +876,7 @@ export default {
       try {
         await aoImportar(conferido, (feito, total) => setProgresso({ feito, total }));
         setPronto(
-          \`Pronto: \${plural(conferido.clientes.length, "cliente", "clientes")} e \${plural(conferido.vendas.length, "venda", "vendas")} restauradas.\`,
+          \`Pronto: \${plural2(conferido.clientes.length, "cliente", "clientes")} e \${plural2(conferido.vendas.length, "venda", "vendas")} restauradas.\`,
         );
         aoAvisar("Backup restaurado");
         setConferido(null);
@@ -765,12 +928,12 @@ export default {
             "div",
             { style: { fontSize: 15, color: t.ink, lineHeight: 1.5 } },
             "Encontrei ",
-            plural(conferido.clientes.length, "cliente", "clientes"),
+            plural2(conferido.clientes.length, "cliente", "clientes"),
             " e ",
-            plural(conferido.vendas.length, "venda", "vendas"),
+            plural2(conferido.vendas.length, "venda", "vendas"),
             ".",
             conferido.ignorados > 0 &&
-              \` \${plural(conferido.ignorados, "item foi ignorado", "itens foram ignorados")} por estar incompleto.\`,
+              \` \${plural2(conferido.ignorados, "item foi ignorado", "itens foram ignorados")} por estar incompleto.\`,
           ),
           conferido.avisos.length > 0 &&
             h(
@@ -859,6 +1022,7 @@ export default {
     const [backup, setBackup] = useState(null);
     const [exportar, setExportar] = useState(null);
     const [msg, setMsg] = useState(false);
+    const [encerrar, setEncerrar] = useState(false);
     const [conta, setConta] = useState(null);
     const [toast, setToast] = useState("");
     const relogioDoAviso = useRef(null);
@@ -912,21 +1076,7 @@ export default {
       return m;
     }, [data.clientes]);
     const resumo = useMemo(() => calcResumo(data.vendas, data.clientes, dia), [data.vendas, data.clientes, dia]);
-    const grupos = useMemo(() => {
-      const map = /* @__PURE__ */ new Map();
-      vendasDoDia.forEach((v) => {
-        if (!map.has(v.clienteId)) map.set(v.clienteId, []);
-        map.get(v.clienteId).push(v);
-      });
-      return [...map.entries()]
-        .map(([id, vs]) => ({
-          cliente: clientePorId[id],
-          vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
-          total: vs.reduce((s, v) => s + v.valor, 0),
-          ultima: Math.max(...vs.map((v) => v.criadaEm)),
-        }))
-        .sort((a, b) => b.ultima - a.ultima);
-    }, [vendasDoDia, clientePorId]);
+    const grupos = useMemo(() => agruparPorCliente(vendasDoDia, clientePorId), [vendasDoDia, clientePorId]);
     const salvarVenda = async (form, vendaEditada) => {
       const novas = [];
       const lista = [...data.clientes];
@@ -1026,66 +1176,27 @@ export default {
       if (await gravar(ops)) flash(\`\${de.nome} foi juntada em \${para.nome}\`);
     };
     const togglePago = (id, pago) => gravar([{ col: "vendas", id, op: "mesclar", dados: { pago: !pago } }]);
+    const marcarPagas = (ids) =>
+      ids.length
+        ? gravar(ids.map((id) => ({ col: "vendas", id, op: "mesclar", dados: { pago: true } })))
+        : Promise.resolve(true);
     const carregarFoto = (idVenda) => cliente.foto(idVenda);
     const exportarCliente = (g) => {
       const c = g.cliente;
-      const cfg = data.config || CONFIG_PADRAO;
-      const ordem = [...g.vendas].reverse();
-      const pagoDia = ordem.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-      const vals = {
-        nome: c.nome,
-        data: dataCurta(dia),
-        total: brl(g.total),
-        apagar: brl(g.total - pagoDia),
-      };
-      const corpo =
-        ordem.map((v) => itemLinha(v, false)).join("\\n") +
-        \`
-
-*Valor total: \${brl(g.total)}*
-*Valor a pagar: \${brl(g.total - pagoDia)}*\`;
-      const abertura = preencher(cfg.abertura, vals).trim();
-      const fechamento = preencher(cfg.fechamento, vals).trim();
-      const txtDia = [abertura, corpo, fechamento].filter(Boolean).join("\\n\\n");
-      const todas = data.vendas
-        .filter((v) => v.clienteId === c.id)
-        .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
-      const totalGeral = todas.reduce((s, v) => s + v.valor, 0);
-      const pagoGeral = todas.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-      const porData = [];
-      todas.forEach((v) => {
-        const bloco = porData.find((b) => b.data === v.data);
-        if (bloco) bloco.itens.push(v);
-        else porData.push({ data: v.data, itens: [v] });
-      });
-      let txtTudo = \`*Delas pra Elas*
-*\${c.nome}* — histórico
-
-\`;
-      txtTudo += porData
-        .map(
-          (b) => \`\${dataCurta(b.data)}
-\${b.itens.map((v) => itemLinha(v, false)).join("\\n")}\`,
-        )
-        .join("\\n\\n");
-      txtTudo += \`
-
-*Valor total: \${brl(totalGeral)}*\`;
-      txtTudo += \`
-*Valor a pagar: \${brl(totalGeral - pagoGeral)}*\`;
+      const todas = comprasDaCliente(data.vendas, c.id);
       setExportar({
         titulo: c.nome,
         whatsapp: c.whatsapp,
         opcoes: [
           {
             rotulo: "Desta live",
-            texto: txtDia,
+            texto: mensagemDaLive(g, dia, data.config),
             csv: csvVendas(g.vendas, data.clientes),
             arquivo: \`\${arquivoNome(c.nome)}-\${dia}.csv\`,
           },
           {
             rotulo: "Histórico dela",
-            texto: txtTudo,
+            texto: mensagemHistorico(c, todas),
             csv: csvVendas(todas, data.clientes),
             arquivo: \`\${arquivoNome(c.nome)}-historico.csv\`,
           },
@@ -1093,41 +1204,12 @@ export default {
       });
     };
     const exportarDia = () => {
-      const blocos = [...grupos].reverse().map((g) => {
-        const itens = [...g.vendas]
-          .reverse()
-          .map((v) => \`   \${itemLinha(v, true)}\`)
-          .join("\\n");
-        const qtd = \`\${g.vendas.length} \${g.vendas.length === 1 ? "peça" : "peças"}\`;
-        const pago = g.vendas.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-        let bloco = \`*\${g.cliente.nome}* — \${brl(g.total)} (\${qtd})
-\${itens}\`;
-        if (g.total - pago > 0)
-          bloco += \`
-   A pagar: \${brl(g.total - pago)}\`;
-        return bloco;
-      });
-      let txt = \`*Delas pra Elas*
-Live de \${dataCurta(dia)}
-
-\${blocos.join("\\n\\n")}\`;
-      txt += \`
-
-──────────
-*Valor total: \${brl(resumo.total)}*\`;
-      txt += \`
-*Valor a pagar: \${brl(resumo.pendente)}*\`;
-      txt += \`
-Peças: \${resumo.pecas}\`;
-      txt += \`
-Clientes: \${resumo.clientes}\`;
-      if (resumo.novas > 0) txt += \` (\${resumo.novas} \${resumo.novas === 1 ? "nova" : "novas"})\`;
       setExportar({
         titulo: \`Live de \${dataCurta(dia)}\`,
         opcoes: [
           {
             rotulo: "Live do dia",
-            texto: txt,
+            texto: relatorioDoDia(grupos, dia, resumo),
             arquivo: \`live-\${dia}.xlsx\`,
             rotuloArquivo: "Baixar planilha da live (.xlsx)",
             gerarArquivo: () =>
@@ -1139,33 +1221,12 @@ Clientes: \${resumo.clientes}\`;
       });
     };
     const exportarTudo = () => {
-      const dias = [...new Set(data.vendas.map((v) => v.data))].sort();
-      const linhas = dias.map((d) => {
-        const r = calcResumo(data.vendas, data.clientes, d);
-        let l = \`\${dataCurta(d)} — \${brl(r.total)} · \${r.pecas} \${r.pecas === 1 ? "peça" : "peças"} · \${r.clientes} \${r.clientes === 1 ? "cliente" : "clientes"}\`;
-        if (r.novas > 0) l += \` (\${r.novas} \${r.novas === 1 ? "nova" : "novas"})\`;
-        return l;
-      });
-      const total = data.vendas.reduce((s, v) => s + v.valor, 0);
-      const pago = data.vendas.filter((v) => v.pago).reduce((s, v) => s + v.valor, 0);
-      let txt = \`*Delas pra Elas* — histórico completo
-
-\${linhas.join("\\n")}\`;
-      txt += \`
-
-──────────
-*Valor total: \${brl(total)}*\`;
-      txt += \`
-*Valor a pagar: \${brl(total - pago)}*\`;
-      txt += \`
-Lives: \${dias.length}
-Peças: \${data.vendas.length}\`;
       setExportar({
         titulo: "Histórico completo",
         opcoes: [
           {
             rotulo: "Tudo",
-            texto: txt,
+            texto: relatorioGeral(data.vendas, data.clientes),
             csv: csvVendas(data.vendas, data.clientes),
             arquivo: "historico-delas-pra-elas.csv",
           },
@@ -1249,6 +1310,9 @@ Peças: \${data.vendas.length}\`;
               },
               "Clientes",
             ),
+            estado.usuario &&
+              estado.usuario.papel === "dono" &&
+              h("a", { style: { ...S.tab, textDecoration: "none" }, href: "/fretes.html" }, "Fretes"),
           ),
         ),
         h(FaixaDeConexao, { conexao: estado.conexao, pendentes: estado.pendentes }),
@@ -1311,9 +1375,14 @@ Peças: \${data.vendas.length}\`;
                     ),
                 grupos.length > 0 &&
                   h(
-                    "button",
-                    { style: { ...S.ctaGhost, marginTop: 8 }, onClick: exportarDia },
-                    "Exportar relatório do dia",
+                    Fragment,
+                    null,
+                    h(
+                      "button",
+                      { style: { ...S.ctaSecundario, marginTop: 8 }, onClick: () => setEncerrar(true) },
+                      "Encerrar a live",
+                    ),
+                    h("button", { style: S.ctaGhost, onClick: exportarDia }, "Exportar relatório do dia"),
                   ),
                 h("div", { style: { height: 96 } }),
               ),
@@ -1363,6 +1432,19 @@ Peças: \${data.vendas.length}\`;
           onClose: () => setMsg(false),
           onFlash: flash,
           onSave: salvarConfig,
+        }),
+      encerrar &&
+        h(SheetEncerrar, {
+          grupos,
+          dia,
+          config: data.config,
+          onMarcarPago: marcarPagas,
+          onExportarDia: () => {
+            setEncerrar(false);
+            exportarDia();
+          },
+          onClose: () => setEncerrar(false),
+          onFlash: flash,
         }),
       backup && h(SheetBackup, { texto: backup, onClose: () => setBackup(null), onFlash: flash }),
       conta === "menu" &&

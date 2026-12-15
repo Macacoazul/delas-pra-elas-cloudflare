@@ -31,7 +31,8 @@ export function carregarFontes() {
 export const S = {
   screen: { minHeight: '100vh', background: t.bg, fontFamily: sans, color: t.ink },
   frame: { maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: t.bg, position: 'relative' },
-  header: { padding: '16px 20px 0' },
+  // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
+  header: { position: 'sticky', top: 0, zIndex: 20, background: t.bg, padding: '16px 20px 0' },
   brandRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   brand: { fontFamily: display, fontSize: 21, color: t.ink },
   linkBtn: { background: 'none', border: 'none', color: t.inkSoft, fontSize: 14, padding: 6 },
@@ -115,6 +116,10 @@ export const S = {
   cta: {
     width: '100%', background: t.rose, color: '#fff', border: 'none',
     borderRadius: 10, padding: '15px 16px', fontSize: 16, fontWeight: 500,
+  },
+  ctaSecundario: {
+    width: '100%', background: t.surface, color: t.rose, border: `1.5px solid ${t.rose}`,
+    borderRadius: 10, padding: '13px 16px', fontSize: 15, fontWeight: 500,
   },
   ctaGhost: {
     width: '100%', background: 'none', color: t.inkSoft,

@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "016cefdaa9efa744",
+    etag: "61ed41a5c912d44a",
     parte: 1,
     de: 3,
     corpo: `/* app.js — o app da live
@@ -772,7 +772,8 @@ export default {
   var S = {
     screen: { minHeight: "100vh", background: t.bg, fontFamily: sans, color: t.ink },
     frame: { maxWidth: 480, margin: "0 auto", minHeight: "100vh", background: t.bg, position: "relative" },
-    header: { padding: "16px 20px 0" },
+    // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
+    header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
     brand: { fontFamily: display, fontSize: 21, color: t.ink },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
@@ -947,6 +948,16 @@ export default {
       borderRadius: 10,
       padding: "15px 16px",
       fontSize: 16,
+      fontWeight: 500,
+    },
+    ctaSecundario: {
+      width: "100%",
+      background: t.surface,
+      color: t.rose,
+      border: \`1.5px solid \${t.rose}\`,
+      borderRadius: 10,
+      padding: "13px 16px",
+      fontSize: 15,
       fontWeight: 500,
     },
     ctaGhost: {
@@ -1337,66 +1348,135 @@ Beijo 🍀♥️😘\`;
     return linhas.join("\\r\\n");
   }
 
-  // app/planilha.js
-  var TABELA_CRC = (() => {
-    const t2 = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ (c >>> 1) : c >>> 1;
-      t2[n] = c >>> 0;
-    }
-    return t2;
-  })();
-  function crc32(bytes) {
-    let c = 4294967295;
-    for (let i = 0; i < bytes.length; i++) c = TABELA_CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8);
-    return (c ^ 4294967295) >>> 0;
-  }
-  var bytesDe = (txt) => new TextEncoder().encode(txt);
-  function zipar(arquivos) {
-    const partes = [];
-    const central = [];
-    let deslocamento = 0;
-    arquivos.forEach((a) => {
-      const nome = bytesDe(a.nome);
-      const crc = crc32(a.dados);
-      const local = new Uint8Array(30 + nome.length);
-      const dv = new DataView(local.buffer);
-      dv.setUint32(0, 67324752, true);
-      dv.setUint16(4, 20, true);
-      dv.setUint16(8, 0, true);
-      dv.setUint16(12, 33, true);
-      dv.setUint32(14, crc, true);
-      dv.setUint32(18, a.dados.length, true);
-      dv.setUint32(22, a.dados.length, true);
-      dv.setUint16(26, nome.length, true);
-      local.set(nome, 30);
-      partes.push(local, a.dados);
-      const c = new Uint8Array(46 + nome.length);
-      const cv = new DataView(c.buffer);
-      cv.setUint32(0, 33639248, true);
-      cv.setUint16(4, 20, true);
-      cv.setUint16(6, 20, true);
-      cv.setUint16(14, 33, true);
-      cv.setUint32(16, crc, true);
-      cv.setUint32(20, a.dados.length, true);
-      cv.setUint32(24, a.dados.length, true);
-      cv.setUint16(28, nome.length, true);
-      cv.setUint32(42, deslocamento, true);
-      c.set(nome, 46);
-      central.push(c);
-      deslocamento += local.length + a.dados.length;
+  // app/mensagens.js
+  var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
+  var somaPaga = (vendas) => soma(vendas.filter((v) => v.pago));
+  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
+  function agruparPorCliente(vendasDoDia, clientePorId) {
+    const mapa = /* @__PURE__ */ new Map();
+    vendasDoDia.forEach((v) => {
+      if (!mapa.has(v.clienteId)) mapa.set(v.clienteId, []);
+      mapa.get(v.clienteId).push(v);
     });
-    const tamCentral = central.reduce((s, x) => s + x.length, 0);
-    const fim = new Uint8Array(22);
-    const fv = new DataView(fim.buffer);
-    fv.setUint32(0, 101010256, true);
-    fv.setUint16(8, arquivos.length, true);
-    fv.setUint16(10, arquivos.length, true);
-    fv.setUint32(12, tamCentral, true);
-    fv.setUint32(16, deslocamento, true);
-    const total = [...partes, ...central, fim];
-    const tamanho = total.reduce((s, x) => s + x.length, 0);
+    return [...mapa.entries()]
+      .map(([id, vs]) => {
+        const total = soma(vs);
+        return {
+          cliente: clientePorId[id],
+          vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
+          total,
+          falta: total - somaPaga(vs),
+          ultima: Math.max(...vs.map((v) => v.criadaEm)),
+        };
+      })
+      .sort((a, b) => b.ultima - a.ultima);
+  }
+  function mensagemDaLive(grupo, dia, config) {
+    const cfg = config || CONFIG_PADRAO;
+    const ordem = [...grupo.vendas].reverse();
+    const falta = grupo.total - somaPaga(ordem);
+    const vals = { nome: grupo.cliente.nome, data: dataCurta(dia), total: brl(grupo.total), apagar: brl(falta) };
+    const corpo =
+      ordem.map((v) => itemLinha(v, false)).join("\\n") +
+      \`
+
+*Valor total: \${brl(grupo.total)}*
+*Valor a pagar: \${brl(falta)}*\`;
+    return [preencher(cfg.abertura, vals).trim(), corpo, preencher(cfg.fechamento, vals).trim()]
+      .filter(Boolean)
+      .join("\\n\\n");
+  }
+  function comprasDaCliente(vendas, clienteId) {
+    return vendas
+      .filter((v) => v.clienteId === clienteId)
+      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
+  }
+  function mensagemHistorico(cliente, compras) {
+    const porData = [];
+    compras.forEach((v) => {
+      const bloco = porData.find((b) => b.data === v.data);
+      if (bloco) bloco.itens.push(v);
+      else porData.push({ data: v.data, itens: [v] });
+    });
+    let txt = \`*Delas pra Elas*
+*\${cliente.nome}* — histórico
+
+\`;
+    txt += porData
+      .map(
+        (b) => \`\${dataCurta(b.data)}
+\${b.itens.map((v) => itemLinha(v, false)).join("\\n")}\`,
+      )
+      .join("\\n\\n");
+    txt += \`
+
+*Valor total: \${brl(soma(compras))}*\`;
+    txt += \`
+*Valor a pagar: \${brl(soma(compras) - somaPaga(compras))}*\`;
+    return txt;
+  }
+  function relatorioDoDia(grupos, dia, resumo) {
+    const blocos = [...grupos].reverse().map((g) => {
+      const itens = [...g.vendas]
+        .reverse()
+        .map((v) => \`   \${itemLinha(v, true)}\`)
+        .join("\\n");
+      let bloco = \`*\${g.cliente.nome}* — \${brl(g.total)} (\${plural(g.vendas.length, "peça", "peças")})
+\${itens}\`;
+      if (g.falta > 0)
+        bloco += \`
+   A pagar: \${brl(g.falta)}\`;
+      return bloco;
+    });
+    let txt = \`*Delas pra Elas*
+Live de \${dataCurta(dia)}
+
+\${blocos.join("\\n\\n")}\`;
+    txt += \`
+
+──────────
+*Valor total: \${brl(resumo.total)}*\`;
+    txt += \`
+*Valor a pagar: \${brl(resumo.pendente)}*\`;
+    txt += \`
+Peças: \${resumo.pecas}\`;
+    txt += \`
+Clientes: \${resumo.clientes}\`;
+    if (resumo.novas > 0) txt += \` (\${plural(resumo.novas, "nova", "novas")})\`;
+    return txt;
+  }
+  function relatorioGeral(vendas, clientes) {
+    const dias = [...new Set(vendas.map((v) => v.data))].sort();
+    const linhas = dias.map((d) => {
+      const r = calcResumo(vendas, clientes, d);
+      let l = \`\${dataCurta(d)} — \${brl(r.total)} · \${plural(r.pecas, "peça", "peças")} · \${plural(r.clientes, "cliente", "clientes")}\`;
+      if (r.novas > 0) l += \` (\${plural(r.novas, "nova", "novas")})\`;
+      return l;
+    });
+    let txt = \`*Delas pra Elas* — histórico completo
+
+\${linhas.join("\\n")}\`;
+    txt += \`
+
+──────────
+*Valor total: \${brl(soma(vendas))}*\`;
+    txt += \`
+*Valor a pagar: \${brl(soma(vendas) - somaPaga(vendas))}*\`;
+    txt += \`
+Lives: \${dias.length}
+Peças: \${vendas.length}\`;
+    return txt;
+  }
+  function fechamentoDaLive(grupos) {
+    const comCliente = grupos.filter((g) => g.cliente);
+    const faltam = comCliente.filter((g) => g.falta > 0).sort((a, b) => b.falta - a.falta);
+    const pagaram = comCliente.filter((g) => g.falta <= 0).sort((a, b) => a.cliente.nome.localeCompare(b.cliente.nome));
+    const total = soma(comCliente.flatMap((g) => g.vendas));
+    const falta = faltam.reduce((s, g) => s + g.falta, 0);
+    return { faltam, pagaram, total, recebido: total - falta, falta };
+  }
+  function numeroDoWhatsapp(whatsapp) {
+    let d = String(whatsapp || "").replace(/\\D/g, "");
 `,
   },
 };

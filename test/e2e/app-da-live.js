@@ -200,6 +200,25 @@ export async function testarAppDaLive({ navegador, servidor, passo, capturar }) 
     await p1.getByRole('button', { name: 'Fechar' }).click();
   });
 
+  await passo('"Encerrar a live": resumo, quem falta pagar e "Já pagou" grava no servidor', async () => {
+    const pendentesAntes = lerDocumentos(servidor, 'vendas').filter((v) => !v.pago).length;
+    assert.ok(pendentesAntes > 0, 'o teste precisa de alguma peça pendente');
+    await p1.getByRole('button', { name: 'Encerrar a live' }).click();
+    const folha = p1.getByRole('dialog', { name: 'Encerrar a live' });
+    await folha.getByText(/^Falta pagar \(\d+\)$/).waitFor();
+    await folha.getByText('vendido').waitFor();
+    await folha.getByRole('button', { name: 'Já pagou' }).first().click();
+    await esperarPor(() => lerDocumentos(servidor, 'vendas').filter((v) => !v.pago).length < pendentesAntes, 'o "Já pagou" chegar ao servidor');
+    await capturar(p1, 'app-encerrar-live');
+    await folha.getByRole('button', { name: 'Fechar' }).click();
+  });
+
+  await passo('navegação: as abas ficam presas no topo e "Fretes" está nelas', async () => {
+    const posicao = await p1.locator('header').first().evaluate((el) => getComputedStyle(el).position);
+    assert.equal(posicao, 'sticky');
+    assert.equal(await p1.getByRole('link', { name: 'Fretes', exact: true }).getAttribute('href'), '/fretes.html');
+  });
+
   /* ── calendário, clientes, mensagem ── */
   await passo('o calendário mostra o mês com a live de hoje', async () => {
     await p1.getByRole('button', { name: 'Calendário', exact: true }).click();
@@ -286,6 +305,7 @@ export async function testarAppDaLive({ navegador, servidor, passo, capturar }) 
     assert.ok(await p2.getByRole('button', { name: 'Trocar minha senha' }).isVisible());
     for (const nome of ['Equipe do app', 'Restaurar backup antigo']) assert.equal(await p2.getByRole('button', { name: nome }).count(), 0, `a equipe não pode ver "${nome}"`);
     assert.equal(await p2.getByRole('link', { name: 'Abrir Fretes' }).count(), 0);
+    assert.equal(await p2.getByRole('link', { name: 'Fretes', exact: true }).count(), 0, 'a equipe não vê a aba Fretes');
     await p2.getByRole('button', { name: 'Fechar' }).click();
     // e o servidor também recusa, mesmo que alguém chame a rota na mão
     const recusas = await p2.evaluate(async () => {

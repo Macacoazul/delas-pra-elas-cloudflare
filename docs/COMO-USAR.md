@@ -2,6 +2,11 @@
 
 Tudo acontece dentro do app da live. Toque na aba **Fretes** (só aparece para a dona).
 
+## No app da live
+
+- As abas **Live · Calendário · Clientes · Fretes** ficam sempre no topo, mesmo rolando a lista: dá para trocar de área a qualquer momento. Na página de Fretes, **‹ Voltar ao app** traz de volta.
+- **Encerrar a live** (no fim da lista do dia): mostra quanto foi vendido, recebido e o que falta; lista quem ainda não pagou com **Cobrar no WhatsApp** (manda a lista dela com os valores) e **Já pagou** (marca as peças pendentes dela como pagas). Não trava o dia: dá para continuar lançando ou editando depois.
+
 ## O dia a dia
 
 **1. Criar o frete de uma cliente**

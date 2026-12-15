@@ -7,13 +7,18 @@ import { comprimirImagem } from '../foto.js';
 /* ── folha de lançamento ────────────────────────────────── */
 function SheetVenda({ mode, venda, clientes, vendasDoDia, onClose, onSave, onDelete, onPassar, onFlash, carregarFoto }) {
   const editando = mode === 'edit';
-  const [clienteNome, setClienteNome] = useState('');
-  const [clienteId, setClienteId] = useState(null);
-  const [codigo, setCodigo] = useState('');
-  const [peca, setPeca] = useState('');
-  const [valor, setValor] = useState('');
-  const [pago, setPago] = useState(false);
-  const [fila, setFila] = useState([]);
+  // Ao editar, o formulário já nasce preenchido (sem um instante vazio que apagaria o que a pessoa digitar).
+  const inicial = editando && venda ? venda : null;
+  const [clienteNome, setClienteNome] = useState(() => {
+    const c = inicial && clientes.find((x) => x.id === inicial.clienteId);
+    return c ? c.nome : '';
+  });
+  const [clienteId, setClienteId] = useState(inicial ? inicial.clienteId : null);
+  const [codigo, setCodigo] = useState(inicial ? inicial.codigo || '' : '');
+  const [peca, setPeca] = useState(inicial ? inicial.peca : '');
+  const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : '');
+  const [pago, setPago] = useState(inicial ? !!inicial.pago : false);
+  const [fila, setFila] = useState(inicial ? inicial.fila || [] : []);
   const [foto, setFoto] = useState(null);
   const [fotoMudou, setFotoMudou] = useState(false);
   const [fotoStatus, setFotoStatus] = useState('');
@@ -25,14 +30,6 @@ function SheetVenda({ mode, venda, clientes, vendasDoDia, onClose, onSave, onDel
 
   useEffect(() => {
     if (editando && venda) {
-      const c = clientes.find((x) => x.id === venda.clienteId);
-      setClienteNome(c ? c.nome : '');
-      setClienteId(venda.clienteId);
-      setCodigo(venda.codigo);
-      setPeca(venda.peca);
-      setValor(String(venda.valor).replace('.', ','));
-      setPago(venda.pago);
-      setFila(venda.fila || []);
       if (venda.temFoto && carregarFoto) {
         setFotoStatus('carregando');
         carregarFoto(venda.id)

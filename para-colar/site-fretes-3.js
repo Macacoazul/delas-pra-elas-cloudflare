@@ -12,10 +12,16 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f85de7c1c3a1bdcf",
+    etag: "dba63f05c1e2b5bd",
     parte: 3,
     de: 3,
-    corpo: `      ),
+    corpo: `            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("mercadoPagoWebhook", "Assinatura removida"),
+            },
+            "Remover a assinatura salva",
+          ),
+      ),
       h(
         "div",
         { style: S2.bloco },
@@ -264,7 +270,7 @@ export default {
           "a",
           {
             style: { ...S2.ctaVerde, marginTop: 14 },
-            href: waLink(criado.whatsapp, mensagem),
+            href: linkDoWhatsapp(criado.whatsapp, mensagem),
             target: "_blank",
             rel: "noopener noreferrer",
           },
@@ -557,7 +563,7 @@ Acompanhe aqui: \${link}\`
             "a",
             {
               style: { ...S2.ctaGhost, marginTop: 10 },
-              href: waLink(f.whatsapp, r && f.status !== "criado" ? msgRastreio : msgLink),
+              href: linkDoWhatsapp(f.whatsapp, r && f.status !== "criado" ? msgRastreio : msgLink),
               target: "_blank",
               rel: "noopener noreferrer",
             },

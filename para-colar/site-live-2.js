@@ -12,10 +12,78 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "016cefdaa9efa744",
+    etag: "61ed41a5c912d44a",
     parte: 2,
     de: 3,
-    corpo: `    const saida = new Uint8Array(tamanho);
+    corpo: `    if (d.length === 10 || d.length === 11) d = \`55\${d}\`;
+    return d.length >= 12 && d.length <= 15 ? d : "";
+  }
+  function linkDoWhatsapp(whatsapp, texto2) {
+    const numero = numeroDoWhatsapp(whatsapp);
+    return \`https://wa.me/\${numero}?text=\${encodeURIComponent(texto2)}\`;
+  }
+
+  // app/planilha.js
+  var TABELA_CRC = (() => {
+    const t2 = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ (c >>> 1) : c >>> 1;
+      t2[n] = c >>> 0;
+    }
+    return t2;
+  })();
+  function crc32(bytes) {
+    let c = 4294967295;
+    for (let i = 0; i < bytes.length; i++) c = TABELA_CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 4294967295) >>> 0;
+  }
+  var bytesDe = (txt) => new TextEncoder().encode(txt);
+  function zipar(arquivos) {
+    const partes = [];
+    const central = [];
+    let deslocamento = 0;
+    arquivos.forEach((a) => {
+      const nome = bytesDe(a.nome);
+      const crc = crc32(a.dados);
+      const local = new Uint8Array(30 + nome.length);
+      const dv = new DataView(local.buffer);
+      dv.setUint32(0, 67324752, true);
+      dv.setUint16(4, 20, true);
+      dv.setUint16(8, 0, true);
+      dv.setUint16(12, 33, true);
+      dv.setUint32(14, crc, true);
+      dv.setUint32(18, a.dados.length, true);
+      dv.setUint32(22, a.dados.length, true);
+      dv.setUint16(26, nome.length, true);
+      local.set(nome, 30);
+      partes.push(local, a.dados);
+      const c = new Uint8Array(46 + nome.length);
+      const cv = new DataView(c.buffer);
+      cv.setUint32(0, 33639248, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(14, 33, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, a.dados.length, true);
+      cv.setUint32(24, a.dados.length, true);
+      cv.setUint16(28, nome.length, true);
+      cv.setUint32(42, deslocamento, true);
+      c.set(nome, 46);
+      central.push(c);
+      deslocamento += local.length + a.dados.length;
+    });
+    const tamCentral = central.reduce((s, x) => s + x.length, 0);
+    const fim = new Uint8Array(22);
+    const fv = new DataView(fim.buffer);
+    fv.setUint32(0, 101010256, true);
+    fv.setUint16(8, arquivos.length, true);
+    fv.setUint16(10, arquivos.length, true);
+    fv.setUint32(12, tamCentral, true);
+    fv.setUint32(16, deslocamento, true);
+    const total = [...partes, ...central, fim];
+    const tamanho = total.reduce((s, x) => s + x.length, 0);
+    const saida = new Uint8Array(tamanho);
     let p = 0;
     total.forEach((x) => {
       saida.set(x, p);
@@ -125,11 +193,11 @@ export default {
           const colPago = letraColuna(c + 2);
           const primeira = linhaNome + 2;
           const ultima = linhaFim;
-          const soma = itens.reduce((s, v) => s + v.valor, 0);
+          const soma2 = itens.reduce((s, v) => s + v.valor, 0);
           const aPagar = itens.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0);
           let rotulo = "";
           let f = \`SUM(\${colValor}\${primeira}:\${colValor}\${ultima})\`;
-          let valor = soma;
+          let valor = soma2;
           if (temPago) {
             rotulo = "A PAGAR";
             f = \`SUMIF(\${colPago}\${primeira}:\${colPago}\${ultima},"",\${colValor}\${primeira}:\${colValor}\${ultima})\`;
@@ -545,13 +613,17 @@ export default {
     carregarFoto,
   }) {
     const editando = mode === "edit";
-    const [clienteNome, setClienteNome] = useState("");
-    const [clienteId, setClienteId] = useState(null);
-    const [codigo, setCodigo] = useState("");
-    const [peca, setPeca] = useState("");
-    const [valor, setValor] = useState("");
-    const [pago, setPago] = useState(false);
-    const [fila, setFila] = useState([]);
+    const inicial = editando && venda ? venda : null;
+    const [clienteNome, setClienteNome] = useState(() => {
+      const c = inicial && clientes.find((x) => x.id === inicial.clienteId);
+      return c ? c.nome : "";
+    });
+    const [clienteId, setClienteId] = useState(inicial ? inicial.clienteId : null);
+    const [codigo, setCodigo] = useState(inicial ? inicial.codigo || "" : "");
+    const [peca, setPeca] = useState(inicial ? inicial.peca : "");
+    const [valor, setValor] = useState(inicial ? String(inicial.valor).replace(".", ",") : "");
+    const [pago, setPago] = useState(inicial ? !!inicial.pago : false);
+    const [fila, setFila] = useState(inicial ? inicial.fila || [] : []);
     const [foto, setFoto] = useState(null);
     const [fotoMudou, setFotoMudou] = useState(false);
     const [fotoStatus, setFotoStatus] = useState("");
@@ -562,14 +634,6 @@ export default {
     const nomeRef = useRef(null);
     useEffect(() => {
       if (editando && venda) {
-        const c = clientes.find((x) => x.id === venda.clienteId);
-        setClienteNome(c ? c.nome : "");
-        setClienteId(venda.clienteId);
-        setCodigo(venda.codigo);
-        setPeca(venda.peca);
-        setValor(String(venda.valor).replace(".", ","));
-        setPago(venda.pago);
-        setFila(venda.fila || []);
         if (venda.temFoto && carregarFoto) {
           setFotoStatus("carregando");
           carregarFoto(venda.id)
@@ -952,10 +1016,10 @@ export default {
     const [form, setForm] = useState(null);
     const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: "", fila: 0 };
     const enriquecidas = useMemo(() => {
-      const st = {};
+      const st2 = {};
       const pega = (id) => {
-        if (!st[id]) st[id] = { ...vazio };
-        return st[id];
+        if (!st2[id]) st2[id] = { ...vazio };
+        return st2[id];
       };
       data.vendas.forEach((v) => {
         const s = pega(v.clienteId);
@@ -973,7 +1037,7 @@ export default {
       });
       const q = norm(busca);
       return data.clientes
-        .map((c) => ({ ...c, ...(st[c.id] || vazio) }))
+        .map((c) => ({ ...c, ...(st2[c.id] || vazio) }))
         .filter((c) => !q || norm(c.nome).includes(q))
         .filter((c) => (escopo === "dia" ? c.pecasDia > 0 : true))
         .sort((a, b) => (escopo === "dia" ? b.totalDia - a.totalDia : b.total - a.total || b.fila - a.fila));
@@ -1397,6 +1461,22 @@ export default {
                 ...(escolhido ? S.calDiaSel : {}),
                 ...(futuro ? S.calDiaFuturo : {}),
                 ...(k === hoje && !escolhido ? S.calDiaHoje : {}),
+              },
+            },
+            d,
+            teve && h("span", { style: { ...S.calPonto, background: escolhido ? "#fff" : t.rose } }),
+          );
+        }),
+      ),
+      h(
+        "div",
+        { style: S.calDetalhe },
+        h("div", { style: S.calDataSel }, dateLabel(sel)),
+        resumoSel.pecas > 0
+          ? h(
+              Fragment,
+              null,
+              h("div", { style: { ...S.totalNum, fontSize: 34, marginTop: 4 } }, brl(resumoSel.total)),
 `,
   },
 };
