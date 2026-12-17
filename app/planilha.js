@@ -182,8 +182,10 @@ function planilhaDoDia(grupos, nomeAba) {
       const c = COLUNAS_BLOCO[j];
       const itens = [...g.vendas].reverse();
       const linhaNome = linhaBase;
-      const temPago = itens.some((v) => v.pago);
-      const tudoPago = itens.length > 0 && itens.every((v) => v.pago);
+      // brinde já vem "pago" (é desconto): não conta para decidir se a cliente pagou tudo
+      const pecas = itens.filter((v) => !v.brinde);
+      const temPago = pecas.some((v) => v.pago);
+      const tudoPago = pecas.length > 0 && pecas.every((v) => v.pago);
 
       // a caixa só ganha a terceira coluna quando existe PG para caber dentro
       const colFim = temPago ? c + 2 : c + 1;
@@ -199,11 +201,11 @@ function planilhaDoDia(grupos, nomeAba) {
       itens.forEach((v, k) => {
         const r = linhaNome + 1 + k;
         const base = tudoPago && k === itens.length - 1 ? 1 : 0;
-        texto(r, c, (v.peca || '').toUpperCase(), est.xf(0, 0, est.borda(1, 0, 0, base), 1));
+        texto(r, c, v.brinde ? `BRINDE - ${(v.peca || '').toUpperCase()}` : (v.peca || '').toUpperCase(), est.xf(0, 0, est.borda(1, 0, 0, base), 1));
         numero(r, c + 1, v.valor, est.xf(0, 164, est.borda(0, colFim === c + 1, 0, base), 0));
         if (colFim === c + 2) {
           const estilo = est.xf(1, 0, est.borda(0, 1, 0, base), 1);
-          if (v.pago) texto(r, c + 2, 'PG', estilo);
+          if (v.pago && !v.brinde) texto(r, c + 2, 'PG', estilo);
           else vazia(r, c + 2, estilo);
         }
       });
@@ -214,7 +216,7 @@ function planilhaDoDia(grupos, nomeAba) {
         const primeira = linhaNome + 2;
         const ultima = linhaFim;
         const soma = itens.reduce((s, v) => s + v.valor, 0);
-        const aPagar = itens.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0);
+        const aPagar = itens.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0);
 
         // sem nada pago o fecho é só o número, sem rótulo, como na planilha usada hoje
         let rotulo = '';

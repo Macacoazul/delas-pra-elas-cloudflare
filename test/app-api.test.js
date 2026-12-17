@@ -222,3 +222,36 @@ test('limites do lote: vazio, sem lista, ou com mais de 100 alterações', async
   assert.equal((await AppApi.gravar(ctx, { ops: cem })).ok, true);
   await assert.rejects(() => AppApi.gravar(ctx, { ops: [...cem, set('clientes', 'extra', cliente())] }), invalido('No máximo 100'));
 });
+
+/* ── Farm (estampas) e brinde ── */
+
+test('estampa: grava nome, código, valor e quantidades por tamanho; recusa tamanho e quantidade inválidos', async () => {
+  const { t, ctx } = await preparar();
+  await AppApi.gravar(ctx, { ops: [set('estampas', 'e1', { nome: "Caixa d'água", codigo: '120', valor: 89.9, qtd: { PP: 5, P: 10, M: 10, G: 10, GG: 0 }, criadaEm: 1 })] });
+  assert.deepEqual(t.ler('estampas/e1'), { nome: "Caixa d'água", codigo: '120', valor: 89.9, qtd: { PP: 5, P: 10, M: 10, G: 10 }, criadaEm: 1 });
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('estampas', 'e2', { nome: 'X', valor: 10, qtd: { XG: 1 } })] }), invalido('Tamanho'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('estampas', 'e2', { nome: 'X', valor: 10, qtd: { P: -1 } })] }), invalido('Quantidade'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('estampas', 'e2', { nome: 'X', valor: 10, qtd: { P: 1.5 } })] }), invalido('Quantidade'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('estampas', 'e2', { nome: '', valor: 10, qtd: {} })] }), invalido('nome'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('estampas', 'e2', { nome: 'X', valor: 0, qtd: {} })] }), invalido('Valor'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('estampas', 'e2', { nome: 'X', valor: 10, qtd: {}, cor: 'azul' })] }), invalido('desconhecido'));
+  const estado = JSON.parse(await AppApi.estado(ctx, { desde: '0', c: 'estampas' }));
+  assert.deepEqual(estado.mudancas.map((m) => m.i), ['e1'], 'estampas vêm no estado do app');
+});
+
+test('venda de estampa precisa de estampa e tamanho juntos', async () => {
+  const { t, ctx } = await preparar();
+  await AppApi.gravar(ctx, { ops: [set('vendas', 'v1', venda({ peca: 'Caixa - M', estampaId: 'e1', tamanho: 'M' }))] });
+  assert.equal(t.ler('vendas/v1').tamanho, 'M');
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('vendas', 'v2', venda({ estampaId: 'e1' }))] }), invalido('estampa e tamanho'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('vendas', 'v2', venda({ estampaId: 'e1', tamanho: 'XXG' }))] }), invalido('Tamanho'));
+});
+
+test('brinde: só ele pode ter valor negativo, e brinde não pode ter valor positivo', async () => {
+  const { t, ctx } = await preparar();
+  await AppApi.gravar(ctx, { ops: [set('vendas', 'b1', venda({ peca: 'Lenço', valor: -15, pago: true, brinde: true }))] });
+  assert.equal(t.ler('vendas/b1').valor, -15);
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('vendas', 'v2', venda({ valor: -15 }))] }), invalido('Valor'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('vendas', 'b2', venda({ valor: 15, brinde: true }))] }), invalido('desconta'));
+  await assert.rejects(() => AppApi.gravar(ctx, { ops: [{ col: 'vendas', id: 'b1', op: 'mesclar', dados: { brinde: false } }] }), invalido('Valor'), 'tirar a marca de brinde de um valor negativo é recusado');
+});

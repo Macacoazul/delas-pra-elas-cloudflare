@@ -12,11 +12,12 @@
 import { criarArmazemEmMemoria } from './armazem.js';
 import { operacoesDoBackup } from './backup.js';
 
-const COLECOES = ['clientes', 'vendas', 'config'];
+const COLECOES = ['clientes', 'vendas', 'estampas', 'config'];
 /** Os mesmos valores de partida que o servidor aplica (src/app-api.js). */
 const PADROES = {
   clientes: { whatsapp: '', preExistente: false },
   vendas: { codigo: '', fila: [], temFoto: false },
+  estampas: { codigo: '', qtd: {} },
   config: {},
 };
 const OPERACOES_POR_LOTE = 100;
@@ -26,7 +27,7 @@ const PARADO_DEPOIS_DE_MS = 5 * 60_000;
 const ESPERA_MAXIMA_MS = 30_000;
 const FOTOS_NA_MEMORIA = 40;
 const SALVAR_COPIA_EM_MS = 1500;
-const VERSAO_DA_COPIA = 1;
+const VERSAO_DA_COPIA = 2; // 2: entrou a coleção de estampas (Farm)
 const ALFABETO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
 export class ErroDoServidor extends Error {
@@ -99,7 +100,8 @@ export function criarCliente({
   let primeiroAcesso = false;
   let sessaoPerdida = false;
 
-  const base = { clientes: new Map(), vendas: new Map(), config: new Map() }; // o que o servidor tem
+  const mapasVazios = () => Object.fromEntries(COLECOES.map((nome) => [nome, new Map()]));
+  const base = mapasVazios(); // o que o servidor tem
   let cursor = 0; // até onde já recebemos
   let carregado = false; // já há dados para mostrar (da cópia local ou do servidor)
   let fila = []; // alterações ainda não enviadas: { id, ops }
@@ -137,12 +139,13 @@ export function criarCliente({
     if (visaoPronta) return visaoPronta;
     let docs = base;
     if (fila.length) {
-      docs = { clientes: new Map(base.clientes), vendas: new Map(base.vendas), config: new Map(base.config) };
+      docs = Object.fromEntries(COLECOES.map((nome) => [nome, new Map(base[nome])]));
       for (const lote of fila) for (const op of lote.ops) aplicarOperacao(docs, op);
     }
     visaoPronta = {
       clientes: [...docs.clientes].map(([id, d]) => ({ ...d, id })),
       vendas: [...docs.vendas].map(([id, d]) => ({ ...d, id })),
+      estampas: [...docs.estampas].map(([id, d]) => ({ ...d, id })),
       config: docs.config.get('geral') || {},
     };
     return visaoPronta;
@@ -250,7 +253,7 @@ export function criarCliente({
     temporizadorDaCopia = agendar(async () => {
       temporizadorDaCopia = null;
       if (!usuario) return;
-      await guardar('copia', { v: VERSAO_DA_COPIA, cursor, clientes: [...base.clientes], vendas: [...base.vendas], config: [...base.config] });
+      await guardar('copia', { v: VERSAO_DA_COPIA, cursor, ...Object.fromEntries(COLECOES.map((nome) => [nome, [...base[nome]]])) });
     }, SALVAR_COPIA_EM_MS);
   }
 
@@ -546,6 +549,13 @@ export function criarCliente({
     redefinirSenha: (email, senha) => pedirLogada('POST', '/api/equipe/redefinir-senha', { email, senha }),
   };
 
+  /** E-mail, CPF e endereço da cliente (só a dona; o servidor guarda cifrado). */
+  const perfis = {
+    ler: (clienteId) => pedirLogada('POST', '/api/admin/perfilCliente', { clienteId }),
+    salvar: (clienteId, perfil) => pedirLogada('POST', '/api/admin/salvarPerfilCliente', { clienteId, perfil }),
+    importarPendentes: () => pedirLogada('POST', '/api/admin/importarClientes', {}),
+  };
+
   /* ── fotos ── */
   /** A foto de uma venda: primeiro a que ainda está na fila, depois a que já foi vista, por fim a do servidor. */
   async function foto(idDaVenda) {
@@ -590,6 +600,7 @@ export function criarCliente({
     sair,
     trocarSenha,
     equipe,
+    perfis,
     gravar,
     foto,
     importarBackup,

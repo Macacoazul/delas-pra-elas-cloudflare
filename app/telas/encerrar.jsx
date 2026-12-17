@@ -95,7 +95,7 @@ function SheetEncerrar({ grupos, dia, config, onMarcarPago, onExportarDia, onClo
                       <span style={st.falta}>{brl(g.falta)}</span>
                     </div>
                     <div style={st.sub}>
-                      {pendentes} {pendentes === 1 ? 'peça pendente' : 'peças pendentes'} de {g.vendas.length}
+                      {pendentes} {pendentes === 1 ? 'peça pendente' : 'peças pendentes'} de {g.vendas.filter((v) => !v.brinde).length}
                       {!temNumero && ' · sem WhatsApp no cadastro'}
                     </div>
                     <div style={st.acoes}>

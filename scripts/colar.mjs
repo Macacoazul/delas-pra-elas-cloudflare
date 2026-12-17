@@ -56,6 +56,11 @@ export const CAMADAS = [
     modulos: ['fretes', 'acesso', 'app-api'],
   },
   {
+    arquivo: 'clientes.js',
+    resumo: 'As clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da cliente.',
+    modulos: ['perfis'],
+  },
+  {
     arquivo: 'servidor.js',
     resumo: 'As rotas da API e o servidor em si (os pedidos e a rotina agendada).',
     modulos: ['acoes', 'rotas-admin', 'rotas-app', 'rotas-conta', 'rotas-publicas', 'rotas', 'servidor'],

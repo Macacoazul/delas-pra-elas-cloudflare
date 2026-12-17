@@ -75,8 +75,9 @@ export function calcResumo(vendas, clientes, dia) {
   const ids = [...new Set(doDia.map((v) => v.clienteId))];
   return {
     total: doDia.reduce((s, v) => s + v.valor, 0),
-    pendente: doDia.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0),
-    pecas: doDia.length,
+    // o brinde (valor negativo) desconta do que falta receber e não conta como peça
+    pendente: doDia.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0),
+    pecas: doDia.filter((v) => !v.brinde).length,
     clientes: ids.length,
     novas: ids.filter((id) => {
       const c = mapa[id];
@@ -94,7 +95,12 @@ export const arquivoNome = (s) =>
   norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'exportacao';
 
 export const itemLinha = (v, comCodigo) =>
-  `• ${v.peca}${comCodigo && v.codigo ? ` (${v.codigo})` : ''} — ${brl(v.valor)}`;
+  v.brinde
+    ? `• ${v.peca} — desconto de ${brl(Math.abs(v.valor))}`
+    : `• ${v.peca}${comCodigo && v.codigo ? ` (${v.codigo})` : ''} — ${brl(v.valor)}`;
+
+/** Quanto a cliente já pagou de verdade (o brinde é desconto, não pagamento). */
+export const somaPaga = (vendas) => vendas.filter((v) => v.pago && !v.brinde).reduce((s, v) => s + v.valor, 0);
 
 /* Planilha com ponto-e-vírgula e vírgula decimal, que é o que o
    Excel em português abre direto sem pedir configuração. */
@@ -114,7 +120,7 @@ export function csvVendas(vendas, clientes) {
           esc(v.codigo),
           esc(v.peca),
           esc(v.valor.toFixed(2).replace('.', ',')),
-          esc(v.pago ? 'Pago' : 'Pendente'),
+          esc(v.brinde ? 'Brinde' : v.pago ? 'Pago' : 'Pendente'),
         ].join(';')
       );
     });

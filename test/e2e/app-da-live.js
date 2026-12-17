@@ -213,6 +213,39 @@ export async function testarAppDaLive({ navegador, servidor, passo, capturar }) 
     await folha.getByRole('button', { name: 'Fechar' }).click();
   });
 
+  await passo('brinde: "Dar brinde" desconta do total da cliente e grava valor negativo', async () => {
+    await p1.getByRole('button', { name: 'Dar brinde' }).first().click();
+    const folha = p1.getByRole('dialog', { name: 'Dar brinde' });
+    await folha.getByLabel('O que é o brinde').fill('Lenço de presente');
+    await folha.getByLabel('Quanto desconta do total (R$)').fill('5');
+    await folha.getByRole('button', { name: 'Dar brinde' }).click();
+    await esperarPor(() => lerDocumentos(servidor, 'vendas').some((v) => v.brinde === true && v.valor === -5 && v.pago === true), 'o brinde chegar ao servidor');
+    await p1.getByText('Lenço de presente').waitFor();
+    await capturar(p1, 'app-brinde');
+  });
+
+  await passo('Farm: cadastra estampa com tamanhos, toca no M, digita a cliente e a venda cai nela', async () => {
+    await p1.getByRole('button', { name: 'Farm', exact: true }).click();
+    await p1.getByRole('button', { name: 'Cadastrar estampa' }).click();
+    const cad = p1.getByRole('dialog', { name: 'Cadastrar estampa' });
+    await cad.getByLabel('Nome da estampa').fill('Caixa dagua');
+    await cad.getByLabel('Código (opcional)').fill('120');
+    await cad.getByLabel('Valor (R$)').fill('89,90');
+    await cad.getByLabel('Quantidade M', { exact: true }).fill('2');
+    await cad.getByLabel('Quantidade G', { exact: true }).fill('1');
+    await cad.getByRole('button', { name: 'Cadastrar estampa' }).click();
+    await esperarPor(() => lerDocumentos(servidor, 'estampas').some((e) => e.nome === 'Caixa dagua' && e.qtd.M === 2), 'a estampa chegar ao servidor');
+    await p1.getByRole('button', { name: 'Caixa dagua M: 2 de 2' }).click();
+    const venda = p1.getByRole('dialog', { name: 'Vender Caixa dagua M' });
+    await venda.getByLabel('Quem levou').fill('Maria');
+    await venda.getByLabel('Quem levou').press('Enter');
+    await esperarPor(() => lerDocumentos(servidor, 'vendas').some((v) => v.estampaId && v.tamanho === 'M' && v.peca === 'Caixa dagua - M' && v.valor === 89.9), 'a venda do Farm chegar ao servidor');
+    await p1.getByRole('button', { name: 'Caixa dagua M: 1 de 2' }).waitFor();
+    await p1.getByText('1 de 3 vendidas').waitFor();
+    await capturar(p1, 'app-farm');
+    await p1.getByRole('button', { name: 'Live', exact: true }).click();
+  });
+
   await passo('navegação: as abas ficam presas no topo e "Fretes" está nelas', async () => {
     const posicao = await p1.locator('header').first().evaluate((el) => getComputedStyle(el).position);
     assert.equal(posicao, 'sticky');

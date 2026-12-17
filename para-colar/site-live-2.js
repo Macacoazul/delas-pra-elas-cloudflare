@@ -1,6 +1,6 @@
 /**
  * Delas pra Elas — site-live-2.js
- * Parte do site, guardada como texto: o código do app da live — parte 2 de 3 do arquivo /app.js.
+ * Parte do site, guardada como texto: o código do app da live — parte 2 de 4 do arquivo /app.js.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome site-live-2.js no editor do Cloudflare. Não precisa mudar nada nele.
@@ -12,10 +12,218 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "61ed41a5c912d44a",
+    etag: "402b51ae3b0ec323",
     parte: 2,
-    de: 3,
-    corpo: `    if (d.length === 10 || d.length === 11) d = \`55\${d}\`;
+    de: 4,
+    corpo: `    const clean = String(s)
+      .replace(/[^\\d,.-]/g, "")
+      .replace(/\\./g, "")
+      .replace(",", ".");
+    const n = parseFloat(clean);
+    return isNaN(n) ? 0 : n;
+  };
+  var ABERTURA_PADRAO = \`Bom dia gata🌸
+Tudo bem ?
+Gratidão pela compra 🙏🏼
+Que Deus em sua infinita bondade, te abençoe sempre .
+A live foi incrível e você arrasou nas escolhas , gratidão por sua presença.
+Arrase muito com suas peças ✨
+Segue abaixo peças e valores referente a compra na live {data} ♻️\`;
+  var FECHAMENTO_PADRAO = \`PIX BRECHÓ
+Tipo de Chave: Telefone
+➡️ Chave: 47 99791-9934
+➡️ Banco: Stone
+➡️ Simone Dutra dos Reis
+
+*Lembrete*
+Você tem a opção de pagar em cartão de crédito à vista ou parcelado , em até *3*x sem acréscimo , compras acima de $120,00 .
+Acima de 3 parcelas - acréscimo da operadora ( varia pela quantidade de parcela ) .
+
+Beijo 🍀♥️😘\`;
+  var CONFIG_PADRAO = { abertura: ABERTURA_PADRAO, fechamento: FECHAMENTO_PADRAO };
+  var preencher = (txt, vals) => String(txt || "").replace(/\\{(\\w+)\\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
+  function calcResumo(vendas, clientes, dia) {
+    const doDia = vendas.filter((v) => v.data === dia);
+    const mapa = {};
+    clientes.forEach((c) => (mapa[c.id] = c));
+    const ids = [...new Set(doDia.map((v) => v.clienteId))];
+    return {
+      total: doDia.reduce((s, v) => s + v.valor, 0),
+      // o brinde (valor negativo) desconta do que falta receber e não conta como peça
+      pendente: doDia.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0),
+      pecas: doDia.filter((v) => !v.brinde).length,
+      clientes: ids.length,
+      novas: ids.filter((id) => {
+        const c = mapa[id];
+        return c && !c.preExistente && c.primeiraCompra === dia;
+      }).length,
+    };
+  }
+  var dataCurta = (k) => {
+    const [y, m, d] = k.split("-");
+    return \`\${d}/\${m}/\${y}\`;
+  };
+  var arquivoNome = (s) =>
+    norm(s)
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "exportacao";
+  var itemLinha = (v, comCodigo) =>
+    v.brinde
+      ? \`• \${v.peca} — desconto de \${brl(Math.abs(v.valor))}\`
+      : \`• \${v.peca}\${comCodigo && v.codigo ? \` (\${v.codigo})\` : ""} — \${brl(v.valor)}\`;
+  var somaPaga = (vendas) => vendas.filter((v) => v.pago && !v.brinde).reduce((s, v) => s + v.valor, 0);
+  function csvVendas(vendas, clientes) {
+    const mapa = {};
+    clientes.forEach((c) => (mapa[c.id] = c));
+    const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
+    const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
+    [...vendas]
+      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
+      .forEach((v) => {
+        const c = mapa[v.clienteId] || {};
+        linhas.push(
+          [
+            esc(dataCurta(v.data)),
+            esc(c.nome || ""),
+            esc(v.codigo),
+            esc(v.peca),
+            esc(v.valor.toFixed(2).replace(".", ",")),
+            esc(v.brinde ? "Brinde" : v.pago ? "Pago" : "Pendente"),
+          ].join(";"),
+        );
+      });
+    return linhas.join("\\r\\n");
+  }
+
+  // app/mensagens.js
+  var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
+  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
+  function agruparPorCliente(vendasDoDia, clientePorId) {
+    const mapa = /* @__PURE__ */ new Map();
+    vendasDoDia.forEach((v) => {
+      if (!mapa.has(v.clienteId)) mapa.set(v.clienteId, []);
+      mapa.get(v.clienteId).push(v);
+    });
+    return [...mapa.entries()]
+      .map(([id, vs]) => {
+        const total = soma(vs);
+        return {
+          cliente: clientePorId[id],
+          vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
+          total,
+          falta: total - somaPaga(vs),
+          ultima: Math.max(...vs.map((v) => v.criadaEm)),
+        };
+      })
+      .sort((a, b) => b.ultima - a.ultima);
+  }
+  function mensagemDaLive(grupo, dia, config) {
+    const cfg = config || CONFIG_PADRAO;
+    const ordem = [...grupo.vendas].reverse();
+    const falta = grupo.total - somaPaga(ordem);
+    const vals = { nome: grupo.cliente.nome, data: dataCurta(dia), total: brl(grupo.total), apagar: brl(falta) };
+    const corpo =
+      ordem.map((v) => itemLinha(v, false)).join("\\n") +
+      \`
+
+*Valor total: \${brl(grupo.total)}*
+*Valor a pagar: \${brl(falta)}*\`;
+    return [preencher(cfg.abertura, vals).trim(), corpo, preencher(cfg.fechamento, vals).trim()]
+      .filter(Boolean)
+      .join("\\n\\n");
+  }
+  function comprasDaCliente(vendas, clienteId) {
+    return vendas
+      .filter((v) => v.clienteId === clienteId)
+      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
+  }
+  function mensagemHistorico(cliente, compras) {
+    const porData = [];
+    compras.forEach((v) => {
+      const bloco = porData.find((b) => b.data === v.data);
+      if (bloco) bloco.itens.push(v);
+      else porData.push({ data: v.data, itens: [v] });
+    });
+    let txt = \`*Delas pra Elas*
+*\${cliente.nome}* — histórico
+
+\`;
+    txt += porData
+      .map(
+        (b) => \`\${dataCurta(b.data)}
+\${b.itens.map((v) => itemLinha(v, false)).join("\\n")}\`,
+      )
+      .join("\\n\\n");
+    txt += \`
+
+*Valor total: \${brl(soma(compras))}*\`;
+    txt += \`
+*Valor a pagar: \${brl(soma(compras) - somaPaga(compras))}*\`;
+    return txt;
+  }
+  function relatorioDoDia(grupos, dia, resumo) {
+    const blocos = [...grupos].reverse().map((g) => {
+      const itens = [...g.vendas]
+        .reverse()
+        .map((v) => \`   \${itemLinha(v, true)}\`)
+        .join("\\n");
+      let bloco = \`*\${g.cliente.nome}* — \${brl(g.total)} (\${plural(g.vendas.filter((v) => !v.brinde).length, "peça", "peças")})
+\${itens}\`;
+      if (g.falta > 0)
+        bloco += \`
+   A pagar: \${brl(g.falta)}\`;
+      return bloco;
+    });
+    let txt = \`*Delas pra Elas*
+Live de \${dataCurta(dia)}
+
+\${blocos.join("\\n\\n")}\`;
+    txt += \`
+
+──────────
+*Valor total: \${brl(resumo.total)}*\`;
+    txt += \`
+*Valor a pagar: \${brl(resumo.pendente)}*\`;
+    txt += \`
+Peças: \${resumo.pecas}\`;
+    txt += \`
+Clientes: \${resumo.clientes}\`;
+    if (resumo.novas > 0) txt += \` (\${plural(resumo.novas, "nova", "novas")})\`;
+    return txt;
+  }
+  function relatorioGeral(vendas, clientes) {
+    const dias = [...new Set(vendas.map((v) => v.data))].sort();
+    const linhas = dias.map((d) => {
+      const r = calcResumo(vendas, clientes, d);
+      let l = \`\${dataCurta(d)} — \${brl(r.total)} · \${plural(r.pecas, "peça", "peças")} · \${plural(r.clientes, "cliente", "clientes")}\`;
+      if (r.novas > 0) l += \` (\${plural(r.novas, "nova", "novas")})\`;
+      return l;
+    });
+    let txt = \`*Delas pra Elas* — histórico completo
+
+\${linhas.join("\\n")}\`;
+    txt += \`
+
+──────────
+*Valor total: \${brl(soma(vendas))}*\`;
+    txt += \`
+*Valor a pagar: \${brl(soma(vendas) - somaPaga(vendas))}*\`;
+    txt += \`
+Lives: \${dias.length}
+Peças: \${vendas.filter((v) => !v.brinde).length}\`;
+    return txt;
+  }
+  function fechamentoDaLive(grupos) {
+    const comCliente = grupos.filter((g) => g.cliente);
+    const faltam = comCliente.filter((g) => g.falta > 0).sort((a, b) => b.falta - a.falta);
+    const pagaram = comCliente.filter((g) => g.falta <= 0).sort((a, b) => a.cliente.nome.localeCompare(b.cliente.nome));
+    const total = soma(comCliente.flatMap((g) => g.vendas));
+    const falta = faltam.reduce((s, g) => s + g.falta, 0);
+    return { faltam, pagaram, total, recebido: total - falta, falta };
+  }
+  function numeroDoWhatsapp(whatsapp) {
+    let d = String(whatsapp || "").replace(/\\D/g, "");
+    if (d.length === 10 || d.length === 11) d = \`55\${d}\`;
     return d.length >= 12 && d.length <= 15 ? d : "";
   }
   function linkDoWhatsapp(whatsapp, texto2) {
@@ -169,8 +377,9 @@ export default {
         const c = COLUNAS_BLOCO[j];
         const itens = [...g.vendas].reverse();
         const linhaNome = linhaBase;
-        const temPago = itens.some((v) => v.pago);
-        const tudoPago = itens.length > 0 && itens.every((v) => v.pago);
+        const pecas = itens.filter((v) => !v.brinde);
+        const temPago = pecas.some((v) => v.pago);
+        const tudoPago = pecas.length > 0 && pecas.every((v) => v.pago);
         const colFim = temPago ? c + 2 : c + 1;
         const linhaFim = tudoPago ? linhaNome + itens.length : linhaNome + itens.length + 1;
         texto2(linhaNome, c, (g.cliente.nome || "").toUpperCase(), est.xf(1, 0, est.borda(1, colFim === c, 1, 0), 1));
@@ -180,11 +389,16 @@ export default {
         itens.forEach((v, k) => {
           const r = linhaNome + 1 + k;
           const base = tudoPago && k === itens.length - 1 ? 1 : 0;
-          texto2(r, c, (v.peca || "").toUpperCase(), est.xf(0, 0, est.borda(1, 0, 0, base), 1));
+          texto2(
+            r,
+            c,
+            v.brinde ? \`BRINDE - \${(v.peca || "").toUpperCase()}\` : (v.peca || "").toUpperCase(),
+            est.xf(0, 0, est.borda(1, 0, 0, base), 1),
+          );
           numero(r, c + 1, v.valor, est.xf(0, 164, est.borda(0, colFim === c + 1, 0, base), 0));
           if (colFim === c + 2) {
             const estilo = est.xf(1, 0, est.borda(0, 1, 0, base), 1);
-            if (v.pago) texto2(r, c + 2, "PG", estilo);
+            if (v.pago && !v.brinde) texto2(r, c + 2, "PG", estilo);
             else vazia(r, c + 2, estilo);
           }
         });
@@ -194,7 +408,7 @@ export default {
           const primeira = linhaNome + 2;
           const ultima = linhaFim;
           const soma2 = itens.reduce((s, v) => s + v.valor, 0);
-          const aPagar = itens.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0);
+          const aPagar = itens.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0);
           let rotulo = "";
           let f = \`SUM(\${colValor}\${primeira}:\${colValor}\${ultima})\`;
           let valor = soma2;
@@ -501,10 +715,11 @@ export default {
       h("span", { style: { fontFamily: sans, fontSize: 14, color: t.inkSoft } }, l),
     );
   }
-  function GrupoCliente({ g, dia, onToggle, onEdit, onExportar }) {
+  function GrupoCliente({ g, dia, onToggle, onEdit, onExportar, onBrinde }) {
     const c = g.cliente;
     if (!c) return null;
     const nova = !c.preExistente && c.primeiraCompra === dia;
+    const pecas = g.vendas.filter((v) => !v.brinde).length;
     return h(
       "article",
       { style: S.card },
@@ -515,7 +730,7 @@ export default {
           "div",
           { style: { minWidth: 0 } },
           h("div", { style: S.cliNome }, c.nome),
-          h("div", { style: S.cliSub }, g.vendas.length, " ", g.vendas.length === 1 ? "peça" : "peças"),
+          h("div", { style: S.cliSub }, pecas, " ", pecas === 1 ? "peça" : "peças"),
         ),
         h(
           "div",
@@ -528,31 +743,55 @@ export default {
         "div",
         null,
         g.vendas.map((v) =>
-          h(
-            "div",
-            { key: v.id, style: S.row },
-            h(
-              "button",
-              { style: S.rowMain, onClick: () => onEdit(v) },
-              h("span", { style: S.codigo }, v.codigo || "—"),
-              h("span", { style: S.peca }, v.peca),
-              v.temFoto && h("span", { style: S.fotoTag }, "foto"),
-              (v.fila || []).length > 0 && h("span", { style: S.filaTag }, "fila ", v.fila.length),
-            ),
-            h("span", { style: S.rowValor }, brl(v.valor)),
-            h(
-              "button",
-              {
-                style: v.pago ? S.chipPago : S.chipPend,
-                onClick: () => onToggle(v.id, v.pago),
-                "aria-label": v.pago ? "Marcar como pendente" : "Marcar como pago",
-              },
-              v.pago ? "pago" : "pendente",
-            ),
-          ),
+          v.brinde
+            ? h(
+                "div",
+                { key: v.id, style: S.row },
+                h(
+                  "button",
+                  { style: S.rowMain, onClick: () => onBrinde && onBrinde(v), "aria-label": \`Editar brinde \${v.peca}\` },
+                  h("span", { style: S.brindeTag }, "brinde"),
+                  h("span", { style: S.peca }, v.peca),
+                ),
+                h("span", { style: { ...S.rowValor, color: t.green } }, brl(v.valor)),
+              )
+            : h(
+                "div",
+                { key: v.id, style: S.row },
+                h(
+                  "button",
+                  { style: S.rowMain, onClick: () => onEdit(v) },
+                  h("span", { style: S.codigo }, v.codigo || "—"),
+                  h("span", { style: S.peca }, v.peca),
+                  v.temFoto && h("span", { style: S.fotoTag }, "foto"),
+                  (v.fila || []).length > 0 && h("span", { style: S.filaTag }, "fila ", v.fila.length),
+                ),
+                h("span", { style: S.rowValor }, brl(v.valor)),
+                h(
+                  "button",
+                  {
+                    style: v.pago ? S.chipPago : S.chipPend,
+                    onClick: () => onToggle(v.id, v.pago),
+                    "aria-label": v.pago ? "Marcar como pendente" : "Marcar como pago",
+                  },
+                  v.pago ? "pago" : "pendente",
+                ),
+              ),
         ),
       ),
-      h("button", { style: S.cardExport, onClick: onExportar }, "Exportar lista dela"),
+      h(
+        "div",
+        { style: { display: "flex" } },
+        onBrinde && h("button", { style: { ...S.cardExport, flex: 1 }, onClick: () => onBrinde(null) }, "Dar brinde"),
+        h(
+          "button",
+          {
+            style: { ...S.cardExport, flex: 1, ...(onBrinde ? { borderLeft: \`1px solid \${t.line}\` } : {}) },
+            onClick: onExportar,
+          },
+          "Exportar lista dela",
+        ),
+      ),
     );
   }
 
@@ -1010,16 +1249,38 @@ export default {
   }
 
   // app/telas/clientes.jsx
-  function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMesclar, onEditarMensagem }) {
+  function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMesclar, onEditarMensagem, perfis }) {
     const [busca, setBusca] = useState("");
     const [escopo, setEscopo] = useState("dia");
+    useEffect(() => {
+      if (!perfis) return void 0;
+      let ativo = true;
+      (async () => {
+        let total = 0;
+        for (let i = 0; i < 4 && ativo; i += 1) {
+          let r;
+          try {
+            r = await perfis.importarPendentes();
+          } catch {
+            return;
+          }
+          total += r.importadas + r.atualizadas;
+          if (!r.restantes) break;
+        }
+        if (ativo && total > 0)
+          onFlash(\`\${total} \${total === 1 ? "cliente importada" : "clientes importadas"} da planilha\`);
+      })();
+      return () => {
+        ativo = false;
+      };
+    }, [perfis]);
     const [form, setForm] = useState(null);
     const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: "", fila: 0 };
     const enriquecidas = useMemo(() => {
-      const st2 = {};
+      const st3 = {};
       const pega = (id) => {
-        if (!st2[id]) st2[id] = { ...vazio };
-        return st2[id];
+        if (!st3[id]) st3[id] = { ...vazio };
+        return st3[id];
       };
       data.vendas.forEach((v) => {
         const s = pega(v.clienteId);
@@ -1037,7 +1298,7 @@ export default {
       });
       const q = norm(busca);
       return data.clientes
-        .map((c) => ({ ...c, ...(st2[c.id] || vazio) }))
+        .map((c) => ({ ...c, ...(st3[c.id] || vazio) }))
         .filter((c) => !q || norm(c.nome).includes(q))
         .filter((c) => (escopo === "dia" ? c.pecasDia > 0 : true))
         .sort((a, b) => (escopo === "dia" ? b.totalDia - a.totalDia : b.total - a.total || b.fila - a.fila));
@@ -1075,408 +1336,6 @@ export default {
               onClick: () => setEscopo("sempre"),
             },
             "Todas",
-          ),
-        ),
-        h(
-          "div",
-          { style: S.escopoInfo },
-          escopo === "dia"
-            ? \`\${dateLabel(dia)} · \${brl(somaDia)}\`
-            : \`\${data.clientes.length} \${data.clientes.length === 1 ? "cliente cadastrada" : "clientes cadastradas"}\`,
-        ),
-        h("input", {
-          style: S.input,
-          value: busca,
-          placeholder: "Buscar cliente",
-          onChange: (e) => setBusca(e.target.value),
-        }),
-      ),
-      h(
-        "main",
-        { style: { ...S.list, paddingTop: 14 } },
-        enriquecidas.length === 0
-          ? h(
-              "div",
-              { style: S.empty },
-              h(
-                "p",
-                { style: S.emptyTitle },
-                busca
-                  ? "Nenhuma cliente com esse nome."
-                  : escopo === "dia"
-                    ? "Ninguém comprou nesse dia."
-                    : "Nenhuma cliente cadastrada ainda.",
-              ),
-              h(
-                "p",
-                { style: S.emptyTxt },
-                escopo === "dia"
-                  ? "Troque o dia pelo calendário ou veja todas as clientes."
-                  : "Cadastre aqui quem já comprava com você antes do app, para ela não entrar como nova.",
-              ),
-            )
-          : enriquecidas.map((c) =>
-              h(
-                "button",
-                { key: c.id, style: S.cliRow, onClick: () => setForm(c) },
-                h(
-                  "div",
-                  { style: { minWidth: 0, textAlign: "left" } },
-                  h(
-                    "div",
-                    { style: { display: "flex", alignItems: "center", gap: 7, minWidth: 0 } },
-                    h("span", { style: S.cliNome }, c.nome),
-                    escopo === "dia" &&
-                      h(
-                        "span",
-                        { style: { ...(ehNova(c) ? S.badgeNova : S.badgeAntiga), marginTop: 0 } },
-                        ehNova(c) ? "nova" : "antiga",
-                      ),
-                  ),
-                  h("div", { style: S.cliSub }, legenda(c)),
-                ),
-                h(
-                  "div",
-                  { style: { textAlign: "right", flexShrink: 0 } },
-                  h("div", { style: S.cliTotal }, brl(escopo === "dia" ? c.totalDia : c.total)),
-                  escopo === "dia"
-                    ? h("div", { style: S.cliSub }, brl(c.total), " no total")
-                    : c.whatsapp
-                      ? h("div", { style: S.cliSub }, c.whatsapp)
-                      : null,
-                ),
-              ),
-            ),
-        escopo === "sempre" &&
-          h(
-            "button",
-            { style: { ...S.ctaGhost, marginTop: 18 }, onClick: onExportTudo },
-            "Exportar histórico completo",
-          ),
-        h(
-          "button",
-          {
-            style: { ...S.ctaGhost, marginTop: escopo === "sempre" ? 10 : 18 },
-            onClick: onEditarMensagem,
-          },
-          "Mensagem do WhatsApp",
-        ),
-        h("button", { style: { ...S.ctaGhost, marginTop: 10 }, onClick: onExport }, "Baixar backup dos dados"),
-        h("div", { style: { height: 96 } }),
-      ),
-      h(
-        "div",
-        { style: S.dock },
-        h(
-          "button",
-          {
-            style: S.cta,
-            onClick: () => setForm({ nome: "", whatsapp: "", preExistente: true }),
-          },
-          "Cadastrar cliente",
-        ),
-      ),
-      form &&
-        h(FormCliente, {
-          c: form,
-          clientes: data.clientes,
-          onMesclar,
-          onClose: () => setForm(null),
-          onSave: async (x) => {
-            await onSave(x);
-            onFlash(x.id ? "Cliente atualizada" : "Cliente cadastrada");
-            setForm(null);
-          },
-        }),
-    );
-  }
-  function FormCliente({ c, clientes, onClose, onSave, onMesclar }) {
-    const [nome, setNome] = useState(c.nome || "");
-    const [wpp, setWpp] = useState(c.whatsapp || "");
-    const [pre, setPre] = useState(c.preExistente !== false);
-    const [mesclando, setMesclando] = useState(false);
-    const [buscaM, setBuscaM] = useState("");
-    const [alvo, setAlvo] = useState(null);
-    const editando = !!c.id;
-    const candidatas = useMemo(() => {
-      if (!clientes) return [];
-      const q = norm(buscaM);
-      return clientes.filter((x) => x.id !== c.id && (!q || norm(x.nome).includes(q))).slice(0, 6);
-    }, [clientes, buscaM, c.id]);
-    if (mesclando) {
-      return h(
-        "div",
-        { style: S.overlay, onClick: onClose },
-        h(
-          "div",
-          { style: S.sheet, onClick: (e) => e.stopPropagation() },
-          h(
-            "div",
-            { style: S.sheetHead },
-            h("span", { style: S.sheetTitle }, "Juntar cadastros"),
-            h("button", { style: S.linkBtn, onClick: () => setMesclando(false) }, "Voltar"),
-          ),
-          h(
-            "div",
-            { style: { padding: "4px 20px 20px", overflowY: "auto" } },
-            alvo
-              ? h(
-                  Fragment,
-                  null,
-                  h(
-                    "p",
-                    { style: { fontSize: 15, color: t.ink, lineHeight: 1.55, margin: "4px 0 0" } },
-                    "Tudo que está em ",
-                    h("strong", null, c.nome),
-                    " passa para",
-                    " ",
-                    h("strong", null, alvo.nome),
-                    ": as compras, o histórico e as filas.",
-                  ),
-                  h(
-                    "p",
-                    { style: { fontSize: 14, color: t.inkSoft, lineHeight: 1.5, marginTop: 12 } },
-                    "O cadastro ",
-                    h("strong", null, c.nome),
-                    " deixa de existir. O nome que fica é",
-                    " ",
-                    h("strong", null, alvo.nome),
-                    ". Nenhuma venda é perdida, e isso não tem como desfazer.",
-                  ),
-                  h(
-                    "button",
-                    {
-                      style: { ...S.cta, marginTop: 20 },
-                      onClick: () => {
-                        onMesclar(c.id, alvo.id);
-                        onClose();
-                      },
-                    },
-                    "Juntar em ",
-                    alvo.nome,
-                  ),
-                  h("button", { style: S.ctaGhost, onClick: () => setAlvo(null) }, "Escolher outra"),
-                )
-              : h(
-                  Fragment,
-                  null,
-                  h(
-                    "p",
-                    { style: { fontSize: 14, color: t.inkSoft, lineHeight: 1.5, margin: "4px 0 12px" } },
-                    "Qual cadastro é a mesma pessoa que ",
-                    c.nome,
-                    "?",
-                  ),
-                  h("input", {
-                    style: S.input,
-                    value: buscaM,
-                    placeholder: "Buscar cliente",
-                    onChange: (e) => setBuscaM(e.target.value),
-                  }),
-                  h(
-                    "div",
-                    { style: { marginTop: 10 } },
-                    candidatas.map((x) =>
-                      h(
-                        "button",
-                        { key: x.id, style: S.cliRow, onClick: () => setAlvo(x) },
-                        h("span", { style: S.cliNome }, x.nome),
-                        h("span", { style: S.cliSub }, x.whatsapp || ""),
-                      ),
-                    ),
-                    candidatas.length === 0 &&
-                      h(
-                        "p",
-                        { style: { fontSize: 14, color: t.inkSoft, padding: "10px 2px" } },
-                        "Nenhuma outra cliente com esse nome.",
-                      ),
-                  ),
-                ),
-          ),
-        ),
-      );
-    }
-    return h(
-      "div",
-      { style: S.overlay, onClick: onClose },
-      h(
-        "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation() },
-        h(
-          "div",
-          { style: S.sheetHead },
-          h("span", { style: S.sheetTitle }, editando ? "Editar cliente" : "Cadastrar cliente"),
-          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h(
-          "div",
-          { style: { padding: "4px 20px 20px", overflowY: "auto" } },
-          editando &&
-            (c.pecas > 0 || c.fila > 0) &&
-            h(
-              "div",
-              { style: S.histBox },
-              h("div", { style: { fontFamily: display, fontSize: 26, color: t.ink } }, brl(c.total)),
-              h(
-                "div",
-                { style: { fontSize: 13, color: t.inkSoft, marginTop: 4, lineHeight: 1.5 } },
-                c.pecas,
-                " ",
-                c.pecas === 1 ? "peça" : "peças",
-                " desde sempre",
-                c.ultima ? \` · última em \${dataCurta(c.ultima)}\` : "",
-                c.fila > 0 ? \` · \${c.fila} na fila\` : "",
-              ),
-            ),
-          h("label", { style: S.label }, "Nome"),
-          h("input", { style: S.input, value: nome, onChange: (e) => setNome(e.target.value) }),
-          h("label", { style: { ...S.label, marginTop: 16 } }, "WhatsApp"),
-          h("input", {
-            style: S.input,
-            value: wpp,
-            inputMode: "tel",
-            placeholder: "(55) 99999-9999",
-            onChange: (e) => setWpp(e.target.value),
-          }),
-          h(
-            "p",
-            { style: { fontSize: 13, color: t.inkSoft, margin: "7px 2px 0", lineHeight: 1.45 } },
-            "Com o número salvo, a lista dela vai direto pra conversa dela.",
-          ),
-          h(
-            "button",
-            { style: S.checkRow, onClick: () => setPre(!pre) },
-            h("span", { style: { ...S.checkBox, ...(pre ? S.checkOn : {}) } }, pre ? "✓" : ""),
-            h(
-              "span",
-              { style: { textAlign: "left" } },
-              "Já era minha cliente antes do app",
-              h("span", { style: S.checkHelp }, "Marcada assim, ela nunca entra na contagem de novas."),
-            ),
-          ),
-          h(
-            "button",
-            {
-              style: { ...S.cta, marginTop: 20 },
-              onClick: () =>
-                nome.trim() && onSave({ ...c, nome: nome.trim(), whatsapp: wpp.trim(), preExistente: pre }),
-            },
-            editando ? "Salvar alterações" : "Cadastrar",
-          ),
-          editando &&
-            onMesclar &&
-            h("button", { style: S.ctaGhost, onClick: () => setMesclando(true) }, "Essa cliente está duplicada"),
-        ),
-      ),
-    );
-  }
-
-  // app/telas/calendario.jsx
-  var SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-  function Calendario({ data, dia, onEscolher }) {
-    const [ano, setAno] = useState(() => Number(dia.split("-")[0]));
-    const [mes, setMes] = useState(() => Number(dia.split("-")[1]) - 1);
-    const [sel, setSel] = useState(dia);
-    const hoje = todayKey();
-    const porDia = useMemo(() => {
-      const m = {};
-      data.vendas.forEach((v) => {
-        if (!m[v.data]) m[v.data] = { total: 0, pecas: 0 };
-        m[v.data].total += v.valor;
-        m[v.data].pecas += 1;
-      });
-      return m;
-    }, [data.vendas]);
-    const chave = (d) => \`\${ano}-\${String(mes + 1).padStart(2, "0")}-\${String(d).padStart(2, "0")}\`;
-    const celulas = useMemo(() => {
-      const inicio = new Date(ano, mes, 1).getDay();
-      const qtd = new Date(ano, mes + 1, 0).getDate();
-      const arr = [];
-      for (let i = 0; i < inicio; i++) arr.push(null);
-      for (let d = 1; d <= qtd; d++) arr.push(d);
-      return arr;
-    }, [ano, mes]);
-    const doMes = useMemo(() => {
-      let total = 0;
-      let lives = 0;
-      Object.keys(porDia).forEach((k) => {
-        const [y, m] = k.split("-").map(Number);
-        if (y === ano && m === mes + 1) {
-          total += porDia[k].total;
-          lives += 1;
-        }
-      });
-      return { total, lives };
-    }, [porDia, ano, mes]);
-    const resumoSel = useMemo(() => calcResumo(data.vendas, data.clientes, sel), [data.vendas, data.clientes, sel]);
-    const andar = (n) => {
-      const d = new Date(ano, mes + n, 1);
-      setAno(d.getFullYear());
-      setMes(d.getMonth());
-    };
-    const nomeMes = new Date(ano, mes, 1).toLocaleDateString("pt-BR", {
-      month: "long",
-      year: "numeric",
-    });
-    return h(
-      Fragment,
-      null,
-      h(
-        "div",
-        { style: S.mesRow },
-        h("button", { style: S.arrow, onClick: () => andar(-1), "aria-label": "Mês anterior" }, "‹"),
-        h(
-          "div",
-          { style: { textAlign: "center" } },
-          h("div", { style: S.mesNome }, nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1)),
-          h(
-            "div",
-            { style: S.mesSub },
-            doMes.lives === 0
-              ? "nenhuma live"
-              : \`\${doMes.lives} \${doMes.lives === 1 ? "live" : "lives"} · \${brl(doMes.total)}\`,
-          ),
-        ),
-        h("button", { style: S.arrow, onClick: () => andar(1), "aria-label": "Próximo mês" }, "›"),
-      ),
-      h(
-        "div",
-        { style: S.calGrid },
-        SEMANA.map((s) => h("div", { key: s, style: S.calSemana }, s)),
-        celulas.map((d, i) => {
-          if (!d) return h("div", { key: \`v\${i}\` });
-          const k = chave(d);
-          const teve = !!porDia[k];
-          const futuro = k > hoje;
-          const escolhido = k === sel;
-          return h(
-            "button",
-            {
-              key: k,
-              disabled: futuro,
-              onClick: () => setSel(k),
-              style: {
-                ...S.calDia,
-                ...(teve ? S.calDiaLive : {}),
-                ...(escolhido ? S.calDiaSel : {}),
-                ...(futuro ? S.calDiaFuturo : {}),
-                ...(k === hoje && !escolhido ? S.calDiaHoje : {}),
-              },
-            },
-            d,
-            teve && h("span", { style: { ...S.calPonto, background: escolhido ? "#fff" : t.rose } }),
-          );
-        }),
-      ),
-      h(
-        "div",
-        { style: S.calDetalhe },
-        h("div", { style: S.calDataSel }, dateLabel(sel)),
-        resumoSel.pecas > 0
-          ? h(
-              Fragment,
-              null,
-              h("div", { style: { ...S.totalNum, fontSize: 34, marginTop: 4 } }, brl(resumoSel.total)),
 `,
   },
 };

@@ -12,10 +12,17 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "c0ad620b2b851199",
+    etag: "be76e85849cd379f",
     parte: 3,
     de: 3,
-    corpo: `        estilo: S2.ctaGhost,
+    corpo: `        estilo: { ...S2.cta, marginTop: 18 },
+        ocupado: ocupado === "salvar",
+        rotulo: "Salvar e testar",
+        rotuloOcupado: "Salvando e testando…",
+        onClick: salvarETestar,
+      }),
+      h(BotaoAcao, {
+        estilo: S2.ctaGhost,
         ocupado: ocupado === "testar",
         rotulo: "Só testar o que já está salvo",
         rotuloOcupado: "Testando…",

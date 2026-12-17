@@ -4,6 +4,7 @@
  */
 import * as Fretes from './fretes.js';
 import * as Cred from './credenciais.js';
+import * as Perfis from './perfis.js';
 import { ErroNegocio, lerConfig, normalizarConfig } from './dados.js';
 import { mudancasEmJson } from './banco-d1.js';
 
@@ -49,6 +50,21 @@ const acoes = {
   gerarEtiqueta: (ctx, _u, d) => Fretes.gerarEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId'), { confirmarDiferenca: !!(d && d.confirmarDiferenca) }),
   urlEtiqueta: (ctx, _u, d) => Fretes.urlEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId')),
   atualizarFrete: (ctx, _u, d) => Fretes.atualizarAgora(ctx, exigirTexto(d && d.freteId, 'freteId')),
+  perfilCliente: (ctx, _u, d) => Perfis.lerPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
+  salvarPerfilCliente: (ctx, _u, d) => Perfis.salvarPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId'), (d && d.perfil) || {}),
+  importarClientes: async (ctx) => {
+    // algumas rodadas por chamada (cada uma processa um pedaço); o resto fica para a próxima chamada ou para a rotina
+    const total = { importadas: 0, atualizadas: 0, restantes: 0, avisos: [] };
+    for (let i = 0; i < 2; i += 1) {
+      const r = await Perfis.processarImportacao(ctx);
+      total.importadas += r.importadas;
+      total.atualizadas += r.atualizadas;
+      total.avisos.push(...r.avisos);
+      total.restantes = r.restantes;
+      if (!r.restantes) break;
+    }
+    return total;
+  },
   agenciasDoFrete: (ctx, _u, d) => Fretes.agenciasDoFrete(ctx, exigirTexto(d && d.freteId, 'freteId')),
   escolherAgencia: (ctx, _u, d) => Fretes.escolherAgencia(ctx, d || {}),
   statusCredenciais: (ctx) => Cred.status(ctx),

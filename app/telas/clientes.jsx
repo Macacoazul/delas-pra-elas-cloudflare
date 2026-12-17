@@ -1,12 +1,36 @@
 /* A aba Clientes: lista, busca, cadastro, edição e junção de cadastros duplicados. */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { t, S, display } from '../estilos.js';
 import { norm, brl, dateLabel, dataCurta } from '../util.js';
 
 /* ── clientes ───────────────────────────────────────────── */
-function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMesclar, onEditarMensagem }) {
+function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMesclar, onEditarMensagem, perfis }) {
   const [busca, setBusca] = useState('');
   const [escopo, setEscopo] = useState('dia');
+
+  // Planilha de clientes enviada para o servidor: a dona, ao abrir esta aba, termina de importar o que faltar
+  // (cada chamada importa um pedaço; os dados pessoais entram cifrados e a linha crua é apagada).
+  useEffect(() => {
+    if (!perfis) return undefined;
+    let ativo = true;
+    (async () => {
+      let total = 0;
+      for (let i = 0; i < 4 && ativo; i += 1) {
+        let r;
+        try {
+          r = await perfis.importarPendentes();
+        } catch {
+          return;
+        }
+        total += r.importadas + r.atualizadas;
+        if (!r.restantes) break;
+      }
+      if (ativo && total > 0) onFlash(`${total} ${total === 1 ? 'cliente importada' : 'clientes importadas'} da planilha`);
+    })();
+    return () => {
+      ativo = false;
+    };
+  }, [perfis]); // só quando a aba abre (onFlash muda a cada render)
   const [form, setForm] = useState(null);
 
   const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: '', fila: 0 };
@@ -157,6 +181,8 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
         <FormCliente
           c={form}
           clientes={data.clientes}
+          perfis={perfis}
+          onFlash={onFlash}
           onMesclar={onMesclar}
           onClose={() => setForm(null)}
           onSave={async (x) => {
@@ -170,9 +196,10 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
   );
 }
 
-function FormCliente({ c, clientes, onClose, onSave, onMesclar }) {
+function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
   const [nome, setNome] = useState(c.nome || '');
   const [wpp, setWpp] = useState(c.whatsapp || '');
+  const [insta, setInsta] = useState(c.instagram || '');
   const [pre, setPre] = useState(c.preExistente !== false);
   const [mesclando, setMesclando] = useState(false);
   const [buscaM, setBuscaM] = useState('');
@@ -290,6 +317,9 @@ function FormCliente({ c, clientes, onClose, onSave, onMesclar }) {
             Com o número salvo, a lista dela vai direto pra conversa dela.
           </p>
 
+          <label style={{ ...S.label, marginTop: 16 }}>Instagram</label>
+          <input style={S.input} value={insta} autoCapitalize="none" placeholder="@usuario" onChange={(e) => setInsta(e.target.value)} />
+
           <button style={S.checkRow} onClick={() => setPre(!pre)}>
             <span style={{ ...S.checkBox, ...(pre ? S.checkOn : {}) }}>{pre ? '✓' : ''}</span>
             <span style={{ textAlign: 'left' }}>
@@ -302,11 +332,13 @@ function FormCliente({ c, clientes, onClose, onSave, onMesclar }) {
             style={{ ...S.cta, marginTop: 20 }}
             onClick={() =>
               nome.trim() &&
-              onSave({ ...c, nome: nome.trim(), whatsapp: wpp.trim(), preExistente: pre })
+              onSave({ ...c, nome: nome.trim(), whatsapp: wpp.trim(), instagram: insta.trim().replace(/^@/, ''), preExistente: pre })
             }
           >
             {editando ? 'Salvar alterações' : 'Cadastrar'}
           </button>
+
+          {editando && perfis && <DadosDeEntrega clienteId={c.id} perfis={perfis} onFlash={onFlash} />}
 
           {editando && onMesclar && (
             <button style={S.ctaGhost} onClick={() => setMesclando(true)}>
@@ -315,6 +347,79 @@ function FormCliente({ c, clientes, onClose, onSave, onMesclar }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** E-mail (login da área da cliente), CPF e endereço. Só abre quando a dona pede; o servidor guarda cifrado. */
+function DadosDeEntrega({ clienteId, perfis, onFlash }) {
+  const [p, setP] = useState(null);
+  const [estado, setEstado] = useState('fechado'); // fechado | carregando | aberto | salvando
+  const [erro, setErro] = useState('');
+
+  const abrir = async () => {
+    setEstado('carregando');
+    setErro('');
+    try {
+      setP(await perfis.ler(clienteId));
+      setEstado('aberto');
+    } catch (e) {
+      setErro(e.message || 'Não consegui abrir os dados.');
+      setEstado('fechado');
+    }
+  };
+  const mudar = (campo, v) => setP({ ...p, [campo]: v });
+  const mudarEnd = (campo, v) => setP({ ...p, endereco: { ...p.endereco, [campo]: v } });
+  const salvar = async () => {
+    setEstado('salvando');
+    setErro('');
+    try {
+      setP(await perfis.salvar(clienteId, p));
+      onFlash('Dados de entrega salvos');
+      setEstado('aberto');
+    } catch (e) {
+      setErro(e.message || 'Não consegui salvar.');
+      setEstado('aberto');
+    }
+  };
+
+  if (estado === 'fechado' || estado === 'carregando') {
+    return (
+      <>
+        <button style={{ ...S.ctaGhost, marginTop: 14 }} disabled={estado === 'carregando'} onClick={abrir}>
+          {estado === 'carregando' ? 'Abrindo…' : 'E-mail, CPF e endereço'}
+        </button>
+        {erro && <p style={S.erro}>{erro}</p>}
+      </>
+    );
+  }
+  const e = p.endereco || {};
+  const campo = (rotulo, valor, onChange, extra = {}) => (
+    <>
+      <label style={{ ...S.label, marginTop: 12 }}>{rotulo}</label>
+      <input style={S.input} value={valor || ''} onChange={(ev) => onChange(ev.target.value)} {...extra} />
+    </>
+  );
+  return (
+    <div style={{ ...S.histBox, marginTop: 16, textAlign: 'left' }}>
+      <div style={{ fontSize: 13, color: t.inkSoft, lineHeight: 1.5 }}>Dados de entrega · guardados cifrados. O e-mail é o que ela usa para entrar na área da cliente.</div>
+      {campo('E-mail', p.email, (v) => mudar('email', v), { type: 'email', autoCapitalize: 'none', inputMode: 'email' })}
+      {campo('CPF', p.cpf, (v) => mudar('cpf', v), { inputMode: 'numeric' })}
+      {campo('CEP', e.cep, (v) => mudarEnd('cep', v), { inputMode: 'numeric' })}
+      {campo('Rua', e.rua, (v) => mudarEnd('rua', v))}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ flex: 1 }}>{campo('Número', e.numero, (v) => mudarEnd('numero', v))}</div>
+        <div style={{ flex: 2 }}>{campo('Complemento', e.complemento, (v) => mudarEnd('complemento', v))}</div>
+      </div>
+      {campo('Bairro', e.bairro, (v) => mudarEnd('bairro', v))}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ flex: 3 }}>{campo('Cidade', e.cidade, (v) => mudarEnd('cidade', v))}</div>
+        <div style={{ flex: 1 }}>{campo('UF', e.uf, (v) => mudarEnd('uf', v.toUpperCase().slice(0, 2)))}</div>
+      </div>
+      {erro && <p style={S.erro}>{erro}</p>}
+      <button style={{ ...S.ctaSecundario, marginTop: 14 }} disabled={estado === 'salvando'} onClick={salvar}>
+        {estado === 'salvando' ? 'Salvando…' : 'Salvar dados de entrega'}
+      </button>
     </div>
   );
 }

@@ -40,10 +40,11 @@ function Meta({ n, l, destaque }) {
 }
 
 /* ── grupo por cliente ──────────────────────────────────── */
-function GrupoCliente({ g, dia, onToggle, onEdit, onExportar }) {
+function GrupoCliente({ g, dia, onToggle, onEdit, onExportar, onBrinde }) {
   const c = g.cliente;
   if (!c) return null;
   const nova = !c.preExistente && c.primeiraCompra === dia;
+  const pecas = g.vendas.filter((v) => !v.brinde).length;
 
   return (
     <article style={S.card}>
@@ -51,7 +52,7 @@ function GrupoCliente({ g, dia, onToggle, onEdit, onExportar }) {
         <div style={{ minWidth: 0 }}>
           <div style={S.cliNome}>{c.nome}</div>
           <div style={S.cliSub}>
-            {g.vendas.length} {g.vendas.length === 1 ? 'peça' : 'peças'}
+            {pecas} {pecas === 1 ? 'peça' : 'peças'}
           </div>
         </div>
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -60,7 +61,16 @@ function GrupoCliente({ g, dia, onToggle, onEdit, onExportar }) {
         </div>
       </div>
       <div>
-        {g.vendas.map((v) => (
+        {g.vendas.map((v) =>
+          v.brinde ? (
+            <div key={v.id} style={S.row}>
+              <button style={S.rowMain} onClick={() => onBrinde && onBrinde(v)} aria-label={`Editar brinde ${v.peca}`}>
+                <span style={S.brindeTag}>brinde</span>
+                <span style={S.peca}>{v.peca}</span>
+              </button>
+              <span style={{ ...S.rowValor, color: t.green }}>{brl(v.valor)}</span>
+            </div>
+          ) : (
           <div key={v.id} style={S.row}>
             <button style={S.rowMain} onClick={() => onEdit(v)}>
               <span style={S.codigo}>{v.codigo || '—'}</span>
@@ -81,11 +91,19 @@ function GrupoCliente({ g, dia, onToggle, onEdit, onExportar }) {
               {v.pago ? 'pago' : 'pendente'}
             </button>
           </div>
-        ))}
+          )
+        )}
       </div>
-      <button style={S.cardExport} onClick={onExportar}>
-        Exportar lista dela
-      </button>
+      <div style={{ display: 'flex' }}>
+        {onBrinde && (
+          <button style={{ ...S.cardExport, flex: 1 }} onClick={() => onBrinde(null)}>
+            Dar brinde
+          </button>
+        )}
+        <button style={{ ...S.cardExport, flex: 1, ...(onBrinde ? { borderLeft: `1px solid ${t.line}` } : {}) }} onClick={onExportar}>
+          Exportar lista dela
+        </button>
+      </div>
     </article>
   );
 }

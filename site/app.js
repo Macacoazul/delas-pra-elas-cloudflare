@@ -96,6 +96,7 @@
   // app/backup.js
   var ID = /^[A-Za-z0-9_-]{1,64}$/;
   var DIA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+  var TAMANHOS = ["PP", "P", "M", "G", "GG"];
   var ehObjeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   var texto = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   function lerBackup(conteudo, hoje) {
@@ -138,8 +139,13 @@
     const idsDeVendas = /* @__PURE__ */ new Set();
     for (const v of dados.vendas) {
       const peca = ehObjeto(v) ? texto(v.peca, 160) : "";
+      const brinde = ehObjeto(v) && v.brinde === true;
       const valorOk =
-        ehObjeto(v) && typeof v.valor === "number" && Number.isFinite(v.valor) && v.valor >= 0 && v.valor <= 1e7;
+        ehObjeto(v) &&
+        typeof v.valor === "number" &&
+        Number.isFinite(v.valor) &&
+        (brinde ? v.valor <= 0 : v.valor >= 0) &&
+        Math.abs(v.valor) <= 1e7;
       if (
         !ehObjeto(v) ||
         typeof v.id !== "string" ||
@@ -160,7 +166,13 @@
         .filter((f) => ehObjeto(f) && typeof f.clienteId === "string" && ID.test(f.clienteId))
         .slice(0, 30)
         .map((f) => ({ nome: texto(f.nome, 80), clienteId: f.clienteId }));
+      const estampa =
+        typeof v.estampaId === "string" && ID.test(v.estampaId) && TAMANHOS.includes(v.tamanho)
+          ? { estampaId: v.estampaId, tamanho: v.tamanho }
+          : {};
       vendas.push({
+        ...(brinde ? { brinde: true } : {}),
+        ...estampa,
         id: v.id,
         data: v.data,
         criadaEm:
@@ -171,9 +183,37 @@
         codigo: texto(v.codigo, 40),
         peca,
         valor: Math.round(v.valor * 100) / 100,
-        pago: v.pago === true,
+        pago: brinde || v.pago === true,
         fila,
         temFoto: false,
+      });
+    }
+    const estampas = [];
+    for (const e of Array.isArray(dados.estampas) ? dados.estampas : []) {
+      const nome = ehObjeto(e) ? texto(e.nome, 80) : "";
+      if (
+        !ehObjeto(e) ||
+        typeof e.id !== "string" ||
+        !ID.test(e.id) ||
+        !nome ||
+        !(typeof e.valor === "number" && e.valor > 0 && e.valor <= 1e7)
+      ) {
+        ignorar("uma estampa sem nome ou sem valor");
+        continue;
+      }
+      const qtd = {};
+      for (const t2 of TAMANHOS) {
+        const n = ehObjeto(e.qtd) ? Number(e.qtd[t2]) : 0;
+        if (Number.isInteger(n) && n > 0 && n <= 9999) qtd[t2] = n;
+      }
+      estampas.push({
+        id: e.id,
+        nome,
+        codigo: texto(e.codigo, 40),
+        valor: Math.round(e.valor * 100) / 100,
+        qtd,
+        criadaEm:
+          Number.isFinite(e.criadaEm) && e.criadaEm > 0 && e.criadaEm < 4e12 ? Math.round(e.criadaEm) : Date.now(),
       });
     }
     let config = null;
@@ -185,21 +225,23 @@
     }
     if (!clientes.length && !vendas.length)
       throw new Error("O backup não tem nenhuma cliente nem venda que eu consiga aproveitar.");
-    return { clientes, vendas, config, ignorados, avisos };
+    return { clientes, vendas, estampas, config, ignorados, avisos };
   }
   function operacoesDoBackup(backup) {
     const ops = [];
     for (const { id, ...dados } of backup.clientes) ops.push({ col: "clientes", id, op: "set", dados });
+    for (const { id, ...dados } of backup.estampas || []) ops.push({ col: "estampas", id, op: "set", dados });
     for (const { id, ...dados } of backup.vendas) ops.push({ col: "vendas", id, op: "set", dados });
     if (backup.config) ops.push({ col: "config", id: "geral", op: "mesclar", dados: backup.config });
     return ops;
   }
 
   // app/api.js
-  var COLECOES = ["clientes", "vendas", "config"];
+  var COLECOES = ["clientes", "vendas", "estampas", "config"];
   var PADROES = {
     clientes: { whatsapp: "", preExistente: false },
     vendas: { codigo: "", fila: [], temFoto: false },
+    estampas: { codigo: "", qtd: {} },
     config: {},
   };
   var OPERACOES_POR_LOTE = 100;
@@ -209,7 +251,7 @@
   var ESPERA_MAXIMA_MS = 3e4;
   var FOTOS_NA_MEMORIA = 40;
   var SALVAR_COPIA_EM_MS = 1500;
-  var VERSAO_DA_COPIA = 1;
+  var VERSAO_DA_COPIA = 2;
   var ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   var ErroDoServidor = class extends Error {
     constructor(status, mensagem, codigo = "") {
@@ -271,11 +313,8 @@
     let usuario = null;
     let primeiroAcesso = false;
     let sessaoPerdida = false;
-    const base = {
-      clientes: /* @__PURE__ */ new Map(),
-      vendas: /* @__PURE__ */ new Map(),
-      config: /* @__PURE__ */ new Map(),
-    };
+    const mapasVazios = () => Object.fromEntries(COLECOES.map((nome) => [nome, /* @__PURE__ */ new Map()]));
+    const base = mapasVazios();
     let cursor = 0;
     let carregado = false;
     let fila = [];
@@ -304,12 +343,13 @@
       if (visaoPronta) return visaoPronta;
       let docs = base;
       if (fila.length) {
-        docs = { clientes: new Map(base.clientes), vendas: new Map(base.vendas), config: new Map(base.config) };
+        docs = Object.fromEntries(COLECOES.map((nome) => [nome, new Map(base[nome])]));
         for (const lote of fila) for (const op of lote.ops) aplicarOperacao(docs, op);
       }
       visaoPronta = {
         clientes: [...docs.clientes].map(([id, d]) => ({ ...d, id })),
         vendas: [...docs.vendas].map(([id, d]) => ({ ...d, id })),
+        estampas: [...docs.estampas].map(([id, d]) => ({ ...d, id })),
         config: docs.config.get("geral") || {},
       };
       return visaoPronta;
@@ -409,9 +449,7 @@
         await guardar("copia", {
           v: VERSAO_DA_COPIA,
           cursor,
-          clientes: [...base.clientes],
-          vendas: [...base.vendas],
-          config: [...base.config],
+          ...Object.fromEntries(COLECOES.map((nome) => [nome, [...base[nome]]])),
         });
       }, SALVAR_COPIA_EM_MS);
     }
@@ -673,6 +711,11 @@
       remover: (email) => pedirLogada("POST", "/api/equipe/remover", { email }),
       redefinirSenha: (email, senha) => pedirLogada("POST", "/api/equipe/redefinir-senha", { email, senha }),
     };
+    const perfis = {
+      ler: (clienteId) => pedirLogada("POST", "/api/admin/perfilCliente", { clienteId }),
+      salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
+      importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
+    };
     async function foto(idDaVenda) {
       for (let i = fila.length - 1; i >= 0; i -= 1) {
         for (let j = fila[i].ops.length - 1; j >= 0; j -= 1) {
@@ -711,6 +754,7 @@
       sair,
       trocarSenha,
       equipe,
+      perfis,
       gravar,
       foto,
       importarBackup,
@@ -760,7 +804,15 @@
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
     brand: { fontFamily: display, fontSize: 21, color: t.ink },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
-    tabs: { display: "flex", gap: 22, marginTop: 14, borderBottom: `1px solid ${t.line}` },
+    tabs: {
+      display: "flex",
+      gap: 20,
+      marginTop: 14,
+      borderBottom: `1px solid ${t.line}`,
+      overflowX: "auto",
+      scrollbarWidth: "none",
+      whiteSpace: "nowrap",
+    },
     tab: {
       background: "none",
       border: "none",
@@ -771,6 +823,17 @@
       marginBottom: -1,
     },
     tabOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
+    brindeTag: {
+      fontSize: 11,
+      fontWeight: 600,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+      color: t.green,
+      background: t.greenSoft,
+      borderRadius: 6,
+      padding: "2px 6px",
+      flexShrink: 0,
+    },
     dateRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 12px 0" },
     arrow: { background: "none", border: "none", fontSize: 26, color: t.inkSoft, width: 44, height: 44, lineHeight: 1 },
     dateTxt: {
@@ -1290,8 +1353,9 @@ Beijo 🍀♥️😘`;
     const ids = [...new Set(doDia.map((v) => v.clienteId))];
     return {
       total: doDia.reduce((s, v) => s + v.valor, 0),
-      pendente: doDia.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0),
-      pecas: doDia.length,
+      // o brinde (valor negativo) desconta do que falta receber e não conta como peça
+      pendente: doDia.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0),
+      pecas: doDia.filter((v) => !v.brinde).length,
       clientes: ids.length,
       novas: ids.filter((id) => {
         const c = mapa[id];
@@ -1307,7 +1371,11 @@ Beijo 🍀♥️😘`;
     norm(s)
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "exportacao";
-  var itemLinha = (v, comCodigo) => `• ${v.peca}${comCodigo && v.codigo ? ` (${v.codigo})` : ""} — ${brl(v.valor)}`;
+  var itemLinha = (v, comCodigo) =>
+    v.brinde
+      ? `• ${v.peca} — desconto de ${brl(Math.abs(v.valor))}`
+      : `• ${v.peca}${comCodigo && v.codigo ? ` (${v.codigo})` : ""} — ${brl(v.valor)}`;
+  var somaPaga = (vendas) => vendas.filter((v) => v.pago && !v.brinde).reduce((s, v) => s + v.valor, 0);
   function csvVendas(vendas, clientes) {
     const mapa = {};
     clientes.forEach((c) => (mapa[c.id] = c));
@@ -1324,7 +1392,7 @@ Beijo 🍀♥️😘`;
             esc(v.codigo),
             esc(v.peca),
             esc(v.valor.toFixed(2).replace(".", ",")),
-            esc(v.pago ? "Pago" : "Pendente"),
+            esc(v.brinde ? "Brinde" : v.pago ? "Pago" : "Pendente"),
           ].join(";"),
         );
       });
@@ -1333,7 +1401,6 @@ Beijo 🍀♥️😘`;
 
   // app/mensagens.js
   var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
-  var somaPaga = (vendas) => soma(vendas.filter((v) => v.pago));
   var plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
   function agruparPorCliente(vendasDoDia, clientePorId) {
     const mapa = /* @__PURE__ */ new Map();
@@ -1404,7 +1471,7 @@ ${b.itens.map((v) => itemLinha(v, false)).join("\n")}`,
         .reverse()
         .map((v) => `   ${itemLinha(v, true)}`)
         .join("\n");
-      let bloco = `*${g.cliente.nome}* — ${brl(g.total)} (${plural(g.vendas.length, "peça", "peças")})
+      let bloco = `*${g.cliente.nome}* — ${brl(g.total)} (${plural(g.vendas.filter((v) => !v.brinde).length, "peça", "peças")})
 ${itens}`;
       if (g.falta > 0)
         bloco += `
@@ -1447,7 +1514,7 @@ ${linhas.join("\n")}`;
 *Valor a pagar: ${brl(soma(vendas) - somaPaga(vendas))}*`;
     txt += `
 Lives: ${dias.length}
-Peças: ${vendas.length}`;
+Peças: ${vendas.filter((v) => !v.brinde).length}`;
     return txt;
   }
   function fechamentoDaLive(grupos) {
@@ -1614,8 +1681,9 @@ Peças: ${vendas.length}`;
         const c = COLUNAS_BLOCO[j];
         const itens = [...g.vendas].reverse();
         const linhaNome = linhaBase;
-        const temPago = itens.some((v) => v.pago);
-        const tudoPago = itens.length > 0 && itens.every((v) => v.pago);
+        const pecas = itens.filter((v) => !v.brinde);
+        const temPago = pecas.some((v) => v.pago);
+        const tudoPago = pecas.length > 0 && pecas.every((v) => v.pago);
         const colFim = temPago ? c + 2 : c + 1;
         const linhaFim = tudoPago ? linhaNome + itens.length : linhaNome + itens.length + 1;
         texto2(linhaNome, c, (g.cliente.nome || "").toUpperCase(), est.xf(1, 0, est.borda(1, colFim === c, 1, 0), 1));
@@ -1625,11 +1693,16 @@ Peças: ${vendas.length}`;
         itens.forEach((v, k) => {
           const r = linhaNome + 1 + k;
           const base = tudoPago && k === itens.length - 1 ? 1 : 0;
-          texto2(r, c, (v.peca || "").toUpperCase(), est.xf(0, 0, est.borda(1, 0, 0, base), 1));
+          texto2(
+            r,
+            c,
+            v.brinde ? `BRINDE - ${(v.peca || "").toUpperCase()}` : (v.peca || "").toUpperCase(),
+            est.xf(0, 0, est.borda(1, 0, 0, base), 1),
+          );
           numero(r, c + 1, v.valor, est.xf(0, 164, est.borda(0, colFim === c + 1, 0, base), 0));
           if (colFim === c + 2) {
             const estilo = est.xf(1, 0, est.borda(0, 1, 0, base), 1);
-            if (v.pago) texto2(r, c + 2, "PG", estilo);
+            if (v.pago && !v.brinde) texto2(r, c + 2, "PG", estilo);
             else vazia(r, c + 2, estilo);
           }
         });
@@ -1639,7 +1712,7 @@ Peças: ${vendas.length}`;
           const primeira = linhaNome + 2;
           const ultima = linhaFim;
           const soma2 = itens.reduce((s, v) => s + v.valor, 0);
-          const aPagar = itens.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0);
+          const aPagar = itens.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0);
           let rotulo = "";
           let f = `SUM(${colValor}${primeira}:${colValor}${ultima})`;
           let valor = soma2;
@@ -1946,10 +2019,11 @@ Peças: ${vendas.length}`;
       h("span", { style: { fontFamily: sans, fontSize: 14, color: t.inkSoft } }, l),
     );
   }
-  function GrupoCliente({ g, dia, onToggle, onEdit, onExportar }) {
+  function GrupoCliente({ g, dia, onToggle, onEdit, onExportar, onBrinde }) {
     const c = g.cliente;
     if (!c) return null;
     const nova = !c.preExistente && c.primeiraCompra === dia;
+    const pecas = g.vendas.filter((v) => !v.brinde).length;
     return h(
       "article",
       { style: S.card },
@@ -1960,7 +2034,7 @@ Peças: ${vendas.length}`;
           "div",
           { style: { minWidth: 0 } },
           h("div", { style: S.cliNome }, c.nome),
-          h("div", { style: S.cliSub }, g.vendas.length, " ", g.vendas.length === 1 ? "peça" : "peças"),
+          h("div", { style: S.cliSub }, pecas, " ", pecas === 1 ? "peça" : "peças"),
         ),
         h(
           "div",
@@ -1973,31 +2047,55 @@ Peças: ${vendas.length}`;
         "div",
         null,
         g.vendas.map((v) =>
-          h(
-            "div",
-            { key: v.id, style: S.row },
-            h(
-              "button",
-              { style: S.rowMain, onClick: () => onEdit(v) },
-              h("span", { style: S.codigo }, v.codigo || "—"),
-              h("span", { style: S.peca }, v.peca),
-              v.temFoto && h("span", { style: S.fotoTag }, "foto"),
-              (v.fila || []).length > 0 && h("span", { style: S.filaTag }, "fila ", v.fila.length),
-            ),
-            h("span", { style: S.rowValor }, brl(v.valor)),
-            h(
-              "button",
-              {
-                style: v.pago ? S.chipPago : S.chipPend,
-                onClick: () => onToggle(v.id, v.pago),
-                "aria-label": v.pago ? "Marcar como pendente" : "Marcar como pago",
-              },
-              v.pago ? "pago" : "pendente",
-            ),
-          ),
+          v.brinde
+            ? h(
+                "div",
+                { key: v.id, style: S.row },
+                h(
+                  "button",
+                  { style: S.rowMain, onClick: () => onBrinde && onBrinde(v), "aria-label": `Editar brinde ${v.peca}` },
+                  h("span", { style: S.brindeTag }, "brinde"),
+                  h("span", { style: S.peca }, v.peca),
+                ),
+                h("span", { style: { ...S.rowValor, color: t.green } }, brl(v.valor)),
+              )
+            : h(
+                "div",
+                { key: v.id, style: S.row },
+                h(
+                  "button",
+                  { style: S.rowMain, onClick: () => onEdit(v) },
+                  h("span", { style: S.codigo }, v.codigo || "—"),
+                  h("span", { style: S.peca }, v.peca),
+                  v.temFoto && h("span", { style: S.fotoTag }, "foto"),
+                  (v.fila || []).length > 0 && h("span", { style: S.filaTag }, "fila ", v.fila.length),
+                ),
+                h("span", { style: S.rowValor }, brl(v.valor)),
+                h(
+                  "button",
+                  {
+                    style: v.pago ? S.chipPago : S.chipPend,
+                    onClick: () => onToggle(v.id, v.pago),
+                    "aria-label": v.pago ? "Marcar como pendente" : "Marcar como pago",
+                  },
+                  v.pago ? "pago" : "pendente",
+                ),
+              ),
         ),
       ),
-      h("button", { style: S.cardExport, onClick: onExportar }, "Exportar lista dela"),
+      h(
+        "div",
+        { style: { display: "flex" } },
+        onBrinde && h("button", { style: { ...S.cardExport, flex: 1 }, onClick: () => onBrinde(null) }, "Dar brinde"),
+        h(
+          "button",
+          {
+            style: { ...S.cardExport, flex: 1, ...(onBrinde ? { borderLeft: `1px solid ${t.line}` } : {}) },
+            onClick: onExportar,
+          },
+          "Exportar lista dela",
+        ),
+      ),
     );
   }
 
@@ -2455,16 +2553,38 @@ Peças: ${vendas.length}`;
   }
 
   // app/telas/clientes.jsx
-  function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMesclar, onEditarMensagem }) {
+  function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMesclar, onEditarMensagem, perfis }) {
     const [busca, setBusca] = useState("");
     const [escopo, setEscopo] = useState("dia");
+    useEffect(() => {
+      if (!perfis) return void 0;
+      let ativo = true;
+      (async () => {
+        let total = 0;
+        for (let i = 0; i < 4 && ativo; i += 1) {
+          let r;
+          try {
+            r = await perfis.importarPendentes();
+          } catch {
+            return;
+          }
+          total += r.importadas + r.atualizadas;
+          if (!r.restantes) break;
+        }
+        if (ativo && total > 0)
+          onFlash(`${total} ${total === 1 ? "cliente importada" : "clientes importadas"} da planilha`);
+      })();
+      return () => {
+        ativo = false;
+      };
+    }, [perfis]);
     const [form, setForm] = useState(null);
     const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: "", fila: 0 };
     const enriquecidas = useMemo(() => {
-      const st2 = {};
+      const st3 = {};
       const pega = (id) => {
-        if (!st2[id]) st2[id] = { ...vazio };
-        return st2[id];
+        if (!st3[id]) st3[id] = { ...vazio };
+        return st3[id];
       };
       data.vendas.forEach((v) => {
         const s = pega(v.clienteId);
@@ -2482,7 +2602,7 @@ Peças: ${vendas.length}`;
       });
       const q = norm(busca);
       return data.clientes
-        .map((c) => ({ ...c, ...(st2[c.id] || vazio) }))
+        .map((c) => ({ ...c, ...(st3[c.id] || vazio) }))
         .filter((c) => !q || norm(c.nome).includes(q))
         .filter((c) => (escopo === "dia" ? c.pecasDia > 0 : true))
         .sort((a, b) => (escopo === "dia" ? b.totalDia - a.totalDia : b.total - a.total || b.fila - a.fila));
@@ -2625,6 +2745,8 @@ Peças: ${vendas.length}`;
         h(FormCliente, {
           c: form,
           clientes: data.clientes,
+          perfis,
+          onFlash,
           onMesclar,
           onClose: () => setForm(null),
           onSave: async (x) => {
@@ -2635,9 +2757,10 @@ Peças: ${vendas.length}`;
         }),
     );
   }
-  function FormCliente({ c, clientes, onClose, onSave, onMesclar }) {
+  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
     const [nome, setNome] = useState(c.nome || "");
     const [wpp, setWpp] = useState(c.whatsapp || "");
+    const [insta, setInsta] = useState(c.instagram || "");
     const [pre, setPre] = useState(c.preExistente !== false);
     const [mesclando, setMesclando] = useState(false);
     const [buscaM, setBuscaM] = useState("");
@@ -2788,6 +2911,14 @@ Peças: ${vendas.length}`;
             { style: { fontSize: 13, color: t.inkSoft, margin: "7px 2px 0", lineHeight: 1.45 } },
             "Com o número salvo, a lista dela vai direto pra conversa dela.",
           ),
+          h("label", { style: { ...S.label, marginTop: 16 } }, "Instagram"),
+          h("input", {
+            style: S.input,
+            value: insta,
+            autoCapitalize: "none",
+            placeholder: "@usuario",
+            onChange: (e) => setInsta(e.target.value),
+          }),
           h(
             "button",
             { style: S.checkRow, onClick: () => setPre(!pre) },
@@ -2804,14 +2935,120 @@ Peças: ${vendas.length}`;
             {
               style: { ...S.cta, marginTop: 20 },
               onClick: () =>
-                nome.trim() && onSave({ ...c, nome: nome.trim(), whatsapp: wpp.trim(), preExistente: pre }),
+                nome.trim() &&
+                onSave({
+                  ...c,
+                  nome: nome.trim(),
+                  whatsapp: wpp.trim(),
+                  instagram: insta.trim().replace(/^@/, ""),
+                  preExistente: pre,
+                }),
             },
             editando ? "Salvar alterações" : "Cadastrar",
           ),
+          editando && perfis && h(DadosDeEntrega, { clienteId: c.id, perfis, onFlash }),
           editando &&
             onMesclar &&
             h("button", { style: S.ctaGhost, onClick: () => setMesclando(true) }, "Essa cliente está duplicada"),
         ),
+      ),
+    );
+  }
+  function DadosDeEntrega({ clienteId, perfis, onFlash }) {
+    const [p, setP] = useState(null);
+    const [estado, setEstado] = useState("fechado");
+    const [erro, setErro] = useState("");
+    const abrir2 = async () => {
+      setEstado("carregando");
+      setErro("");
+      try {
+        setP(await perfis.ler(clienteId));
+        setEstado("aberto");
+      } catch (e2) {
+        setErro(e2.message || "Não consegui abrir os dados.");
+        setEstado("fechado");
+      }
+    };
+    const mudar = (campo2, v) => setP({ ...p, [campo2]: v });
+    const mudarEnd = (campo2, v) => setP({ ...p, endereco: { ...p.endereco, [campo2]: v } });
+    const salvar = async () => {
+      setEstado("salvando");
+      setErro("");
+      try {
+        setP(await perfis.salvar(clienteId, p));
+        onFlash("Dados de entrega salvos");
+        setEstado("aberto");
+      } catch (e2) {
+        setErro(e2.message || "Não consegui salvar.");
+        setEstado("aberto");
+      }
+    };
+    if (estado === "fechado" || estado === "carregando") {
+      return h(
+        Fragment,
+        null,
+        h(
+          "button",
+          { style: { ...S.ctaGhost, marginTop: 14 }, disabled: estado === "carregando", onClick: abrir2 },
+          estado === "carregando" ? "Abrindo…" : "E-mail, CPF e endereço",
+        ),
+        erro && h("p", { style: S.erro }, erro),
+      );
+    }
+    const e = p.endereco || {};
+    const campo = (rotulo, valor, onChange, extra = {}) =>
+      h(
+        Fragment,
+        null,
+        h("label", { style: { ...S.label, marginTop: 12 } }, rotulo),
+        h("input", { style: S.input, value: valor || "", onChange: (ev) => onChange(ev.target.value), ...extra }),
+      );
+    return h(
+      "div",
+      { style: { ...S.histBox, marginTop: 16, textAlign: "left" } },
+      h(
+        "div",
+        { style: { fontSize: 13, color: t.inkSoft, lineHeight: 1.5 } },
+        "Dados de entrega · guardados cifrados. O e-mail é o que ela usa para entrar na área da cliente.",
+      ),
+      campo("E-mail", p.email, (v) => mudar("email", v), { type: "email", autoCapitalize: "none", inputMode: "email" }),
+      campo("CPF", p.cpf, (v) => mudar("cpf", v), { inputMode: "numeric" }),
+      campo("CEP", e.cep, (v) => mudarEnd("cep", v), { inputMode: "numeric" }),
+      campo("Rua", e.rua, (v) => mudarEnd("rua", v)),
+      h(
+        "div",
+        { style: { display: "flex", gap: 10 } },
+        h(
+          "div",
+          { style: { flex: 1 } },
+          campo("Número", e.numero, (v) => mudarEnd("numero", v)),
+        ),
+        h(
+          "div",
+          { style: { flex: 2 } },
+          campo("Complemento", e.complemento, (v) => mudarEnd("complemento", v)),
+        ),
+      ),
+      campo("Bairro", e.bairro, (v) => mudarEnd("bairro", v)),
+      h(
+        "div",
+        { style: { display: "flex", gap: 10 } },
+        h(
+          "div",
+          { style: { flex: 3 } },
+          campo("Cidade", e.cidade, (v) => mudarEnd("cidade", v)),
+        ),
+        h(
+          "div",
+          { style: { flex: 1 } },
+          campo("UF", e.uf, (v) => mudarEnd("uf", v.toUpperCase().slice(0, 2))),
+        ),
+      ),
+      erro && h("p", { style: S.erro }, erro),
+      h(
+        "button",
+        { style: { ...S.ctaSecundario, marginTop: 14 }, disabled: estado === "salvando", onClick: salvar },
+        estado === "salvando" ? "Salvando…" : "Salvar dados de entrega",
       ),
     );
   }
@@ -3363,7 +3600,7 @@ Peças: ${vendas.length}`;
                       " ",
                       pendentes === 1 ? "peça pendente" : "peças pendentes",
                       " de ",
-                      g.vendas.length,
+                      g.vendas.filter((v) => !v.brinde).length,
                       !temNumero && " · sem WhatsApp no cadastro",
                     ),
                     h(
@@ -3397,6 +3634,536 @@ Peças: ${vendas.length}`;
               ),
             ),
           h("button", { style: { ...S.ctaGhost, marginTop: 16 }, onClick: onExportarDia }, "Exportar relatório do dia"),
+        ),
+      ),
+    );
+  }
+
+  // app/farm.js
+  var TAMANHOS2 = ["PP", "P", "M", "G", "GG"];
+  function estoqueDoFarm(estampas, vendas) {
+    const vendidos = {};
+    for (const v of vendas) {
+      if (!v.estampaId || !v.tamanho) continue;
+      vendidos[v.estampaId] = vendidos[v.estampaId] || {};
+      vendidos[v.estampaId][v.tamanho] = (vendidos[v.estampaId][v.tamanho] || 0) + 1;
+    }
+    return estampas
+      .map((e) => {
+        const ja = vendidos[e.id] || {};
+        const linha = TAMANHOS2.map((tam) => {
+          const total = Number((e.qtd || {})[tam]) || 0;
+          const vendido = ja[tam] || 0;
+          return { tam, total, vendido, resta: total - vendido };
+        }).filter((x) => x.total > 0 || x.vendido > 0);
+        const soma2 = (k) => linha.reduce((s, x) => s + x[k], 0);
+        return { ...e, linha, total: soma2("total"), vendido: soma2("vendido"), resta: soma2("resta") };
+      })
+      .sort((a, b) => Number(b.resta > 0) - Number(a.resta > 0) || norm(a.nome).localeCompare(norm(b.nome)));
+  }
+
+  // app/telas/farm.jsx
+  var st2 = {
+    topo: { display: "flex", alignItems: "baseline", gap: 10, padding: "14px 20px 0" },
+    topoNum: { fontFamily: display, fontSize: 32, lineHeight: 1, color: t.ink },
+    topoTxt: { fontSize: 14, color: t.inkSoft },
+    busca: { margin: "12px 20px 0" },
+    tamRow: { display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8, padding: "12px 14px 4px" },
+    chip: {
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      gap: 1,
+      padding: "10px 2px 8px",
+      border: `1.5px solid ${t.rose}`,
+      borderRadius: 12,
+      background: t.surface,
+      color: t.ink,
+      minHeight: 72,
+    },
+    chipVazio: { borderColor: t.line, background: t.bg, color: t.inkFaint },
+    chipTam: { fontSize: 13, fontWeight: 600, letterSpacing: 0.4 },
+    chipNum: { fontFamily: display, fontSize: 24, lineHeight: 1.1, color: t.rose },
+    chipDe: { fontSize: 11, color: t.inkFaint },
+    barra: { height: 4, borderRadius: 2, background: t.line, margin: "6px 14px 0", overflow: "hidden" },
+    valor: { fontFamily: display, fontSize: 28, color: t.ink, margin: "6px 0 2px" },
+    cod: { fontSize: 13, color: t.inkSoft, marginLeft: 8, fontFamily: "inherit" },
+    grade: { display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 },
+    qtdIn: { ...S.input, textAlign: "center", padding: "12px 4px", fontSize: 17 },
+  };
+  function Farm({ estampas, vendas, clientes, onSalvar, onExcluir, onVender, onFlash }) {
+    const [editar, setEditar] = useState(null);
+    const [vender, setVender] = useState(null);
+    const [verEsgotadas, setVerEsgotadas] = useState(false);
+    const [busca, setBusca] = useState("");
+    const lista = useMemo(() => estoqueDoFarm(estampas, vendas), [estampas, vendas]);
+    const q = norm(busca);
+    const visiveis = lista.filter(
+      (e) => (verEsgotadas || e.resta > 0) && (!q || norm(`${e.nome} ${e.codigo || ""}`).includes(q)),
+    );
+    const esgotadas = lista.filter((e) => e.resta <= 0).length;
+    const totais = lista.reduce((s, e) => ({ resta: s.resta + e.resta, vendido: s.vendido + e.vendido }), {
+      resta: 0,
+      vendido: 0,
+    });
+    return h(
+      Fragment,
+      null,
+      lista.length > 0 &&
+        h(
+          "div",
+          { style: st2.topo },
+          h("span", { style: st2.topoNum }, totais.resta),
+          h(
+            "span",
+            { style: st2.topoTxt },
+            totais.resta === 1 ? "peça na mão" : "peças na mão",
+            totais.vendido > 0 ? ` · ${totais.vendido} ${totais.vendido === 1 ? "vendida" : "vendidas"}` : "",
+          ),
+        ),
+      lista.length > 4 &&
+        h(
+          "div",
+          { style: st2.busca },
+          h("input", {
+            style: S.input,
+            value: busca,
+            onChange: (e) => setBusca(e.target.value),
+            placeholder: "Buscar estampa ou código",
+            "aria-label": "Buscar estampa",
+          }),
+        ),
+      h(
+        "main",
+        { style: { ...S.list, paddingTop: 14 } },
+        lista.length === 0
+          ? h(
+              "div",
+              { style: S.empty },
+              h("p", { style: S.emptyTitle }, "Nenhuma estampa cadastrada."),
+              h(
+                "p",
+                { style: S.emptyTxt },
+                "Cadastre a estampa uma vez com a quantidade de cada tamanho. Depois é só tocar no tamanho para lançar a venda.",
+              ),
+            )
+          : visiveis.map((e) =>
+              h(
+                "article",
+                { key: e.id, style: S.card },
+                h(
+                  "div",
+                  { style: S.cardHead },
+                  h(
+                    "div",
+                    { style: { minWidth: 0 } },
+                    h("div", { style: S.cliNome }, e.nome),
+                    h(
+                      "div",
+                      { style: S.cliSub },
+                      e.codigo ? `código ${e.codigo} · ` : "",
+                      e.vendido,
+                      " de ",
+                      e.total,
+                      " ",
+                      e.total === 1 ? "vendida" : "vendidas",
+                    ),
+                  ),
+                  h(
+                    "div",
+                    { style: { textAlign: "right", flexShrink: 0 } },
+                    h("div", { style: S.cliTotal }, brl(e.valor)),
+                  ),
+                ),
+                h(
+                  "div",
+                  { style: st2.barra, "aria-hidden": "true" },
+                  h("div", {
+                    style: {
+                      width: `${e.total ? Math.min(100, (e.vendido / e.total) * 100) : 0}%`,
+                      height: "100%",
+                      background: t.rose,
+                    },
+                  }),
+                ),
+                h(
+                  "div",
+                  { style: st2.tamRow },
+                  e.linha.map((x) =>
+                    h(
+                      "button",
+                      {
+                        key: x.tam,
+                        disabled: x.resta <= 0,
+                        style: { ...st2.chip, ...(x.resta <= 0 ? st2.chipVazio : {}) },
+                        onClick: () => setVender({ estampa: e, tamanho: x.tam }),
+                        "aria-label": `${e.nome} ${x.tam}: ${x.resta} de ${x.total}`,
+                      },
+                      h("span", { style: st2.chipTam }, x.tam),
+                      h("span", { style: { ...st2.chipNum, ...(x.resta <= 0 ? { color: t.inkFaint } : {}) } }, x.resta),
+                      h("span", { style: st2.chipDe }, "de ", x.total),
+                    ),
+                  ),
+                ),
+                h("button", { style: S.cardExport, onClick: () => setEditar({ estampa: e }) }, "Editar estampa"),
+              ),
+            ),
+        esgotadas > 0 &&
+          h(
+            "button",
+            { style: { ...S.ctaGhost, marginTop: 8 }, onClick: () => setVerEsgotadas(!verEsgotadas) },
+            verEsgotadas
+              ? "Esconder as esgotadas"
+              : `Ver ${esgotadas} ${esgotadas === 1 ? "estampa esgotada" : "estampas esgotadas"}`,
+          ),
+        h("div", { style: { height: 96 } }),
+      ),
+      h("div", { style: S.dock }, h("button", { style: S.cta, onClick: () => setEditar({}) }, "Cadastrar estampa")),
+      editar &&
+        h(SheetEstampa, {
+          estampa: editar.estampa,
+          onClose: () => setEditar(null),
+          onSave: async (e) => {
+            const ok = await onSalvar(e);
+            if (ok !== false) {
+              onFlash(e.id ? "Estampa atualizada" : "Estampa cadastrada");
+              setEditar(null);
+            }
+          },
+          onExcluir: async (e) => {
+            await onExcluir(e);
+            setEditar(null);
+          },
+        }),
+      vender &&
+        h(SheetVenderEstampa, {
+          estampa: vender.estampa,
+          tamanho: vender.tamanho,
+          clientes,
+          onClose: () => setVender(null),
+          onVender: async (nome, clienteId) => {
+            await onVender(vender.estampa, vender.tamanho, nome, clienteId);
+            setVender(null);
+          },
+        }),
+    );
+  }
+  function SheetVenderEstampa({ estampa, tamanho, clientes, onClose, onVender }) {
+    const [nome, setNome] = useState("");
+    const [enviando, setEnviando] = useState(false);
+    const campo = useRef(null);
+    useEffect(() => {
+      const id = setTimeout(() => campo.current && campo.current.focus(), 120);
+      return () => clearTimeout(id);
+    }, []);
+    const q = norm(nome);
+    const sugestoes = useMemo(
+      () => (q ? clientes.filter((c) => norm(c.nome).includes(q)).slice(0, 6) : []),
+      [q, clientes],
+    );
+    const exata = clientes.find((c) => norm(c.nome) === q);
+    const lancar = async (n, id) => {
+      if (enviando || !n.trim()) return;
+      setEnviando(true);
+      await onVender(n.trim(), id || null);
+    };
+    return h(
+      "div",
+      { style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": `Vender ${estampa.nome} ${tamanho}`,
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, estampa.nome, " · ", tamanho),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 20px", overflowY: "auto" } },
+          h(
+            "div",
+            { style: st2.valor },
+            brl(estampa.valor),
+            estampa.codigo ? h("span", { style: st2.cod }, "código ", estampa.codigo) : null,
+          ),
+          h("label", { style: { ...S.label, marginTop: 14 }, htmlFor: "farm-quem" }, "Quem levou"),
+          h("input", {
+            id: "farm-quem",
+            ref: campo,
+            style: S.input,
+            value: nome,
+            autoComplete: "off",
+            placeholder: "Comece a digitar o nome",
+            onChange: (e) => setNome(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key !== "Enter" || !nome.trim()) return;
+              const alvo = exata || (sugestoes.length === 1 ? sugestoes[0] : null);
+              lancar(alvo ? alvo.nome : nome, alvo ? alvo.id : null);
+            },
+          }),
+          sugestoes.length > 0 &&
+            h(
+              "div",
+              { style: S.sugBox },
+              sugestoes.map((c) =>
+                h(
+                  "button",
+                  { key: c.id, style: S.sugItem, onClick: () => lancar(c.nome, c.id) },
+                  h("span", null, c.nome),
+                  h("span", { style: { color: t.inkFaint, fontSize: 13 } }, "lançar"),
+                ),
+              ),
+            ),
+          nome.trim() &&
+            !exata &&
+            h(
+              "button",
+              {
+                style: { ...S.cta, marginTop: 14, opacity: enviando ? 0.6 : 1 },
+                disabled: enviando,
+                onClick: () => lancar(nome, null),
+              },
+              "Lançar para ",
+              nome.trim(),
+              " (cliente nova)",
+            ),
+          exata &&
+            h(
+              "button",
+              {
+                style: { ...S.cta, marginTop: 14, opacity: enviando ? 0.6 : 1 },
+                disabled: enviando,
+                onClick: () => lancar(exata.nome, exata.id),
+              },
+              "Lançar para ",
+              exata.nome,
+            ),
+        ),
+      ),
+    );
+  }
+  function SheetEstampa({ estampa, onClose, onSave, onExcluir }) {
+    const editando = !!(estampa && estampa.id);
+    const [nome, setNome] = useState(editando ? estampa.nome : "");
+    const [codigo, setCodigo] = useState(editando ? estampa.codigo || "" : "");
+    const [valor, setValor] = useState(editando ? String(estampa.valor).replace(".", ",") : "");
+    const [qtd, setQtd] = useState(() =>
+      Object.fromEntries(
+        TAMANHOS2.map((x) => [x, editando && estampa.qtd && estampa.qtd[x] ? String(estampa.qtd[x]) : ""]),
+      ),
+    );
+    const [erro, setErro] = useState("");
+    const [salvando, setSalvando] = useState(false);
+    const [confirmar, setConfirmar] = useState(false);
+    const salvar = async () => {
+      if (!nome.trim()) return setErro("Falta o nome da estampa.");
+      if (parseMoney(valor) <= 0) return setErro("Falta o valor da estampa.");
+      const q = {};
+      for (const x of TAMANHOS2) {
+        const n = qtd[x] === "" ? 0 : Number(qtd[x]);
+        if (!Number.isInteger(n) || n < 0 || n > 9999) return setErro(`Quantidade do ${x} inválida.`);
+        if (n > 0) q[x] = n;
+      }
+      if (!Object.keys(q).length && !editando) return setErro("Coloque a quantidade de pelo menos um tamanho.");
+      setSalvando(true);
+      await onSave({
+        id: editando ? estampa.id : void 0,
+        nome: nome.trim(),
+        codigo: codigo.trim(),
+        valor: parseMoney(valor),
+        qtd: q,
+        criadaEm: editando ? estampa.criadaEm : void 0,
+      });
+      setSalvando(false);
+    };
+    return h(
+      "div",
+      { style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": editando ? "Editar estampa" : "Cadastrar estampa",
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, editando ? "Editar estampa" : "Cadastrar estampa"),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h("label", { style: S.label, htmlFor: "est-nome" }, "Nome da estampa"),
+          h("input", {
+            id: "est-nome",
+            style: S.input,
+            value: nome,
+            onChange: (e) => setNome(e.target.value),
+            placeholder: "Ex.: Caixa d'água",
+          }),
+          h(
+            "div",
+            { style: { display: "flex", gap: 10 } },
+            h(
+              "div",
+              { style: { flex: 1 } },
+              h("label", { style: S.label, htmlFor: "est-cod" }, "Código (opcional)"),
+              h("input", {
+                id: "est-cod",
+                style: S.input,
+                value: codigo,
+                onChange: (e) => setCodigo(e.target.value),
+                placeholder: "Ex.: 120",
+              }),
+            ),
+            h(
+              "div",
+              { style: { flex: 1 } },
+              h("label", { style: S.label, htmlFor: "est-valor" }, "Valor (R$)"),
+              h("input", {
+                id: "est-valor",
+                style: S.input,
+                inputMode: "decimal",
+                value: valor,
+                onChange: (e) => setValor(e.target.value),
+                placeholder: "0,00",
+              }),
+            ),
+          ),
+          h("label", { style: S.label }, "Quantidade de cada tamanho"),
+          h(
+            "div",
+            { style: st2.grade },
+            TAMANHOS2.map((x) =>
+              h(
+                "div",
+                { key: x, style: { textAlign: "center" } },
+                h("div", { style: { fontSize: 13, fontWeight: 600, color: t.inkSoft, marginBottom: 4 } }, x),
+                h("input", {
+                  style: st2.qtdIn,
+                  inputMode: "numeric",
+                  "aria-label": `Quantidade ${x}`,
+                  value: qtd[x],
+                  onChange: (e) => setQtd({ ...qtd, [x]: e.target.value.replace(/\D/g, "").slice(0, 4) }),
+                  placeholder: "0",
+                }),
+              ),
+            ),
+          ),
+          editando &&
+            estampa.vendido > 0 &&
+            h(
+              "p",
+              { style: { ...S.notaPequena, marginTop: 10 } },
+              "Já ",
+              estampa.vendido === 1 ? "saiu 1 peça" : `saíram ${estampa.vendido} peças`,
+              ". A quantidade é o total que você tinha; o que resta é calculado sozinho.",
+            ),
+          erro && h("p", { style: S.erro }, erro),
+          h(
+            "button",
+            { style: { ...S.cta, marginTop: 16, opacity: salvando ? 0.6 : 1 }, disabled: salvando, onClick: salvar },
+            editando ? "Salvar alterações" : "Cadastrar estampa",
+          ),
+          editando &&
+            (estampa.vendido > 0
+              ? h(
+                  "p",
+                  { style: { ...S.notaPequena, marginTop: 12 } },
+                  "Essa estampa já tem ",
+                  estampa.vendido,
+                  " ",
+                  estampa.vendido === 1 ? "venda" : "vendas",
+                  ". Para tirar da lista, zere as quantidades em vez de apagar (assim o histórico fica certo).",
+                )
+              : confirmar
+                ? h(
+                    "button",
+                    { style: { ...S.ctaGhost, color: t.rose, borderColor: t.rose }, onClick: () => onExcluir(estampa) },
+                    "Toque de novo para apagar",
+                  )
+                : h("button", { style: S.ctaGhost, onClick: () => setConfirmar(true) }, "Apagar estampa")),
+        ),
+      ),
+    );
+  }
+
+  // app/telas/brinde.jsx
+  function SheetBrinde({ cliente, brinde, onClose, onSalvar, onTirar }) {
+    const editando = !!brinde;
+    const [nome, setNome] = useState(editando ? brinde.peca : "");
+    const [valor, setValor] = useState(editando ? String(Math.abs(brinde.valor)).replace(".", ",") : "");
+    const [erro, setErro] = useState("");
+    const [salvando, setSalvando] = useState(false);
+    const salvar = async () => {
+      if (!nome.trim()) return setErro("Falta o nome do brinde.");
+      const v = parseMoney(valor);
+      if (v <= 0) return setErro("Falta quanto o brinde desconta.");
+      setSalvando(true);
+      await onSalvar({ nome: nome.trim(), valor: v });
+      setSalvando(false);
+    };
+    return h(
+      "div",
+      { style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": editando ? "Editar brinde" : "Dar brinde",
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, editando ? "Editar brinde" : `Brinde para ${cliente.nome.split(" ")[0]}`),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h("label", { style: S.label, htmlFor: "brinde-nome" }, "O que é o brinde"),
+          h("input", {
+            id: "brinde-nome",
+            style: S.input,
+            value: nome,
+            onChange: (e) => setNome(e.target.value),
+            placeholder: "Ex.: Lenço de presente",
+          }),
+          h("label", { style: S.label, htmlFor: "brinde-valor" }, "Quanto desconta do total (R$)"),
+          h("input", {
+            id: "brinde-valor",
+            style: S.input,
+            inputMode: "decimal",
+            value: valor,
+            onChange: (e) => setValor(e.target.value),
+            placeholder: "0,00",
+          }),
+          h(
+            "p",
+            { style: { ...S.notaPequena, marginTop: 8 } },
+            "Aparece na lista dela como desconto",
+            parseMoney(valor) > 0 ? ` de ${brl(parseMoney(valor))}` : "",
+            " e diminui o valor a pagar. Não conta como peça vendida.",
+          ),
+          erro && h("p", { style: S.erro }, erro),
+          h(
+            "button",
+            { style: { ...S.cta, marginTop: 16, opacity: salvando ? 0.6 : 1 }, disabled: salvando, onClick: salvar },
+            editando ? "Salvar alterações" : "Dar brinde",
+          ),
+          editando && h("button", { style: { ...S.ctaGhost, color: t.rose }, onClick: onTirar }, "Tirar o brinde"),
         ),
       ),
     );
@@ -3930,6 +4697,8 @@ Peças: ${vendas.length}`;
     const [exportar, setExportar] = useState(null);
     const [msg, setMsg] = useState(false);
     const [encerrar, setEncerrar] = useState(false);
+    const [brinde, setBrinde] = useState(null);
+    const [buscaLive, setBuscaLive] = useState("");
     const [conta, setConta] = useState(null);
     const [toast, setToast] = useState("");
     const relogioDoAviso = useRef(null);
@@ -3960,9 +4729,10 @@ Peças: ${vendas.length}`;
       return {
         clientes: estado.clientes.map((c) => ({ ...c, primeiraCompra: primeira[c.id] || null })),
         vendas: estado.vendas,
+        estampas: estado.estampas || [],
         config,
       };
-    }, [estado.clientes, estado.vendas, config]);
+    }, [estado.clientes, estado.vendas, estado.estampas, config]);
     const avisarErro = (e) => {
       console.error(e);
       flash("Não deu para salvar. Tente de novo.");
@@ -3984,6 +4754,10 @@ Peças: ${vendas.length}`;
     }, [data.clientes]);
     const resumo = useMemo(() => calcResumo(data.vendas, data.clientes, dia), [data.vendas, data.clientes, dia]);
     const grupos = useMemo(() => agruparPorCliente(vendasDoDia, clientePorId), [vendasDoDia, clientePorId]);
+    const gruposVisiveis = useMemo(() => {
+      const q = norm(buscaLive);
+      return q ? grupos.filter((g) => g.cliente && norm(g.cliente.nome).includes(q)) : grupos;
+    }, [grupos, buscaLive]);
     const salvarVenda = async (form, vendaEditada) => {
       const novas = [];
       const lista = [...data.clientes];
@@ -4028,10 +4802,87 @@ Peças: ${vendas.length}`;
           pago: form.pago,
           fila,
           temFoto,
+          // peça do Farm continua ligada à estampa (senão o estoque "voltaria")
+          ...(vendaEditada && vendaEditada.estampaId
+            ? { estampaId: vendaEditada.estampaId, tamanho: vendaEditada.tamanho }
+            : {}),
         },
       });
       await gravar(ops);
       return r.id;
+    };
+    const salvarBrinde = async (g, { nome, valor }, existente) => {
+      const ok = await gravar([
+        {
+          col: "vendas",
+          id: existente ? existente.id : novoId(),
+          op: "set",
+          dados: {
+            data: existente ? existente.data : dia,
+            criadaEm: existente ? existente.criadaEm : Date.now(),
+            clienteId: g.cliente.id,
+            codigo: "",
+            peca: nome,
+            valor: -Math.abs(valor),
+            pago: true,
+            brinde: true,
+            fila: [],
+            temFoto: false,
+          },
+        },
+      ]);
+      if (ok) {
+        flash(existente ? "Brinde atualizado" : `Brinde dado para ${g.cliente.nome.split(" ")[0]}`);
+        setBrinde(null);
+      }
+    };
+    const tirarBrinde = async (venda) => {
+      if (await gravar([{ col: "vendas", id: venda.id, op: "apagar" }])) {
+        flash("Brinde tirado");
+        setBrinde(null);
+      }
+    };
+    const salvarEstampa = (e) =>
+      gravar([
+        {
+          col: "estampas",
+          id: e.id || novoId(),
+          op: "set",
+          dados: {
+            nome: e.nome,
+            codigo: e.codigo || "",
+            valor: e.valor,
+            qtd: e.qtd,
+            criadaEm: e.criadaEm || Date.now(),
+          },
+        },
+      ]);
+    const excluirEstampa = async (e) => {
+      if (await gravar([{ col: "estampas", id: e.id, op: "apagar" }])) flash("Estampa apagada");
+    };
+    const venderEstampa = async (estampa, tamanho, nome, clienteId) => {
+      const r = resolverCliente(data.clientes, clienteId, nome);
+      const ops = [];
+      if (r.nova) ops.push(gravarNova(r.nova));
+      ops.push({
+        col: "vendas",
+        id: novoId(),
+        op: "set",
+        dados: {
+          data: dia,
+          criadaEm: Date.now(),
+          clienteId: r.id,
+          codigo: estampa.codigo || "",
+          peca: `${estampa.nome} - ${tamanho}`,
+          valor: estampa.valor,
+          pago: false,
+          fila: [],
+          temFoto: false,
+          estampaId: estampa.id,
+          tamanho,
+        },
+      });
+      if (await gravar(ops)) flash(`${estampa.nome} ${tamanho} para ${nome}`);
     };
     const passarFila = async (venda) => {
       const fila = venda.fila || [];
@@ -4141,7 +4992,12 @@ Peças: ${vendas.length}`;
       });
     };
     const salvarCliente = async (c) => {
-      const dados = { nome: c.nome, whatsapp: c.whatsapp || "", preExistente: !!c.preExistente };
+      const dados = {
+        nome: c.nome,
+        whatsapp: c.whatsapp || "",
+        instagram: c.instagram || "",
+        preExistente: !!c.preExistente,
+      };
       if (DIA_VALIDO.test(c.criadaEm || "")) dados.criadaEm = c.criadaEm;
       else if (!c.id) dados.criadaEm = todayKey();
       await gravar([{ col: "clientes", id: c.id || novoId(), op: "mesclar", dados }]);
@@ -4200,6 +5056,11 @@ Peças: ${vendas.length}`;
                 onClick: () => setTab("hoje"),
               },
               "Live",
+            ),
+            h(
+              "button",
+              { style: { ...S.tab, ...(tab === "farm" ? S.tabOn : {}) }, onClick: () => setTab("farm") },
+              "Farm",
             ),
             h(
               "button",
@@ -4270,15 +5131,30 @@ Peças: ${vendas.length}`;
                         " assim que a primeira venda sair.",
                       ),
                     )
-                  : grupos.map((g) =>
-                      h(GrupoCliente, {
-                        key: g.cliente?.id || "x",
-                        g,
-                        dia,
-                        onToggle: togglePago,
-                        onEdit: (v) => setSheet({ mode: "edit", venda: v }),
-                        onExportar: () => exportarCliente(g),
-                      }),
+                  : h(
+                      Fragment,
+                      null,
+                      grupos.length > 4 &&
+                        h("input", {
+                          style: { ...S.input, marginBottom: 12 },
+                          value: buscaLive,
+                          onChange: (e) => setBuscaLive(e.target.value),
+                          placeholder: `Buscar entre as ${grupos.length} clientes do dia`,
+                          "aria-label": "Buscar cliente na live",
+                        }),
+                      gruposVisiveis.length === 0 &&
+                        h("p", { style: S.notaPequena }, "Nenhuma cliente com esse nome neste dia."),
+                      gruposVisiveis.map((g) =>
+                        h(GrupoCliente, {
+                          key: g.cliente?.id || "x",
+                          g,
+                          dia,
+                          onToggle: togglePago,
+                          onEdit: (v) => setSheet({ mode: "edit", venda: v }),
+                          onExportar: () => exportarCliente(g),
+                          onBrinde: (venda) => setBrinde({ g, venda }),
+                        }),
+                      ),
                     ),
                 grupos.length > 0 &&
                   h(
@@ -4299,25 +5175,36 @@ Peças: ${vendas.length}`;
                 h("button", { style: S.cta, onClick: () => setSheet({ mode: "new" }) }, "Lançar peça"),
               ),
             )
-          : tab === "calendario"
-            ? h(Calendario, {
-                data,
-                dia,
-                onEscolher: (d) => {
-                  setDia(d);
-                  setTab("hoje");
-                },
-              })
-            : h(Clientes, {
-                data,
-                dia,
-                onSave: salvarCliente,
+          : tab === "farm"
+            ? h(Farm, {
+                estampas: data.estampas || [],
+                vendas: data.vendas,
+                clientes: data.clientes,
+                onSalvar: salvarEstampa,
+                onExcluir: excluirEstampa,
+                onVender: venderEstampa,
                 onFlash: flash,
-                onExport: () => setBackup(JSON.stringify(data, null, 2)),
-                onExportTudo: exportarTudo,
-                onMesclar: mesclarClientes,
-                onEditarMensagem: () => setMsg(true),
-              }),
+              })
+            : tab === "calendario"
+              ? h(Calendario, {
+                  data,
+                  dia,
+                  onEscolher: (d) => {
+                    setDia(d);
+                    setTab("hoje");
+                  },
+                })
+              : h(Clientes, {
+                  data,
+                  dia,
+                  onSave: salvarCliente,
+                  onFlash: flash,
+                  onExport: () => setBackup(JSON.stringify(data, null, 2)),
+                  onExportTudo: exportarTudo,
+                  onMesclar: mesclarClientes,
+                  onEditarMensagem: () => setMsg(true),
+                  perfis: estado.usuario && estado.usuario.papel === "dono" ? cliente.perfis : null,
+                }),
       ),
       sheet &&
         h(SheetVenda, {
@@ -4339,6 +5226,14 @@ Peças: ${vendas.length}`;
           onClose: () => setMsg(false),
           onFlash: flash,
           onSave: salvarConfig,
+        }),
+      brinde &&
+        h(SheetBrinde, {
+          cliente: brinde.g.cliente,
+          brinde: brinde.venda,
+          onClose: () => setBrinde(null),
+          onSalvar: (dados) => salvarBrinde(brinde.g, dados, brinde.venda),
+          onTirar: () => tirarBrinde(brinde.venda),
         }),
       encerrar &&
         h(SheetEncerrar, {

@@ -2,10 +2,9 @@
  * Textos que saem do app (WhatsApp e relatórios) e os agrupamentos do dia.
  * Tudo aqui é função pura: recebe dados, devolve texto. Fica fácil de testar e não mexe na tela.
  */
-import { brl, dataCurta, itemLinha, preencher, calcResumo, CONFIG_PADRAO } from './util.js';
+import { brl, dataCurta, itemLinha, preencher, calcResumo, somaPaga, CONFIG_PADRAO } from './util.js';
 
 const soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
-const somaPaga = (vendas) => soma(vendas.filter((v) => v.pago));
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 /** As vendas do dia agrupadas por cliente, da compra mais recente para a mais antiga. */
@@ -68,7 +67,7 @@ export function mensagemHistorico(cliente, compras) {
 export function relatorioDoDia(grupos, dia, resumo) {
   const blocos = [...grupos].reverse().map((g) => {
     const itens = [...g.vendas].reverse().map((v) => `   ${itemLinha(v, true)}`).join('\n');
-    let bloco = `*${g.cliente.nome}* — ${brl(g.total)} (${plural(g.vendas.length, 'peça', 'peças')})\n${itens}`;
+    let bloco = `*${g.cliente.nome}* — ${brl(g.total)} (${plural(g.vendas.filter((v) => !v.brinde).length, 'peça', 'peças')})\n${itens}`;
     if (g.falta > 0) bloco += `\n   A pagar: ${brl(g.falta)}`;
     return bloco;
   });
@@ -93,7 +92,7 @@ export function relatorioGeral(vendas, clientes) {
   let txt = `*Delas pra Elas* — histórico completo\n\n${linhas.join('\n')}`;
   txt += `\n\n──────────\n*Valor total: ${brl(soma(vendas))}*`;
   txt += `\n*Valor a pagar: ${brl(soma(vendas) - somaPaga(vendas))}*`;
-  txt += `\nLives: ${dias.length}\nPeças: ${vendas.length}`;
+  txt += `\nLives: ${dias.length}\nPeças: ${vendas.filter((v) => !v.brinde).length}`;
   return txt;
 }
 

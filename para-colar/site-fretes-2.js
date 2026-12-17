@@ -12,10 +12,23 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "c0ad620b2b851199",
+    etag: "be76e85849cd379f",
     parte: 2,
     de: 3,
-    corpo: `    );
+    corpo: `          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": titulo,
+        },
+        h(
+          "div",
+          { style: S2.sheetHead },
+          h("span", { style: S2.sheetTitle }, titulo),
+          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h("div", { style: S2.sheetBody }, children),
+      ),
+    );
   }
   async function copiarTexto(texto) {
     try {
@@ -1141,13 +1154,6 @@ export default {
             ),
         ),
       erro && h("p", { style: S2.erro, role: "alert" }, erro),
-      h(BotaoAcao, {
-        estilo: { ...S2.cta, marginTop: 18 },
-        ocupado: ocupado === "salvar",
-        rotulo: "Salvar e testar",
-        rotuloOcupado: "Salvando e testando…",
-        onClick: salvarETestar,
-      }),
       h(BotaoAcao, {
 `,
   },

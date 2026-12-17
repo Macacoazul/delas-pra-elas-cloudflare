@@ -11,6 +11,7 @@
  */
 import { acesso_js, app_api_js, fretes_js } from './negocio.js';
 import { credenciais_js } from './servicos.js';
+import { perfis_js } from './clientes.js';
 import { banco_d1_js, config_js, cripto_js, dados_js, site_js, util_js } from './base.js';
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -23,6 +24,7 @@ export const acoes_js = (() => {
  */
 const Fretes = fretes_js;
 const Cred = credenciais_js;
+const Perfis = perfis_js;
 const { ErroNegocio, lerConfig, normalizarConfig } = dados_js;
 const { mudancasEmJson } = banco_d1_js;
 
@@ -68,6 +70,21 @@ const acoes = {
   gerarEtiqueta: (ctx, _u, d) => Fretes.gerarEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId'), { confirmarDiferenca: !!(d && d.confirmarDiferenca) }),
   urlEtiqueta: (ctx, _u, d) => Fretes.urlEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId')),
   atualizarFrete: (ctx, _u, d) => Fretes.atualizarAgora(ctx, exigirTexto(d && d.freteId, 'freteId')),
+  perfilCliente: (ctx, _u, d) => Perfis.lerPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
+  salvarPerfilCliente: (ctx, _u, d) => Perfis.salvarPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId'), (d && d.perfil) || {}),
+  importarClientes: async (ctx) => {
+    // algumas rodadas por chamada (cada uma processa um pedaço); o resto fica para a próxima chamada ou para a rotina
+    const total = { importadas: 0, atualizadas: 0, restantes: 0, avisos: [] };
+    for (let i = 0; i < 2; i += 1) {
+      const r = await Perfis.processarImportacao(ctx);
+      total.importadas += r.importadas;
+      total.atualizadas += r.atualizadas;
+      total.avisos.push(...r.avisos);
+      total.restantes = r.restantes;
+      if (!r.restantes) break;
+    }
+    return total;
+  },
   agenciasDoFrete: (ctx, _u, d) => Fretes.agenciasDoFrete(ctx, exigirTexto(d && d.freteId, 'freteId')),
   escolherAgencia: (ctx, _u, d) => Fretes.escolherAgencia(ctx, d || {}),
   statusCredenciais: (ctx) => Cred.status(ctx),
@@ -398,6 +415,7 @@ const { BancoD1, prepararEsquema } = banco_d1_js;
 const { usuarioDaSessao, cookieDeSessao, cookieDeSaida, limparLimites } = acesso_js;
 const { achar } = rotas_js;
 const { rotina } = fretes_js;
+const { processarImportacao } = perfis_js;
 const { ErroNegocio } = dados_js;
 const { tokenValido } = cripto_js;
 const { limparParaLog } = util_js;
@@ -614,6 +632,8 @@ function criarServidor({ arquivos, agora = () => Date.now() } = {}) {
             if (cfg.problemas.length) throw new Error(`faltando ou inválido: ${cfg.problemas.join(', ')}`);
             const ctx = montarContexto(cfg, agora);
             await prepararEsquema(cfg.d1);
+            const importacao = await processarImportacao(ctx);
+            if (importacao.importadas || importacao.atualizadas) log.info('Planilha de clientes: um pedaço importado', { importadas: importacao.importadas, atualizadas: importacao.atualizadas });
             const resumo = await rotina(ctx);
             await limparLimites(ctx);
             log.info('Rotina de fretes concluída', resumo);

@@ -12,7 +12,8 @@ import { ErroNegocio } from './dados.js';
 import { mudancasEmJson } from './banco-d1.js';
 import { texto, textoLongo } from './util.js';
 
-const COLECOES_DO_ESTADO = ['clientes', 'vendas', 'config'];
+const COLECOES_DO_ESTADO = ['clientes', 'vendas', 'estampas', 'config'];
+export const TAMANHOS = ['PP', 'P', 'M', 'G', 'GG'];
 const MAX_OPERACOES = 100;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DIA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -43,6 +44,7 @@ const CAMPOS = {
       return n;
     },
     whatsapp: (v) => texto(v, 30),
+    instagram: (v) => texto(String(v || '').replace(/^@/, ''), 40),
     preExistente: (v) => exigirBool(v, 'preExistente'),
     criadaEm: (v) => exigirDia(v, 'criadaEm'),
   },
@@ -59,11 +61,18 @@ const CAMPOS = {
       if (!p) throw invalido('A peça precisa ter um nome.');
       return p;
     },
+    // Negativo só para brinde (conferido em completar): o brinde desconta do total da cliente.
     valor: (v) => {
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 10_000_000) throw invalido('Valor inválido.');
+      if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 10_000_000) throw invalido('Valor inválido.');
       return Math.round(v * 100) / 100;
     },
     pago: (v) => exigirBool(v, 'pago'),
+    brinde: (v) => exigirBool(v, 'brinde'),
+    estampaId: (v) => exigirId(v, 'estampaId'),
+    tamanho: (v) => {
+      if (!TAMANHOS.includes(v)) throw invalido('Tamanho inválido.');
+      return v;
+    },
     fila: (v) => {
       if (!Array.isArray(v) || v.length > 30) throw invalido('Fila inválida.');
       return v.map((f) => {
@@ -72,6 +81,32 @@ const CAMPOS = {
       });
     },
     temFoto: (v) => exigirBool(v, 'temFoto'),
+  },
+  estampas: {
+    nome: (v) => {
+      const n = texto(v, 80);
+      if (!n) throw invalido('A estampa precisa ter um nome.');
+      return n;
+    },
+    codigo: (v) => texto(v, 40),
+    valor: (v) => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 10_000_000) throw invalido('Valor da estampa inválido.');
+      return Math.round(v * 100) / 100;
+    },
+    qtd: (v) => {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) throw invalido('Quantidades inválidas.');
+      const q = {};
+      for (const [tam, n] of Object.entries(v)) {
+        if (!TAMANHOS.includes(tam)) throw invalido('Tamanho inválido.');
+        if (!Number.isInteger(n) || n < 0 || n > 9999) throw invalido(`Quantidade do ${tam} inválida.`);
+        if (n > 0) q[tam] = n;
+      }
+      return q;
+    },
+    criadaEm: (v) => {
+      if (!Number.isFinite(v) || v <= 0 || v > 4e12) throw invalido('criadaEm inválido.');
+      return Math.round(v);
+    },
   },
   fotos: {
     imagem: (v) => {
@@ -89,6 +124,7 @@ const CAMPOS = {
 const OBRIGATORIOS = {
   clientes: ['nome'],
   vendas: ['data', 'criadaEm', 'clienteId', 'peca', 'valor', 'pago'],
+  estampas: ['nome', 'valor', 'qtd'],
   fotos: ['imagem'],
   config: [],
 };
@@ -96,6 +132,7 @@ const OBRIGATORIOS = {
 const PADROES = {
   clientes: { whatsapp: '', preExistente: false },
   vendas: { codigo: '', fila: [], temFoto: false },
+  estampas: { codigo: '', qtd: {} },
   fotos: {},
   config: {},
 };
@@ -116,6 +153,11 @@ function completar(col, dados) {
   const completo = { ...PADROES[col], ...dados };
   for (const campo of OBRIGATORIOS[col]) {
     if (completo[campo] === undefined) throw invalido(`Falta o campo ${campo}.`);
+  }
+  if (col === 'vendas') {
+    if (completo.valor < 0 && completo.brinde !== true) throw invalido('Valor inválido.');
+    if (completo.brinde === true && completo.valor > 0) throw invalido('O brinde desconta: o valor dele fica negativo.');
+    if (!!completo.estampaId !== !!completo.tamanho) throw invalido('Venda de estampa precisa de estampa e tamanho.');
   }
   return completo;
 }

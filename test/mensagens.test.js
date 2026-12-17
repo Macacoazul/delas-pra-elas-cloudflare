@@ -80,3 +80,19 @@ test('WhatsApp: número com DDD ganha o 55; número ruim vira link sem contato',
   assert.equal(linkDoWhatsapp('47999998888', 'oi & tchau'), 'https://wa.me/5547999998888?text=oi%20%26%20tchau');
   assert.equal(linkDoWhatsapp('', 'oi'), 'https://wa.me/?text=oi');
 });
+
+test('brinde: desconta do total e do que falta, não conta como peça, aparece como desconto', async () => {
+  const { calcResumo: resumo, itemLinha } = await import('../app/util.js');
+  const comBrinde = [...doDia, { id: 'b1', data: DIA, clienteId: 'c1', peca: 'Lenço', valor: -10, pago: true, brinde: true, criadaEm: 9 }];
+  const [g] = agruparPorCliente(comBrinde, clientePorId);
+  assert.equal(g.total, 70);
+  assert.equal(g.falta, 20, 'o brinde não conta como pagamento, mas desconta o que falta');
+  const txt = mensagemDaLive(g, DIA, CFG);
+  assert.match(txt, /Lenço — desconto de R\$\s*10,00/);
+  assert.match(txt, /\*Valor a pagar: R\$\s*20,00\*/);
+  const r = resumo(comBrinde, [ana, bia], DIA);
+  assert.equal(r.pecas, 3);
+  assert.equal(r.pendente, 20);
+  assert.equal(itemLinha({ peca: 'X', valor: -5, brinde: true }), '• X — desconto de R$\u00a05,00');
+  assert.match(relatorioDoDia([g], DIA, r), /\(2 peças\)/);
+});

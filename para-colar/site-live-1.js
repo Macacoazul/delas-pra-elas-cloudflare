@@ -1,6 +1,6 @@
 /**
  * Delas pra Elas — site-live-1.js
- * Parte do site, guardada como texto: o código do app da live — parte 1 de 3 do arquivo /app.js.
+ * Parte do site, guardada como texto: o código do app da live — parte 1 de 4 do arquivo /app.js.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome site-live-1.js no editor do Cloudflare. Não precisa mudar nada nele.
@@ -12,9 +12,9 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "61ed41a5c912d44a",
+    etag: "402b51ae3b0ec323",
     parte: 1,
-    de: 3,
+    de: 4,
     corpo: `/* app.js — o app da live
    ARQUIVO GERADO por "npm run site" a partir da pasta app/. Não edite aqui: o código-fonte comentado fica lá. */
 (() => {
@@ -113,6 +113,7 @@ export default {
   // app/backup.js
   var ID = /^[A-Za-z0-9_-]{1,64}$/;
   var DIA = /^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$/;
+  var TAMANHOS = ["PP", "P", "M", "G", "GG"];
   var ehObjeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   var texto = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   function lerBackup(conteudo, hoje) {
@@ -155,8 +156,13 @@ export default {
     const idsDeVendas = /* @__PURE__ */ new Set();
     for (const v of dados.vendas) {
       const peca = ehObjeto(v) ? texto(v.peca, 160) : "";
+      const brinde = ehObjeto(v) && v.brinde === true;
       const valorOk =
-        ehObjeto(v) && typeof v.valor === "number" && Number.isFinite(v.valor) && v.valor >= 0 && v.valor <= 1e7;
+        ehObjeto(v) &&
+        typeof v.valor === "number" &&
+        Number.isFinite(v.valor) &&
+        (brinde ? v.valor <= 0 : v.valor >= 0) &&
+        Math.abs(v.valor) <= 1e7;
       if (
         !ehObjeto(v) ||
         typeof v.id !== "string" ||
@@ -177,7 +183,13 @@ export default {
         .filter((f) => ehObjeto(f) && typeof f.clienteId === "string" && ID.test(f.clienteId))
         .slice(0, 30)
         .map((f) => ({ nome: texto(f.nome, 80), clienteId: f.clienteId }));
+      const estampa =
+        typeof v.estampaId === "string" && ID.test(v.estampaId) && TAMANHOS.includes(v.tamanho)
+          ? { estampaId: v.estampaId, tamanho: v.tamanho }
+          : {};
       vendas.push({
+        ...(brinde ? { brinde: true } : {}),
+        ...estampa,
         id: v.id,
         data: v.data,
         criadaEm:
@@ -188,9 +200,37 @@ export default {
         codigo: texto(v.codigo, 40),
         peca,
         valor: Math.round(v.valor * 100) / 100,
-        pago: v.pago === true,
+        pago: brinde || v.pago === true,
         fila,
         temFoto: false,
+      });
+    }
+    const estampas = [];
+    for (const e of Array.isArray(dados.estampas) ? dados.estampas : []) {
+      const nome = ehObjeto(e) ? texto(e.nome, 80) : "";
+      if (
+        !ehObjeto(e) ||
+        typeof e.id !== "string" ||
+        !ID.test(e.id) ||
+        !nome ||
+        !(typeof e.valor === "number" && e.valor > 0 && e.valor <= 1e7)
+      ) {
+        ignorar("uma estampa sem nome ou sem valor");
+        continue;
+      }
+      const qtd = {};
+      for (const t2 of TAMANHOS) {
+        const n = ehObjeto(e.qtd) ? Number(e.qtd[t2]) : 0;
+        if (Number.isInteger(n) && n > 0 && n <= 9999) qtd[t2] = n;
+      }
+      estampas.push({
+        id: e.id,
+        nome,
+        codigo: texto(e.codigo, 40),
+        valor: Math.round(e.valor * 100) / 100,
+        qtd,
+        criadaEm:
+          Number.isFinite(e.criadaEm) && e.criadaEm > 0 && e.criadaEm < 4e12 ? Math.round(e.criadaEm) : Date.now(),
       });
     }
     let config = null;
@@ -202,21 +242,23 @@ export default {
     }
     if (!clientes.length && !vendas.length)
       throw new Error("O backup não tem nenhuma cliente nem venda que eu consiga aproveitar.");
-    return { clientes, vendas, config, ignorados, avisos };
+    return { clientes, vendas, estampas, config, ignorados, avisos };
   }
   function operacoesDoBackup(backup) {
     const ops = [];
     for (const { id, ...dados } of backup.clientes) ops.push({ col: "clientes", id, op: "set", dados });
+    for (const { id, ...dados } of backup.estampas || []) ops.push({ col: "estampas", id, op: "set", dados });
     for (const { id, ...dados } of backup.vendas) ops.push({ col: "vendas", id, op: "set", dados });
     if (backup.config) ops.push({ col: "config", id: "geral", op: "mesclar", dados: backup.config });
     return ops;
   }
 
   // app/api.js
-  var COLECOES = ["clientes", "vendas", "config"];
+  var COLECOES = ["clientes", "vendas", "estampas", "config"];
   var PADROES = {
     clientes: { whatsapp: "", preExistente: false },
     vendas: { codigo: "", fila: [], temFoto: false },
+    estampas: { codigo: "", qtd: {} },
     config: {},
   };
   var OPERACOES_POR_LOTE = 100;
@@ -226,7 +268,7 @@ export default {
   var ESPERA_MAXIMA_MS = 3e4;
   var FOTOS_NA_MEMORIA = 40;
   var SALVAR_COPIA_EM_MS = 1500;
-  var VERSAO_DA_COPIA = 1;
+  var VERSAO_DA_COPIA = 2;
   var ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   var ErroDoServidor = class extends Error {
     constructor(status, mensagem, codigo = "") {
@@ -288,11 +330,8 @@ export default {
     let usuario = null;
     let primeiroAcesso = false;
     let sessaoPerdida = false;
-    const base = {
-      clientes: /* @__PURE__ */ new Map(),
-      vendas: /* @__PURE__ */ new Map(),
-      config: /* @__PURE__ */ new Map(),
-    };
+    const mapasVazios = () => Object.fromEntries(COLECOES.map((nome) => [nome, /* @__PURE__ */ new Map()]));
+    const base = mapasVazios();
     let cursor = 0;
     let carregado = false;
     let fila = [];
@@ -321,12 +360,13 @@ export default {
       if (visaoPronta) return visaoPronta;
       let docs = base;
       if (fila.length) {
-        docs = { clientes: new Map(base.clientes), vendas: new Map(base.vendas), config: new Map(base.config) };
+        docs = Object.fromEntries(COLECOES.map((nome) => [nome, new Map(base[nome])]));
         for (const lote of fila) for (const op of lote.ops) aplicarOperacao(docs, op);
       }
       visaoPronta = {
         clientes: [...docs.clientes].map(([id, d]) => ({ ...d, id })),
         vendas: [...docs.vendas].map(([id, d]) => ({ ...d, id })),
+        estampas: [...docs.estampas].map(([id, d]) => ({ ...d, id })),
         config: docs.config.get("geral") || {},
       };
       return visaoPronta;
@@ -426,9 +466,7 @@ export default {
         await guardar("copia", {
           v: VERSAO_DA_COPIA,
           cursor,
-          clientes: [...base.clientes],
-          vendas: [...base.vendas],
-          config: [...base.config],
+          ...Object.fromEntries(COLECOES.map((nome) => [nome, [...base[nome]]])),
         });
       }, SALVAR_COPIA_EM_MS);
     }
@@ -690,6 +728,11 @@ export default {
       remover: (email) => pedirLogada("POST", "/api/equipe/remover", { email }),
       redefinirSenha: (email, senha) => pedirLogada("POST", "/api/equipe/redefinir-senha", { email, senha }),
     };
+    const perfis = {
+      ler: (clienteId) => pedirLogada("POST", "/api/admin/perfilCliente", { clienteId }),
+      salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
+      importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
+    };
     async function foto(idDaVenda) {
       for (let i = fila.length - 1; i >= 0; i -= 1) {
         for (let j = fila[i].ops.length - 1; j >= 0; j -= 1) {
@@ -728,6 +771,7 @@ export default {
       sair,
       trocarSenha,
       equipe,
+      perfis,
       gravar,
       foto,
       importarBackup,
@@ -777,7 +821,15 @@ export default {
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
     brand: { fontFamily: display, fontSize: 21, color: t.ink },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
-    tabs: { display: "flex", gap: 22, marginTop: 14, borderBottom: \`1px solid \${t.line}\` },
+    tabs: {
+      display: "flex",
+      gap: 20,
+      marginTop: 14,
+      borderBottom: \`1px solid \${t.line}\`,
+      overflowX: "auto",
+      scrollbarWidth: "none",
+      whiteSpace: "nowrap",
+    },
     tab: {
       background: "none",
       border: "none",
@@ -788,6 +840,17 @@ export default {
       marginBottom: -1,
     },
     tabOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
+    brindeTag: {
+      fontSize: 11,
+      fontWeight: 600,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+      color: t.green,
+      background: t.greenSoft,
+      borderRadius: 6,
+      padding: "2px 6px",
+      flexShrink: 0,
+    },
     dateRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 12px 0" },
     arrow: { background: "none", border: "none", fontSize: 26, color: t.inkSoft, width: 44, height: 44, lineHeight: 1 },
     dateTxt: {
@@ -1273,210 +1336,6 @@ export default {
     return s.charAt(0).toUpperCase() + s.slice(1);
   };
   var parseMoney = (s) => {
-    const clean = String(s)
-      .replace(/[^\\d,.-]/g, "")
-      .replace(/\\./g, "")
-      .replace(",", ".");
-    const n = parseFloat(clean);
-    return isNaN(n) ? 0 : n;
-  };
-  var ABERTURA_PADRAO = \`Bom dia gata🌸
-Tudo bem ?
-Gratidão pela compra 🙏🏼
-Que Deus em sua infinita bondade, te abençoe sempre .
-A live foi incrível e você arrasou nas escolhas , gratidão por sua presença.
-Arrase muito com suas peças ✨
-Segue abaixo peças e valores referente a compra na live {data} ♻️\`;
-  var FECHAMENTO_PADRAO = \`PIX BRECHÓ
-Tipo de Chave: Telefone
-➡️ Chave: 47 99791-9934
-➡️ Banco: Stone
-➡️ Simone Dutra dos Reis
-
-*Lembrete*
-Você tem a opção de pagar em cartão de crédito à vista ou parcelado , em até *3*x sem acréscimo , compras acima de $120,00 .
-Acima de 3 parcelas - acréscimo da operadora ( varia pela quantidade de parcela ) .
-
-Beijo 🍀♥️😘\`;
-  var CONFIG_PADRAO = { abertura: ABERTURA_PADRAO, fechamento: FECHAMENTO_PADRAO };
-  var preencher = (txt, vals) => String(txt || "").replace(/\\{(\\w+)\\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
-  function calcResumo(vendas, clientes, dia) {
-    const doDia = vendas.filter((v) => v.data === dia);
-    const mapa = {};
-    clientes.forEach((c) => (mapa[c.id] = c));
-    const ids = [...new Set(doDia.map((v) => v.clienteId))];
-    return {
-      total: doDia.reduce((s, v) => s + v.valor, 0),
-      pendente: doDia.filter((v) => !v.pago).reduce((s, v) => s + v.valor, 0),
-      pecas: doDia.length,
-      clientes: ids.length,
-      novas: ids.filter((id) => {
-        const c = mapa[id];
-        return c && !c.preExistente && c.primeiraCompra === dia;
-      }).length,
-    };
-  }
-  var dataCurta = (k) => {
-    const [y, m, d] = k.split("-");
-    return \`\${d}/\${m}/\${y}\`;
-  };
-  var arquivoNome = (s) =>
-    norm(s)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "exportacao";
-  var itemLinha = (v, comCodigo) => \`• \${v.peca}\${comCodigo && v.codigo ? \` (\${v.codigo})\` : ""} — \${brl(v.valor)}\`;
-  function csvVendas(vendas, clientes) {
-    const mapa = {};
-    clientes.forEach((c) => (mapa[c.id] = c));
-    const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
-    const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
-    [...vendas]
-      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
-      .forEach((v) => {
-        const c = mapa[v.clienteId] || {};
-        linhas.push(
-          [
-            esc(dataCurta(v.data)),
-            esc(c.nome || ""),
-            esc(v.codigo),
-            esc(v.peca),
-            esc(v.valor.toFixed(2).replace(".", ",")),
-            esc(v.pago ? "Pago" : "Pendente"),
-          ].join(";"),
-        );
-      });
-    return linhas.join("\\r\\n");
-  }
-
-  // app/mensagens.js
-  var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
-  var somaPaga = (vendas) => soma(vendas.filter((v) => v.pago));
-  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
-  function agruparPorCliente(vendasDoDia, clientePorId) {
-    const mapa = /* @__PURE__ */ new Map();
-    vendasDoDia.forEach((v) => {
-      if (!mapa.has(v.clienteId)) mapa.set(v.clienteId, []);
-      mapa.get(v.clienteId).push(v);
-    });
-    return [...mapa.entries()]
-      .map(([id, vs]) => {
-        const total = soma(vs);
-        return {
-          cliente: clientePorId[id],
-          vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
-          total,
-          falta: total - somaPaga(vs),
-          ultima: Math.max(...vs.map((v) => v.criadaEm)),
-        };
-      })
-      .sort((a, b) => b.ultima - a.ultima);
-  }
-  function mensagemDaLive(grupo, dia, config) {
-    const cfg = config || CONFIG_PADRAO;
-    const ordem = [...grupo.vendas].reverse();
-    const falta = grupo.total - somaPaga(ordem);
-    const vals = { nome: grupo.cliente.nome, data: dataCurta(dia), total: brl(grupo.total), apagar: brl(falta) };
-    const corpo =
-      ordem.map((v) => itemLinha(v, false)).join("\\n") +
-      \`
-
-*Valor total: \${brl(grupo.total)}*
-*Valor a pagar: \${brl(falta)}*\`;
-    return [preencher(cfg.abertura, vals).trim(), corpo, preencher(cfg.fechamento, vals).trim()]
-      .filter(Boolean)
-      .join("\\n\\n");
-  }
-  function comprasDaCliente(vendas, clienteId) {
-    return vendas
-      .filter((v) => v.clienteId === clienteId)
-      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
-  }
-  function mensagemHistorico(cliente, compras) {
-    const porData = [];
-    compras.forEach((v) => {
-      const bloco = porData.find((b) => b.data === v.data);
-      if (bloco) bloco.itens.push(v);
-      else porData.push({ data: v.data, itens: [v] });
-    });
-    let txt = \`*Delas pra Elas*
-*\${cliente.nome}* — histórico
-
-\`;
-    txt += porData
-      .map(
-        (b) => \`\${dataCurta(b.data)}
-\${b.itens.map((v) => itemLinha(v, false)).join("\\n")}\`,
-      )
-      .join("\\n\\n");
-    txt += \`
-
-*Valor total: \${brl(soma(compras))}*\`;
-    txt += \`
-*Valor a pagar: \${brl(soma(compras) - somaPaga(compras))}*\`;
-    return txt;
-  }
-  function relatorioDoDia(grupos, dia, resumo) {
-    const blocos = [...grupos].reverse().map((g) => {
-      const itens = [...g.vendas]
-        .reverse()
-        .map((v) => \`   \${itemLinha(v, true)}\`)
-        .join("\\n");
-      let bloco = \`*\${g.cliente.nome}* — \${brl(g.total)} (\${plural(g.vendas.length, "peça", "peças")})
-\${itens}\`;
-      if (g.falta > 0)
-        bloco += \`
-   A pagar: \${brl(g.falta)}\`;
-      return bloco;
-    });
-    let txt = \`*Delas pra Elas*
-Live de \${dataCurta(dia)}
-
-\${blocos.join("\\n\\n")}\`;
-    txt += \`
-
-──────────
-*Valor total: \${brl(resumo.total)}*\`;
-    txt += \`
-*Valor a pagar: \${brl(resumo.pendente)}*\`;
-    txt += \`
-Peças: \${resumo.pecas}\`;
-    txt += \`
-Clientes: \${resumo.clientes}\`;
-    if (resumo.novas > 0) txt += \` (\${plural(resumo.novas, "nova", "novas")})\`;
-    return txt;
-  }
-  function relatorioGeral(vendas, clientes) {
-    const dias = [...new Set(vendas.map((v) => v.data))].sort();
-    const linhas = dias.map((d) => {
-      const r = calcResumo(vendas, clientes, d);
-      let l = \`\${dataCurta(d)} — \${brl(r.total)} · \${plural(r.pecas, "peça", "peças")} · \${plural(r.clientes, "cliente", "clientes")}\`;
-      if (r.novas > 0) l += \` (\${plural(r.novas, "nova", "novas")})\`;
-      return l;
-    });
-    let txt = \`*Delas pra Elas* — histórico completo
-
-\${linhas.join("\\n")}\`;
-    txt += \`
-
-──────────
-*Valor total: \${brl(soma(vendas))}*\`;
-    txt += \`
-*Valor a pagar: \${brl(soma(vendas) - somaPaga(vendas))}*\`;
-    txt += \`
-Lives: \${dias.length}
-Peças: \${vendas.length}\`;
-    return txt;
-  }
-  function fechamentoDaLive(grupos) {
-    const comCliente = grupos.filter((g) => g.cliente);
-    const faltam = comCliente.filter((g) => g.falta > 0).sort((a, b) => b.falta - a.falta);
-    const pagaram = comCliente.filter((g) => g.falta <= 0).sort((a, b) => a.cliente.nome.localeCompare(b.cliente.nome));
-    const total = soma(comCliente.flatMap((g) => g.vendas));
-    const falta = faltam.reduce((s, g) => s + g.falta, 0);
-    return { faltam, pagaram, total, recebido: total - falta, falta };
-  }
-  function numeroDoWhatsapp(whatsapp) {
-    let d = String(whatsapp || "").replace(/\\D/g, "");
 `,
   },
 };

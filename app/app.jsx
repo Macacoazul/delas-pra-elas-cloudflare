@@ -20,6 +20,8 @@ import { Clientes } from './telas/clientes.jsx';
 import { Calendario } from './telas/calendario.jsx';
 import { SheetMensagem, SheetExport, SheetBackup } from './telas/exportar.jsx';
 import { SheetEncerrar } from './telas/encerrar.jsx';
+import { Farm } from './telas/farm.jsx';
+import { SheetBrinde } from './telas/brinde.jsx';
 import { SheetConta, SheetTrocarSenha, SheetEquipe, SheetRestaurar } from './telas/conta.jsx';
 
 /* ── avisos de conexão ──────────────────────────────────── */
@@ -88,6 +90,8 @@ function App({ cliente }) {
   const [exportar, setExportar] = useState(null);
   const [msg, setMsg] = useState(false);
   const [encerrar, setEncerrar] = useState(false);
+  const [brinde, setBrinde] = useState(null); // { g, venda? }
+  const [buscaLive, setBuscaLive] = useState('');
   const [conta, setConta] = useState(null); // null | 'menu' | 'senha' | 'equipe' | 'restaurar'
   const [toast, setToast] = useState('');
   const relogioDoAviso = useRef(null);
@@ -128,9 +132,10 @@ function App({ cliente }) {
     return {
       clientes: estado.clientes.map((c) => ({ ...c, primeiraCompra: primeira[c.id] || null })),
       vendas: estado.vendas,
+      estampas: estado.estampas || [],
       config,
     };
-  }, [estado.clientes, estado.vendas, config]);
+  }, [estado.clientes, estado.vendas, estado.estampas, config]);
 
   const avisarErro = (e) => {
     console.error(e);
@@ -166,6 +171,10 @@ function App({ cliente }) {
   );
 
   const grupos = useMemo(() => agruparPorCliente(vendasDoDia, clientePorId), [vendasDoDia, clientePorId]);
+  const gruposVisiveis = useMemo(() => {
+    const q = norm(buscaLive);
+    return q ? grupos.filter((g) => g.cliente && norm(g.cliente.nome).includes(q)) : grupos;
+  }, [grupos, buscaLive]);
 
   /* ações */
   const salvarVenda = async (form, vendaEditada) => {
@@ -219,10 +228,86 @@ function App({ cliente }) {
         pago: form.pago,
         fila,
         temFoto,
+        // peça do Farm continua ligada à estampa (senão o estoque "voltaria")
+        ...(vendaEditada && vendaEditada.estampaId ? { estampaId: vendaEditada.estampaId, tamanho: vendaEditada.tamanho } : {}),
       },
     });
     await gravar(ops);
     return r.id;
+  };
+
+  /* brinde: desconto na lista da cliente (valor negativo, já "pago") */
+  const salvarBrinde = async (g, { nome, valor }, existente) => {
+    const ok = await gravar([
+      {
+        col: 'vendas',
+        id: existente ? existente.id : novoId(),
+        op: 'set',
+        dados: {
+          data: existente ? existente.data : dia,
+          criadaEm: existente ? existente.criadaEm : Date.now(),
+          clienteId: g.cliente.id,
+          codigo: '',
+          peca: nome,
+          valor: -Math.abs(valor),
+          pago: true,
+          brinde: true,
+          fila: [],
+          temFoto: false,
+        },
+      },
+    ]);
+    if (ok) {
+      flash(existente ? 'Brinde atualizado' : `Brinde dado para ${g.cliente.nome.split(' ')[0]}`);
+      setBrinde(null);
+    }
+  };
+
+  const tirarBrinde = async (venda) => {
+    if (await gravar([{ col: 'vendas', id: venda.id, op: 'apagar' }])) {
+      flash('Brinde tirado');
+      setBrinde(null);
+    }
+  };
+
+  /* Farm */
+  const salvarEstampa = (e) =>
+    gravar([
+      {
+        col: 'estampas',
+        id: e.id || novoId(),
+        op: 'set',
+        dados: { nome: e.nome, codigo: e.codigo || '', valor: e.valor, qtd: e.qtd, criadaEm: e.criadaEm || Date.now() },
+      },
+    ]);
+
+  const excluirEstampa = async (e) => {
+    if (await gravar([{ col: 'estampas', id: e.id, op: 'apagar' }])) flash('Estampa apagada');
+  };
+
+  const venderEstampa = async (estampa, tamanho, nome, clienteId) => {
+    const r = resolverCliente(data.clientes, clienteId, nome);
+    const ops = [];
+    if (r.nova) ops.push(gravarNova(r.nova));
+    ops.push({
+      col: 'vendas',
+      id: novoId(),
+      op: 'set',
+      dados: {
+        data: dia,
+        criadaEm: Date.now(),
+        clienteId: r.id,
+        codigo: estampa.codigo || '',
+        peca: `${estampa.nome} - ${tamanho}`,
+        valor: estampa.valor,
+        pago: false,
+        fila: [],
+        temFoto: false,
+        estampaId: estampa.id,
+        tamanho,
+      },
+    });
+    if (await gravar(ops)) flash(`${estampa.nome} ${tamanho} para ${nome}`);
   };
 
   const passarFila = async (venda) => {
@@ -333,7 +418,7 @@ function App({ cliente }) {
   };
 
   const salvarCliente = async (c) => {
-    const dados = { nome: c.nome, whatsapp: c.whatsapp || '', preExistente: !!c.preExistente };
+    const dados = { nome: c.nome, whatsapp: c.whatsapp || '', instagram: c.instagram || '', preExistente: !!c.preExistente };
     if (DIA_VALIDO.test(c.criadaEm || '')) dados.criadaEm = c.criadaEm;
     else if (!c.id) dados.criadaEm = todayKey();
     await gravar([{ col: 'clientes', id: c.id || novoId(), op: 'mesclar', dados }]);
@@ -382,6 +467,9 @@ function App({ cliente }) {
               onClick={() => setTab('hoje')}
             >
               Live
+            </button>
+            <button style={{ ...S.tab, ...(tab === 'farm' ? S.tabOn : {}) }} onClick={() => setTab('farm')}>
+              Farm
             </button>
             <button
               style={{ ...S.tab, ...(tab === 'calendario' ? S.tabOn : {}) }}
@@ -442,16 +530,29 @@ function App({ cliente }) {
                   </p>
                 </div>
               ) : (
-                grupos.map((g) => (
-                  <GrupoCliente
-                    key={g.cliente?.id || 'x'}
-                    g={g}
-                    dia={dia}
-                    onToggle={togglePago}
-                    onEdit={(v) => setSheet({ mode: 'edit', venda: v })}
-                    onExportar={() => exportarCliente(g)}
-                  />
-                ))
+                <>
+                  {grupos.length > 4 && (
+                    <input
+                      style={{ ...S.input, marginBottom: 12 }}
+                      value={buscaLive}
+                      onChange={(e) => setBuscaLive(e.target.value)}
+                      placeholder={`Buscar entre as ${grupos.length} clientes do dia`}
+                      aria-label="Buscar cliente na live"
+                    />
+                  )}
+                  {gruposVisiveis.length === 0 && <p style={S.notaPequena}>Nenhuma cliente com esse nome neste dia.</p>}
+                  {gruposVisiveis.map((g) => (
+                    <GrupoCliente
+                      key={g.cliente?.id || 'x'}
+                      g={g}
+                      dia={dia}
+                      onToggle={togglePago}
+                      onEdit={(v) => setSheet({ mode: 'edit', venda: v })}
+                      onExportar={() => exportarCliente(g)}
+                      onBrinde={(venda) => setBrinde({ g, venda })}
+                    />
+                  ))}
+                </>
               )}
               {grupos.length > 0 && (
                 <>
@@ -472,6 +573,16 @@ function App({ cliente }) {
               </button>
             </div>
           </>
+        ) : tab === 'farm' ? (
+          <Farm
+            estampas={data.estampas || []}
+            vendas={data.vendas}
+            clientes={data.clientes}
+            onSalvar={salvarEstampa}
+            onExcluir={excluirEstampa}
+            onVender={venderEstampa}
+            onFlash={flash}
+          />
         ) : tab === 'calendario' ? (
           <Calendario
             data={data}
@@ -491,6 +602,7 @@ function App({ cliente }) {
             onExportTudo={exportarTudo}
             onMesclar={mesclarClientes}
             onEditarMensagem={() => setMsg(true)}
+            perfis={estado.usuario && estado.usuario.papel === 'dono' ? cliente.perfis : null}
           />
         )}
       </div>
@@ -520,6 +632,16 @@ function App({ cliente }) {
           onClose={() => setMsg(false)}
           onFlash={flash}
           onSave={salvarConfig}
+        />
+      )}
+
+      {brinde && (
+        <SheetBrinde
+          cliente={brinde.g.cliente}
+          brinde={brinde.venda}
+          onClose={() => setBrinde(null)}
+          onSalvar={(dados) => salvarBrinde(brinde.g, dados, brinde.venda)}
+          onTirar={() => tirarBrinde(brinde.venda)}
         />
       )}
 

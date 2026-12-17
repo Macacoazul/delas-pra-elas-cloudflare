@@ -1,7 +1,8 @@
 /**
  * Lê o texto do "Baixar backup dos dados" (o JSON que o app sempre gerou) e devolve as alterações prontas para gravar.
  *
- *   { "clientes": [...], "vendas": [...], "config": { "abertura": "...", "fechamento": "..." } }
+ *   { "clientes": [...], "vendas": [...], "estampas": [...], "config": { "abertura": "...", "fechamento": "..." } }
+ *   (estampas são do Farm e podem faltar em backups antigos)
  *
  * - O que não der para aproveitar é contado em `ignorados` (e explicado em `avisos`); o resto entra.
  * - As fotos não vêm no backup antigo (só o aviso "temFoto"), então as peças entram sem foto.
@@ -10,6 +11,7 @@
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DIA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const TAMANHOS = ['PP', 'P', 'M', 'G', 'GG'];
 
 const ehObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const texto = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -57,7 +59,8 @@ export function lerBackup(conteudo, hoje) {
   const idsDeVendas = new Set();
   for (const v of dados.vendas) {
     const peca = ehObjeto(v) ? texto(v.peca, 160) : '';
-    const valorOk = ehObjeto(v) && typeof v.valor === 'number' && Number.isFinite(v.valor) && v.valor >= 0 && v.valor <= 10_000_000;
+    const brinde = ehObjeto(v) && v.brinde === true;
+    const valorOk = ehObjeto(v) && typeof v.valor === 'number' && Number.isFinite(v.valor) && (brinde ? v.valor <= 0 : v.valor >= 0) && Math.abs(v.valor) <= 10_000_000;
     if (!ehObjeto(v) || typeof v.id !== 'string' || !ID.test(v.id) || !peca || !valorOk || typeof v.clienteId !== 'string' || !ID.test(v.clienteId) || typeof v.data !== 'string' || !DIA.test(v.data)) {
       ignorar('uma venda com dados que faltam ou estão fora do padrão');
       continue;
@@ -68,7 +71,10 @@ export function lerBackup(conteudo, hoje) {
       .filter((f) => ehObjeto(f) && typeof f.clienteId === 'string' && ID.test(f.clienteId))
       .slice(0, 30)
       .map((f) => ({ nome: texto(f.nome, 80), clienteId: f.clienteId }));
+    const estampa = typeof v.estampaId === 'string' && ID.test(v.estampaId) && TAMANHOS.includes(v.tamanho) ? { estampaId: v.estampaId, tamanho: v.tamanho } : {};
     vendas.push({
+      ...(brinde ? { brinde: true } : {}),
+      ...estampa,
       id: v.id,
       data: v.data,
       criadaEm: Number.isFinite(v.criadaEm) && v.criadaEm > 0 && v.criadaEm < 4e12 ? Math.round(v.criadaEm) : Date.parse(`${v.data}T12:00:00`) || Date.now(),
@@ -76,10 +82,25 @@ export function lerBackup(conteudo, hoje) {
       codigo: texto(v.codigo, 40),
       peca,
       valor: Math.round(v.valor * 100) / 100,
-      pago: v.pago === true,
+      pago: brinde || v.pago === true,
       fila,
       temFoto: false,
     });
+  }
+
+  const estampas = [];
+  for (const e of Array.isArray(dados.estampas) ? dados.estampas : []) {
+    const nome = ehObjeto(e) ? texto(e.nome, 80) : '';
+    if (!ehObjeto(e) || typeof e.id !== 'string' || !ID.test(e.id) || !nome || !(typeof e.valor === 'number' && e.valor > 0 && e.valor <= 10_000_000)) {
+      ignorar('uma estampa sem nome ou sem valor');
+      continue;
+    }
+    const qtd = {};
+    for (const t of TAMANHOS) {
+      const n = ehObjeto(e.qtd) ? Number(e.qtd[t]) : 0;
+      if (Number.isInteger(n) && n > 0 && n <= 9999) qtd[t] = n;
+    }
+    estampas.push({ id: e.id, nome, codigo: texto(e.codigo, 40), valor: Math.round(e.valor * 100) / 100, qtd, criadaEm: Number.isFinite(e.criadaEm) && e.criadaEm > 0 && e.criadaEm < 4e12 ? Math.round(e.criadaEm) : Date.now() });
   }
 
   let config = null;
@@ -91,13 +112,14 @@ export function lerBackup(conteudo, hoje) {
   }
 
   if (!clientes.length && !vendas.length) throw new Error('O backup não tem nenhuma cliente nem venda que eu consiga aproveitar.');
-  return { clientes, vendas, config, ignorados, avisos };
+  return { clientes, vendas, estampas, config, ignorados, avisos };
 }
 
 /** As alterações (no formato de /api/app/gravar) que restauram o backup: clientes primeiro, depois vendas, depois a mensagem. */
 export function operacoesDoBackup(backup) {
   const ops = [];
   for (const { id, ...dados } of backup.clientes) ops.push({ col: 'clientes', id, op: 'set', dados });
+  for (const { id, ...dados } of backup.estampas || []) ops.push({ col: 'estampas', id, op: 'set', dados });
   for (const { id, ...dados } of backup.vendas) ops.push({ col: 'vendas', id, op: 'set', dados });
   if (backup.config) ops.push({ col: 'config', id: 'geral', op: 'mesclar', dados: backup.config });
   return ops;

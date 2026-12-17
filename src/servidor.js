@@ -16,6 +16,7 @@ import { BancoD1, prepararEsquema } from './banco-d1.js';
 import { usuarioDaSessao, cookieDeSessao, cookieDeSaida, limparLimites } from './acesso.js';
 import { achar } from './rotas.js';
 import { rotina } from './fretes.js';
+import { processarImportacao } from './perfis.js';
 import { ErroNegocio } from './dados.js';
 import { tokenValido } from './cripto.js';
 import { limparParaLog } from './util.js';
@@ -232,6 +233,8 @@ export function criarServidor({ arquivos, agora = () => Date.now() } = {}) {
             if (cfg.problemas.length) throw new Error(`faltando ou inválido: ${cfg.problemas.join(', ')}`);
             const ctx = montarContexto(cfg, agora);
             await prepararEsquema(cfg.d1);
+            const importacao = await processarImportacao(ctx);
+            if (importacao.importadas || importacao.atualizadas) log.info('Planilha de clientes: um pedaço importado', { importadas: importacao.importadas, atualizadas: importacao.atualizadas });
             const resumo = await rotina(ctx);
             await limparLimites(ctx);
             log.info('Rotina de fretes concluída', resumo);

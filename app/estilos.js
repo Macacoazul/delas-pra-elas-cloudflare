@@ -36,12 +36,13 @@ export const S = {
   brandRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   brand: { fontFamily: display, fontSize: 21, color: t.ink },
   linkBtn: { background: 'none', border: 'none', color: t.inkSoft, fontSize: 14, padding: 6 },
-  tabs: { display: 'flex', gap: 22, marginTop: 14, borderBottom: `1px solid ${t.line}` },
+  tabs: { display: 'flex', gap: 20, marginTop: 14, borderBottom: `1px solid ${t.line}`, overflowX: 'auto', scrollbarWidth: 'none', whiteSpace: 'nowrap' },
   tab: {
     background: 'none', border: 'none', padding: '8px 0 10px', fontSize: 15,
     color: t.inkSoft, borderBottom: '2px solid transparent', marginBottom: -1,
   },
   tabOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
+  brindeTag: { fontSize: 11, fontWeight: 600, letterSpacing: 0.4, textTransform: 'uppercase', color: t.green, background: t.greenSoft, borderRadius: 6, padding: '2px 6px', flexShrink: 0 },
 
   dateRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 12px 0' },
   arrow: { background: 'none', border: 'none', fontSize: 26, color: t.inkSoft, width: 44, height: 44, lineHeight: 1 },

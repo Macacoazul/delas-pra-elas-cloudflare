@@ -12,7 +12,7 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "c0ad620b2b851199",
+    etag: "be76e85849cd379f",
     parte: 1,
     de: 3,
     corpo: `/* fretes.js — a tela de Fretes
@@ -69,7 +69,15 @@ export default {
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
     brand: { fontFamily: display, fontSize: 21, color: t.ink },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
-    tabs: { display: "flex", gap: 22, marginTop: 14, borderBottom: \`1px solid \${t.line}\` },
+    tabs: {
+      display: "flex",
+      gap: 20,
+      marginTop: 14,
+      borderBottom: \`1px solid \${t.line}\`,
+      overflowX: "auto",
+      scrollbarWidth: "none",
+      whiteSpace: "nowrap",
+    },
     tab: {
       background: "none",
       border: "none",
@@ -80,6 +88,17 @@ export default {
       marginBottom: -1,
     },
     tabOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
+    brindeTag: {
+      fontSize: 11,
+      fontWeight: 600,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+      color: t.green,
+      background: t.greenSoft,
+      borderRadius: 6,
+      padding: "2px 6px",
+      flexShrink: 0,
+    },
     dateRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 12px 0" },
     arrow: { background: "none", border: "none", fontSize: 26, color: t.inkSoft, width: 44, height: 44, lineHeight: 1 },
     dateTxt: {
@@ -1136,19 +1155,6 @@ export default {
         "div",
         {
           style: S2.sheet,
-          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": titulo,
-        },
-        h(
-          "div",
-          { style: S2.sheetHead },
-          h("span", { style: S2.sheetTitle }, titulo),
-          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h("div", { style: S2.sheetBody }, children),
-      ),
 `,
   },
 };
