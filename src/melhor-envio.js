@@ -11,6 +11,8 @@
  *  - POST /api/v2/me/shipment/print         -> link de impressão (shipping-print), mode private|public
  *  - POST /api/v2/me/shipment/tracking      -> status do ciclo de vida (shipping-tracking)
  *  - GET  /api/v2/me/orders/{id}            -> dados da etiqueta, inclui o código de rastreio (orders-read)
+ *  - GET  /api/v2/me/shipment/services/{id} -> transportadora (company) de um serviço
+ *  - GET  /api/v2/me/shipment/agencies      -> pontos de postagem (algumas transportadoras exigem `agency` no carrinho)
  *
  * NÃO foi possível testar contra a conta real do Melhor Envio neste ambiente: a verificação foi feita contra um
  * simulador que segue os formatos acima. O primeiro teste de verdade deve ser no SANDBOX.
@@ -121,8 +123,10 @@ function interpretarCotacao(corpo) {
     dias = Number.isInteger(dias) ? dias : /^\d+$/.test(String(dias)) ? Number(dias) : null;
     const servicoId = Number(s.id);
     if (!Number.isInteger(servicoId)) continue;
+    const empresaId = Number(s.company && s.company.id);
     opcoes.push({
       servicoId,
+      empresaId: Number.isInteger(empresaId) && empresaId > 0 ? empresaId : null,
       empresa: texto(s.company && s.company.name, 60),
       nome: texto(s.name, 60) || String(servicoId),
       precoCentavos: preco,
@@ -147,7 +151,7 @@ function filtrarTransportadoras(opcoes, permitidas, mostrarOutras) {
  * Pessoa física -> `document` (CPF); empresa -> `company_document` (CNPJ).
  * Envio não comercial: sem `invoice` (declaração de conteúdo) e state_register vazio/ISENTO.
  */
-function montarCarrinho({ servicoId, remetente, destinatario, caixa, pesoKg, declaradoCentavos, conteudo, naoComercial, tag }) {
+function montarCarrinho({ servicoId, remetente, destinatario, caixa, pesoKg, declaradoCentavos, conteudo, naoComercial, tag, agencia }) {
   const doc = (pessoa) => {
     const d = digitos(pessoa.documento);
     return d.length === 14 ? { company_document: d } : { document: d };
@@ -194,7 +198,7 @@ function montarCarrinho({ servicoId, remetente, destinatario, caixa, pesoKg, dec
   };
   if (tag) options.tags = [{ tag: String(tag).slice(0, 60), url: null }];
 
-  return {
+  const corpo = {
     service: servicoId,
     from: de,
     to: para,
@@ -209,6 +213,59 @@ function montarCarrinho({ servicoId, remetente, destinatario, caixa, pesoKg, dec
     ],
     options,
   };
+  // Algumas transportadoras (ex.: Jadlog, Total Express) só aceitam a etiqueta com o ponto onde o pacote será postado.
+  if (Number.isInteger(agencia) && agencia > 0) corpo.agency = agencia;
+  return corpo;
+}
+
+/** O Melhor Envio recusou por falta do ponto de postagem? */
+function faltaAgencia(erro) {
+  return /agency|ag[eê]ncia/i.test(String(erro || ''));
+}
+
+/** Transportadora (id) de um serviço — usado para fretes antigos que não guardaram esse número. */
+async function empresaDoServico(ctx, creds, servicoId) {
+  const falta = prontas(creds);
+  if (falta) return { ok: false, erro: falta };
+  if (!Number.isInteger(servicoId) || servicoId <= 0) return { ok: false, erro: 'Serviço inválido.' };
+  const r = await requisitar(ctx, 'melhorenvio', 'GET', `${baseUrl(ctx, creds)}/api/v2/me/shipment/services/${servicoId}`, { headers: cabecalhos(creds), timeoutMs: 15000 });
+  const id = Number(r.ok && r.body && r.body.company && r.body.company.id);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, erro: traduzirErro(r, 'Não foi possível descobrir a transportadora deste frete.') };
+  return { ok: true, empresaId: id, empresa: texto(r.body.company.name, 60) };
+}
+
+/**
+ * Pontos de postagem de uma transportadora no estado de quem envia; os da cidade de quem envia vêm primeiro.
+ * A resposta pode vir como lista ou como { data: [...] }; só ficam os campos usados na tela.
+ */
+async function listarAgencias(ctx, creds, { empresaId, uf, cidade }) {
+  const falta = prontas(creds);
+  if (falta) return { ok: false, erro: falta, agencias: [] };
+  const estado = ufValida(uf);
+  if (!Number.isInteger(empresaId) || empresaId <= 0 || !estado) return { ok: false, erro: 'Falta a transportadora ou o estado de quem envia (Ajustes).', agencias: [] };
+  const q = new URLSearchParams({ company: String(empresaId), country: 'BR', state: estado });
+  const r = await requisitar(ctx, 'melhorenvio', 'GET', `${baseUrl(ctx, creds)}/api/v2/me/shipment/agencies?${q}`, { headers: cabecalhos(creds), timeoutMs: 20000 });
+  if (!r.ok) return { ok: false, erro: traduzirErro(r, 'Não foi possível buscar os pontos de postagem.'), agencias: [] };
+  const lista = Array.isArray(r.body) ? r.body : r.body && Array.isArray(r.body.data) ? r.body.data : [];
+  const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const minhaCidade = semAcento(cidade);
+  const agencias = [];
+  for (const a of lista.slice(0, 500)) {
+    const id = Number(a && a.id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    if (a.status && String(a.status).toLowerCase() !== 'available') continue;
+    const end = (a && a.address) || {};
+    const cid = texto(end.city && (end.city.city || end.city.name), 60) || texto(end.city, 60);
+    agencias.push({
+      id,
+      nome: texto(a.name, 80) || `Ponto ${id}`,
+      endereco: [texto(end.address, 80), texto(end.number, 10), texto(end.district, 60)].filter(Boolean).join(', '),
+      cidade: cid,
+      naMinhaCidade: !!minhaCidade && semAcento(cid) === minhaCidade,
+    });
+  }
+  agencias.sort((x, y) => Number(y.naMinhaCidade) - Number(x.naMinhaCidade) || x.cidade.localeCompare(y.cidade) || x.nome.localeCompare(y.nome));
+  return { ok: true, agencias: agencias.slice(0, 80) };
 }
 
 async function inserirNoCarrinho(ctx, creds, corpo) {
@@ -399,6 +456,9 @@ export {
   interpretarCotacao,
   filtrarTransportadoras,
   montarCarrinho,
+  faltaAgencia,
+  empresaDoServico,
+  listarAgencias,
   inserirNoCarrinho,
   comprar,
   gerar,

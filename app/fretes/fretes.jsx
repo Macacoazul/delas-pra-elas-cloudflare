@@ -306,6 +306,7 @@ function SheetNovo({ clientes, config, onClose, onFlash, aoMudar }) {
 /* ── detalhe do frete ───────────────────────────────────── */
 function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
   const [ocupado, setOcupado] = useState('');
+  const [pontos, setPontos] = useState(null); // pontos de postagem da transportadora (quando ela exige)
   const [erro, setErro] = useState('');
   const [etq, setEtq] = useState(null);
   const [confirmar, setConfirmar] = useState(null);
@@ -325,6 +326,7 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
   const r = f.rastreio && f.rastreio.codigo ? f.rastreio : null;
   const etiquetaPronta = f.etiqueta && f.etiqueta.etapa === 'gerada';
   const servicoTxt = f.servico ? `${f.servico.empresa} ${f.servico.nome}` : '';
+  const precisaPonto = !!(f.etiqueta && /ponto de postagem|ag[eê]ncia|agency/i.test(f.etiqueta.erro || ''));
 
   const rodar = async (qual, fn) => {
     if (ocupado) return;
@@ -355,6 +357,18 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
       setConfirmar(null);
       setEtq(resp);
       onFlash('Etiqueta pronta');
+    });
+
+  const buscarPontos = () =>
+    rodar('pontos', async () => {
+      setPontos(await chamar('agenciasDoFrete', { freteId: f.id }));
+    });
+
+  const escolherPonto = (a) =>
+    rodar('ponto', async () => {
+      await chamar('escolherAgencia', { empresaId: pontos.empresaId, agenciaId: a.id, nome: `${a.nome} — ${a.endereco}${a.cidade ? ` (${a.cidade})` : ''}` });
+      setPontos({ ...pontos, escolhida: a.id });
+      onFlash('Ponto de postagem salvo. Agora gere a etiqueta.');
     });
 
   const abrirEtiqueta = () =>
@@ -455,6 +469,42 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
 
     {f.status === 'pago' && !confirmar && (
       <>
+        {precisaPonto && (
+          <div style={S.bloco}>
+            <p style={S.blocoTitulo}>Ponto de postagem</p>
+            {!pontos ? (
+              <>
+                <p style={{ ...S.ajuda, marginTop: 0 }}>Essa transportadora não busca em casa: escolha onde você vai deixar o pacote. A escolha fica salva para os próximos envios dela.</p>
+                <BotaoAcao estilo={S.ctaGhost} ocupado={ocupado === 'pontos'} rotulo="Escolher ponto de postagem" rotuloOcupado="Buscando os pontos…" onClick={buscarPontos} />
+              </>
+            ) : pontos.agencias.length === 0 ? (
+              <p style={S.ajuda}>
+                A {pontos.empresa} não tem ponto de postagem em {pontos.uf}. Para este frete, cancele e gere um link novo para a cliente escolher outra transportadora.
+              </p>
+            ) : (
+              <>
+                <p style={{ ...S.ajuda, marginTop: 0 }}>
+                  Pontos da {pontos.empresa} em {pontos.uf} ({pontos.cidade ? `os de ${pontos.cidade} primeiro` : 'confira a cidade em Ajustes'}):
+                </p>
+                <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                  {pontos.agencias.map((a) => (
+                    <button
+                      key={a.id}
+                      style={{ ...S.ctaGhost, marginTop: 6, textAlign: 'left', fontSize: 14, background: pontos.escolhida === a.id ? t.greenSoft : t.surface }}
+                      disabled={ocupado === 'ponto'}
+                      onClick={() => escolherPonto(a)}
+                      aria-pressed={pontos.escolhida === a.id}
+                    >
+                      <strong>{pontos.escolhida === a.id ? '✓ ' : ''}{a.nome}</strong>
+                      <br />
+                      <span style={{ color: t.inkSoft }}>{[a.endereco, a.cidade].filter(Boolean).join(' · ')}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <BotaoAcao estilo={{ ...S.cta, marginTop: 16 }} ocupado={ocupado === 'gerar'} rotulo="Gerar etiqueta" rotuloOcupado="Gerando a etiqueta… pode levar um minuto" onClick={() => gerar(false)} />
         <p style={S.ajuda}>Compra a etiqueta no Melhor Envio com o saldo da sua carteira de lá.</p>
       </>

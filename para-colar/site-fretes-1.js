@@ -12,7 +12,7 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "dba63f05c1e2b5bd",
+    etag: "c0ad620b2b851199",
     parte: 1,
     de: 3,
     corpo: `/* fretes.js — a tela de Fretes
@@ -1118,6 +1118,37 @@ export default {
       }
       if (documento) documento.removeEventListener("visibilitychange", aoVoltar);
     }
+    if (janela) {
+      janela.addEventListener("online", aoVoltar);
+      janela.addEventListener("focus", aoVoltar);
+    }
+    if (documento) documento.addEventListener("visibilitychange", aoVoltar);
+    ciclo();
+    return { parar, conferirAgora };
+  }
+
+  // app/fretes/componentes.jsx
+  function Folha({ titulo, onClose, children }) {
+    return h(
+      "div",
+      { style: S2.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          style: S2.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": titulo,
+        },
+        h(
+          "div",
+          { style: S2.sheetHead },
+          h("span", { style: S2.sheetTitle }, titulo),
+          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h("div", { style: S2.sheetBody }, children),
+      ),
 `,
   },
 };

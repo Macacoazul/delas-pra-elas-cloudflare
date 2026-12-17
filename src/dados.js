@@ -98,7 +98,21 @@ function normalizarConfig(raw) {
     conteudoPadrao: texto(c.conteudoPadrao, 80) || 'Roupas',
     remetente: normalizarRemetente(c.remetente),
     mensagemLink: texto(c.mensagemLink, 600) || MENSAGEM_LINK_PADRAO,
+    agencias: normalizarAgencias(c.agencias),
   };
+}
+
+/** Ponto de postagem escolhido por transportadora: { "<id da transportadora>": { id, nome } }. */
+function normalizarAgencias(raw) {
+  const saida = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return saida;
+  for (const [chave, v] of Object.entries(raw).slice(0, 20)) {
+    const empresa = Number(chave);
+    const id = Number(v && v.id);
+    if (!Number.isInteger(empresa) || empresa <= 0 || !Number.isInteger(id) || id <= 0) continue;
+    saida[String(empresa)] = { id, nome: texto(v.nome, 120) };
+  }
+  return saida;
 }
 
 async function lerConfig(ctx) {

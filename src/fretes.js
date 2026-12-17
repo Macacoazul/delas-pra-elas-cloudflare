@@ -14,7 +14,7 @@ import * as AS from './asaas.js';
 import * as ViaCep from './viacep.js';
 import * as U from './util.js';
 import * as Cripto from './cripto.js';
-import { ErroNegocio, numeroEntre, lerConfig, lerCredenciais, refFrete, refPriv, acharPorToken } from './dados.js';
+import { ErroNegocio, numeroEntre, lerConfig, normalizarConfig, lerCredenciais, refFrete, refPriv, acharPorToken } from './dados.js';
 
 const ANTES_DO_PAGAMENTO = ['criado', 'aguardando_pagamento'];
 const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue'];
@@ -430,6 +430,7 @@ async function pagar(ctx, token, entrada) {
       servico: {
         opcaoId: reserva.opcao.id,
         servicoId: reserva.opcao.servicoId,
+        empresaId: reserva.opcao.empresaId || null,
         empresa: reserva.opcao.empresa,
         nome: reserva.opcao.nome,
         precoCentavos: reserva.opcao.precoCentavos,
@@ -515,6 +516,7 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
       servico: {
         opcaoId: reserva.opcao.id,
         servicoId: reserva.opcao.servicoId,
+        empresaId: reserva.opcao.empresaId || null,
         empresa: reserva.opcao.empresa,
         nome: reserva.opcao.nome,
         precoCentavos: reserva.opcao.precoCentavos,
@@ -600,6 +602,7 @@ async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar 
       servico: {
         opcaoId: reserva.opcao.id,
         servicoId: reserva.opcao.servicoId,
+        empresaId: reserva.opcao.empresaId || null,
         empresa: reserva.opcao.empresa,
         nome: reserva.opcao.nome,
         precoCentavos: reserva.opcao.precoCentavos,
@@ -847,6 +850,46 @@ async function tratarWebhookAsaas(ctx, { headers, body }) {
   return { http: 200, corpo: { status: res.motivo || 'ok' } };
 }
 
+/* ------------------------------------------------------- Ponto de postagem */
+
+/** Transportadora do frete: o número guardado na cotação ou, em fretes antigos, perguntado ao Melhor Envio. */
+async function empresaDoFrete(ctx, cred, f) {
+  if (f.servico && Number.isInteger(f.servico.empresaId) && f.servico.empresaId > 0) return { ok: true, empresaId: f.servico.empresaId, empresa: f.servico.empresa };
+  const r = await ME.empresaDoServico(ctx, cred.me, f.servico && f.servico.servicoId);
+  return r.ok ? { ...r, empresa: (f.servico && f.servico.empresa) || r.empresa } : r;
+}
+
+/** Pontos de postagem da transportadora deste frete, no estado de quem envia (os da cidade primeiro). */
+async function agenciasDoFrete(ctx, freteId) {
+  const cfg = await lerConfig(ctx);
+  const cred = await lerCredenciais(ctx);
+  const s = await refFrete(ctx, freteId).get();
+  if (!s.exists) throw new ErroNegocio('nao_existe', 'Frete não encontrado.', 404);
+  const f = s.data();
+  if (!f.servico) throw new ErroNegocio('sem_servico', 'Este frete ainda não tem transportadora escolhida.');
+  const emp = await empresaDoFrete(ctx, cred, f);
+  if (!emp.ok) throw new ErroNegocio('agencias_falhou', emp.erro, 502);
+  const lista = await ME.listarAgencias(ctx, cred.me, { empresaId: emp.empresaId, uf: cfg.remetente.uf, cidade: cfg.remetente.cidade });
+  if (!lista.ok) throw new ErroNegocio('agencias_falhou', lista.erro, 502);
+  if (!f.servico.empresaId) await refFrete(ctx, freteId).update({ servico: { ...f.servico, empresaId: emp.empresaId } }).catch(() => {});
+  const atual = cfg.agencias[String(emp.empresaId)] || null;
+  return { empresaId: emp.empresaId, empresa: emp.empresa, cidade: cfg.remetente.cidade, uf: cfg.remetente.uf, escolhida: atual ? atual.id : null, agencias: lista.agencias };
+}
+
+/** Guarda o ponto de postagem escolhido para a transportadora (vale para os próximos fretes dela também). */
+async function escolherAgencia(ctx, { empresaId, agenciaId, nome }) {
+  const empresa = Number(empresaId);
+  const id = Number(agenciaId);
+  if (!Number.isInteger(empresa) || empresa <= 0 || !Number.isInteger(id) || id <= 0) throw new ErroNegocio('parametro_invalido', 'Ponto de postagem inválido.');
+  const ref = ctx.db.doc('ajustes/frete');
+  const s = await ref.get();
+  const atual = normalizarConfig(s.exists ? s.data() : {});
+  atual.agencias = { ...atual.agencias, [String(empresa)]: { id, nome: U.texto(nome, 120) } };
+  const limpo = normalizarConfig(atual);
+  await ref.set(limpo);
+  return { ok: true, agencias: limpo.agencias };
+}
+
 /* ---------------------------------------------------------------- Cancelar */
 
 async function cancelarFrete(ctx, freteId) {
@@ -947,8 +990,12 @@ async function gerarEtiqueta(ctx, freteId, { confirmarDiferenca = false } = {}) 
         conteudo: f.conteudo,
         naoComercial: cfg.naoComercial,
         tag: `frete:${freteId}`,
+        agencia: f.servico.empresaId && cfg.agencias[String(f.servico.empresaId)] ? cfg.agencias[String(f.servico.empresaId)].id : null,
       });
       const r = await ME.inserirNoCarrinho(ctx, cred.me, corpo);
+      if (!r.ok && ME.faltaAgencia(r.erro)) {
+        await falhar(`A ${f.servico.empresa || 'transportadora'} pede o ponto onde você vai postar o pacote. Toque em “Escolher ponto de postagem” e depois em “Gerar etiqueta” de novo.`);
+      }
       if (!r.ok) await falhar(r.erro);
       await gravar({ etapa: 'carrinho', meId: r.id, protocolo: r.protocolo, precoCentavos: r.precoCentavos, erro: null });
     }
@@ -1167,6 +1214,8 @@ export {
   sincronizarPagamento,
   cancelarFrete,
   gerarEtiqueta,
+  agenciasDoFrete,
+  escolherAgencia,
   urlEtiqueta,
   atualizarRastreio,
   atualizarAgora,

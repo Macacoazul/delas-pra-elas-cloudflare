@@ -45,7 +45,9 @@ async function listarFretes(ctx, _u, d) {
 }
 
 async function salvarAjustes(ctx, _u, d) {
-  const limpo = normalizarConfig(d);
+  // A tela de Ajustes não mexe nos pontos de postagem: eles ficam como estavam.
+  const atual = await lerConfig(ctx);
+  const limpo = normalizarConfig({ ...(d || {}), agencias: atual.agencias });
   await ctx.db.doc('ajustes/frete').set(limpo);
   return limpo;
 }
@@ -66,6 +68,8 @@ const acoes = {
   gerarEtiqueta: (ctx, _u, d) => Fretes.gerarEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId'), { confirmarDiferenca: !!(d && d.confirmarDiferenca) }),
   urlEtiqueta: (ctx, _u, d) => Fretes.urlEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId')),
   atualizarFrete: (ctx, _u, d) => Fretes.atualizarAgora(ctx, exigirTexto(d && d.freteId, 'freteId')),
+  agenciasDoFrete: (ctx, _u, d) => Fretes.agenciasDoFrete(ctx, exigirTexto(d && d.freteId, 'freteId')),
+  escolherAgencia: (ctx, _u, d) => Fretes.escolherAgencia(ctx, d || {}),
   statusCredenciais: (ctx) => Cred.status(ctx),
   salvarCredenciais: (ctx, _u, d) => Cred.salvar(ctx, d || {}),
   testarConexoes: (ctx) => Cred.testar(ctx),

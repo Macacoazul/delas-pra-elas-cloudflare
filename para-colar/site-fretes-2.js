@@ -12,41 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "dba63f05c1e2b5bd",
+    etag: "c0ad620b2b851199",
     parte: 2,
     de: 3,
-    corpo: `    if (janela) {
-      janela.addEventListener("online", aoVoltar);
-      janela.addEventListener("focus", aoVoltar);
-    }
-    if (documento) documento.addEventListener("visibilitychange", aoVoltar);
-    ciclo();
-    return { parar, conferirAgora };
-  }
-
-  // app/fretes/componentes.jsx
-  function Folha({ titulo, onClose, children }) {
-    return h(
-      "div",
-      { style: S2.overlay, onClick: onClose },
-      h(
-        "div",
-        {
-          style: S2.sheet,
-          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": titulo,
-        },
-        h(
-          "div",
-          { style: S2.sheetHead },
-          h("span", { style: S2.sheetTitle }, titulo),
-          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h("div", { style: S2.sheetBody }, children),
-      ),
-    );
+    corpo: `    );
   }
   async function copiarTexto(texto) {
     try {
@@ -1118,6 +1087,68 @@ export default {
           mp.webhookConfigurado &&
           h(
             "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("mercadoPagoWebhook", "Assinatura removida"),
+            },
+            "Remover a assinatura salva",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Quem envia"),
+        status &&
+          h(
+            Selo,
+            { ok: status.remetenteDocumentoConfigurado },
+            status.remetenteDocumentoConfigurado ? "CPF/CNPJ salvo" : "Falta o CPF/CNPJ",
+          ),
+        h("label", { style: { ...S2.label, marginTop: 10 } }, "CPF ou CNPJ de quem envia"),
+        h("input", {
+          style: S2.input,
+          inputMode: "numeric",
+          autoComplete: "off",
+          value: documento,
+          onChange: (e) => setDocumento(e.target.value),
+          placeholder:
+            status && status.remetenteDocumentoConfigurado ? "Já salvo — digite só para trocar" : "Somente números",
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "A etiqueta exige o documento de quem envia. Os demais dados (endereço, telefone) ficam em Ajustes.",
+        ),
+      ),
+      teste &&
+        h(
+          "div",
+          { style: { marginTop: 14 }, ref: resultadoRef },
+          [
+            ["Melhor Envio", teste.melhorEnvio],
+            ["Asaas", teste.asaas],
+            ["Mercado Pago", teste.mercadoPago],
+          ]
+            .filter(([, r]) => r)
+            .map(([nome, r]) =>
+              h(
+                "div",
+                { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
+                h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
+                " ",
+                r.mensagem,
+              ),
+            ),
+        ),
+      erro && h("p", { style: S2.erro, role: "alert" }, erro),
+      h(BotaoAcao, {
+        estilo: { ...S2.cta, marginTop: 18 },
+        ocupado: ocupado === "salvar",
+        rotulo: "Salvar e testar",
+        rotuloOcupado: "Salvando e testando…",
+        onClick: salvarETestar,
+      }),
+      h(BotaoAcao, {
 `,
   },
 };

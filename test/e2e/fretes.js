@@ -274,6 +274,16 @@ export async function testarFretes({ navegador, servidor, passo, capturar }) {
   await passo('a dona gera a etiqueta e recebe o link de impressão', async () => {
     await adm.locator('button', { hasText: 'Maria da Silva' }).first().click();
     await ver(adm, /Pago em/);
+    // Transportadoras como a Jadlog pedem o ponto de postagem: a primeira tentativa explica e oferece a escolha.
+    eco.mocks.exigirAgencia = true;
+    if (eco.banco.ler(`fretes/${freteId}`).servico.empresa === 'Jadlog') {
+      await adm.getByRole('button', { name: 'Gerar etiqueta', exact: true }).click();
+      await ver(adm, /pede o ponto onde você vai postar/, 15_000);
+      await adm.getByRole('button', { name: 'Escolher ponto de postagem' }).click();
+      await adm.getByRole('button', { name: /Jadlog Itajaí/ }).click();
+      await ver(adm, 'Ponto de postagem salvo. Agora gere a etiqueta.');
+      await capturar(adm, 'fretes-4b-ponto-de-postagem');
+    }
     await adm.getByRole('button', { name: 'Gerar etiqueta', exact: true }).click();
     const abrir = adm.getByRole('link', { name: 'Abrir etiqueta para imprimir' });
     await abrir.waitFor({ state: 'visible', timeout: 20_000 });

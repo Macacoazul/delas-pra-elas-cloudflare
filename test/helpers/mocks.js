@@ -25,6 +25,19 @@ class Mocks {
     this.asChave = '$aact_hmlg_000MzkwODA2MWY2OGM3MWRlMDU2NWM3MzJlNzZmNGZhZGY6OjAwMDAwMDAwMDAwMDAwMDAwMDAwOjokYWFjaF8x';
     this.asToken = 'token-do-aviso-asaas-0123456789abcdefghij';
     this.asClientes = new Map();
+    this.consultasAgencias = [];
+    this.exigirAgencia = false; // os testes de ponto de postagem ligam
+    this.ultimoCarrinho = null;
+    const agencia = (id, nome, cidade, uf, status = 'available') => ({
+      id, name: nome, status, companies: [{ id: 2, name: 'Jadlog' }],
+      address: { address: 'Rua Teste', number: String(id), district: 'Centro', city: { city: cidade, state: { state_abbr: uf } } },
+    });
+    this.agenciasME = [
+      agencia(901, 'Jadlog Itajaí', 'Itajaí', 'SC'),
+      agencia(902, 'Jadlog Camboriú Centro', 'Camboriú', 'SC'),
+      agencia(903, 'Jadlog fechada', 'Camboriú', 'SC', 'unavailable'),
+      agencia(904, 'Jadlog Curitiba', 'Curitiba', 'PR'),
+    ];
     this.asPagamentos = new Map();
     this.proximoAs = 1;
     this.asValorErrado = false;
@@ -250,7 +263,7 @@ class Mocks {
       };
       try {
         if (servico === 'viacep') return this._viacep(caminho, responder);
-        if (servico === 'melhorenvio') return this._me(req, caminho.slice(3), corpo, responder);
+        if (servico === 'melhorenvio') return this._me(req, caminho.slice(3), corpo, responder, url);
         if (servico === 'mercadopago') return this._mp(req, caminho.slice(3), corpo, responder);
         if (servico === 'asaas') return this._asaas(req, caminho.slice(3), url, corpo, responder);
         return responder(404, { message: 'rota desconhecida' });
@@ -290,7 +303,7 @@ class Mocks {
     return true;
   }
 
-  _me(req, caminho, corpo, responder) {
+  _me(req, caminho, corpo, responder, url) {
     if (!this._autenticarME(req, responder)) return undefined;
     const metodo = req.method;
 
@@ -323,6 +336,20 @@ class Mocks {
     }
 
     if (metodo === 'GET' && caminho === '/api/v2/me/cart') return responder(200, { data: [], total: 0 });
+
+    const servicoM = caminho.match(/^\/api\/v2\/me\/shipment\/services\/(\d+)$/);
+    if (metodo === 'GET' && servicoM) {
+      const empresas = { 1: [1, 'Correios'], 2: [1, 'Correios'], 3: [2, 'Jadlog'], 4: [2, 'Jadlog'], 31: [14, 'Loggi'] };
+      const e = empresas[servicoM[1]];
+      return e ? responder(200, { id: Number(servicoM[1]), company: { id: e[0], name: e[1] } }) : responder(404, { message: 'Serviço não encontrado' });
+    }
+
+    if (metodo === 'GET' && caminho.startsWith('/api/v2/me/shipment/agencies')) {
+      const q = url.searchParams;
+      this.consultasAgencias.push(Object.fromEntries(q));
+      const lista = this.agenciasME.filter((a) => a.companies.some((c) => String(c.id) === q.get('company')) && a.address.city.state.state_abbr === q.get('state'));
+      return responder(200, lista);
+    }
 
     if (metodo === 'POST' && caminho === '/api/v2/me/cart') return this._meCarrinho(corpo, responder);
 
@@ -432,7 +459,12 @@ class Mocks {
     if (b.options && b.options.non_commercial !== true && !(b.options.invoice && b.options.invoice.key)) {
       erros['options.invoice.key'] = ['Envio comercial exige a chave da nota fiscal.'];
     }
+    // Como na vida real, a Jadlog só aceita a etiqueta com o ponto de postagem (agency) de uma agência dela.
+    if (this.exigirAgencia && [3, 4].includes(b.service) && !this.agenciasME.some((a) => a.id === b.agency && a.companies.some((c) => c.id === 2))) {
+      erros.agency = ['O campo agência é obrigatório.'];
+    }
     if (Object.keys(erros).length) return responder(422, { message: 'The given data was invalid.', errors: erros });
+    this.ultimoCarrinho = b;
 
     const tabela = { 1: 19.9, 2: 37.5, 3: 18.75, 4: 31.0, 31: 14.0 };
     const peso = b.volumes[0].weight;

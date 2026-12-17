@@ -12,72 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "dba63f05c1e2b5bd",
+    etag: "c0ad620b2b851199",
     parte: 3,
     de: 3,
-    corpo: `            {
-              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
-              onClick: () => remover("mercadoPagoWebhook", "Assinatura removida"),
-            },
-            "Remover a assinatura salva",
-          ),
-      ),
-      h(
-        "div",
-        { style: S2.bloco },
-        h("p", { style: S2.blocoTitulo }, "Quem envia"),
-        status &&
-          h(
-            Selo,
-            { ok: status.remetenteDocumentoConfigurado },
-            status.remetenteDocumentoConfigurado ? "CPF/CNPJ salvo" : "Falta o CPF/CNPJ",
-          ),
-        h("label", { style: { ...S2.label, marginTop: 10 } }, "CPF ou CNPJ de quem envia"),
-        h("input", {
-          style: S2.input,
-          inputMode: "numeric",
-          autoComplete: "off",
-          value: documento,
-          onChange: (e) => setDocumento(e.target.value),
-          placeholder:
-            status && status.remetenteDocumentoConfigurado ? "Já salvo — digite só para trocar" : "Somente números",
-        }),
-        h(
-          "p",
-          { style: S2.ajuda },
-          "A etiqueta exige o documento de quem envia. Os demais dados (endereço, telefone) ficam em Ajustes.",
-        ),
-      ),
-      teste &&
-        h(
-          "div",
-          { style: { marginTop: 14 }, ref: resultadoRef },
-          [
-            ["Melhor Envio", teste.melhorEnvio],
-            ["Asaas", teste.asaas],
-            ["Mercado Pago", teste.mercadoPago],
-          ]
-            .filter(([, r]) => r)
-            .map(([nome, r]) =>
-              h(
-                "div",
-                { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
-                h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
-                " ",
-                r.mensagem,
-              ),
-            ),
-        ),
-      erro && h("p", { style: S2.erro, role: "alert" }, erro),
-      h(BotaoAcao, {
-        estilo: { ...S2.cta, marginTop: 18 },
-        ocupado: ocupado === "salvar",
-        rotulo: "Salvar e testar",
-        rotuloOcupado: "Salvando e testando…",
-        onClick: salvarETestar,
-      }),
-      h(BotaoAcao, {
-        estilo: S2.ctaGhost,
+    corpo: `        estilo: S2.ctaGhost,
         ocupado: ocupado === "testar",
         rotulo: "Só testar o que já está salvo",
         rotuloOcupado: "Testando…",
@@ -474,6 +412,7 @@ export default {
   }
   function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
     const [ocupado, setOcupado] = useState("");
+    const [pontos, setPontos] = useState(null);
     const [erro, setErro] = useState("");
     const [etq, setEtq] = useState(null);
     const [confirmar, setConfirmar] = useState(null);
@@ -491,6 +430,7 @@ export default {
     const r = f.rastreio && f.rastreio.codigo ? f.rastreio : null;
     const etiquetaPronta = f.etiqueta && f.etiqueta.etapa === "gerada";
     const servicoTxt = f.servico ? \`\${f.servico.empresa} \${f.servico.nome}\` : "";
+    const precisaPonto = !!(f.etiqueta && /ponto de postagem|ag[eê]ncia|agency/i.test(f.etiqueta.erro || ""));
     const rodar = async (qual, fn) => {
       if (ocupado) return;
       setOcupado(qual);
@@ -518,6 +458,20 @@ export default {
         setConfirmar(null);
         setEtq(resp);
         onFlash("Etiqueta pronta");
+      });
+    const buscarPontos = () =>
+      rodar("pontos", async () => {
+        setPontos(await chamar("agenciasDoFrete", { freteId: f.id }));
+      });
+    const escolherPonto = (a) =>
+      rodar("ponto", async () => {
+        await chamar("escolherAgencia", {
+          empresaId: pontos.empresaId,
+          agenciaId: a.id,
+          nome: \`\${a.nome} — \${a.endereco}\${a.cidade ? \` (\${a.cidade})\` : ""}\`,
+        });
+        setPontos({ ...pontos, escolhida: a.id });
+        onFlash("Ponto de postagem salvo. Agora gere a etiqueta.");
       });
     const abrirEtiqueta = () =>
       rodar("imprimir", async () => {
@@ -665,6 +619,83 @@ Acompanhe aqui: \${link}\`
         h(
           Fragment,
           null,
+          precisaPonto &&
+            h(
+              "div",
+              { style: S2.bloco },
+              h("p", { style: S2.blocoTitulo }, "Ponto de postagem"),
+              !pontos
+                ? h(
+                    Fragment,
+                    null,
+                    h(
+                      "p",
+                      { style: { ...S2.ajuda, marginTop: 0 } },
+                      "Essa transportadora não busca em casa: escolha onde você vai deixar o pacote. A escolha fica salva para os próximos envios dela.",
+                    ),
+                    h(BotaoAcao, {
+                      estilo: S2.ctaGhost,
+                      ocupado: ocupado === "pontos",
+                      rotulo: "Escolher ponto de postagem",
+                      rotuloOcupado: "Buscando os pontos…",
+                      onClick: buscarPontos,
+                    }),
+                  )
+                : pontos.agencias.length === 0
+                  ? h(
+                      "p",
+                      { style: S2.ajuda },
+                      "A ",
+                      pontos.empresa,
+                      " não tem ponto de postagem em ",
+                      pontos.uf,
+                      ". Para este frete, cancele e gere um link novo para a cliente escolher outra transportadora.",
+                    )
+                  : h(
+                      Fragment,
+                      null,
+                      h(
+                        "p",
+                        { style: { ...S2.ajuda, marginTop: 0 } },
+                        "Pontos da ",
+                        pontos.empresa,
+                        " em ",
+                        pontos.uf,
+                        " (",
+                        pontos.cidade ? \`os de \${pontos.cidade} primeiro\` : "confira a cidade em Ajustes",
+                        "):",
+                      ),
+                      h(
+                        "div",
+                        { style: { maxHeight: 260, overflowY: "auto" } },
+                        pontos.agencias.map((a) =>
+                          h(
+                            "button",
+                            {
+                              key: a.id,
+                              style: {
+                                ...S2.ctaGhost,
+                                marginTop: 6,
+                                textAlign: "left",
+                                fontSize: 14,
+                                background: pontos.escolhida === a.id ? t.greenSoft : t.surface,
+                              },
+                              disabled: ocupado === "ponto",
+                              onClick: () => escolherPonto(a),
+                              "aria-pressed": pontos.escolhida === a.id,
+                            },
+                            h("strong", null, pontos.escolhida === a.id ? "✓ " : "", a.nome),
+                            h("br", null),
+                            h(
+                              "span",
+                              { style: { color: t.inkSoft } },
+                              [a.endereco, a.cidade].filter(Boolean).join(" · "),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
           h(BotaoAcao, {
             estilo: { ...S2.cta, marginTop: 16 },
             ocupado: ocupado === "gerar",
