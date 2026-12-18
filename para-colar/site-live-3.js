@@ -12,10 +12,63 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f0932d431931492b",
+    etag: "400d67d4c0c7ca46",
     parte: 3,
     de: 4,
-    corpo: `                  null,
+    corpo: `          onApagado: () => {
+            onFlash("Cliente apagada");
+            setForm(null);
+          },
+        }),
+    );
+  }
+  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
+    const [apagando, setApagando] = useState("nao");
+    const [erroApagar, setErroApagar] = useState("");
+    const apagar = async () => {
+      setApagando("ocupado");
+      setErroApagar("");
+      try {
+        await perfis.apagar(c.id);
+        onApagado();
+      } catch (e) {
+        setErroApagar(e.message || "Não consegui apagar.");
+        setApagando("nao");
+      }
+    };
+    const [nome, setNome] = useState(c.nome || "");
+    const [wpp, setWpp] = useState(c.whatsapp || "");
+    const [insta, setInsta] = useState(c.instagram || "");
+    const [pre, setPre] = useState(c.preExistente !== false);
+    const [mesclando, setMesclando] = useState(false);
+    const [buscaM, setBuscaM] = useState("");
+    const [alvo, setAlvo] = useState(null);
+    const editando = !!c.id;
+    const candidatas = useMemo(() => {
+      if (!clientes) return [];
+      const q = norm(buscaM);
+      return clientes.filter((x) => x.id !== c.id && (!q || norm(x.nome).includes(q))).slice(0, 6);
+    }, [clientes, buscaM, c.id]);
+    if (mesclando) {
+      return h(
+        "div",
+        { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
+        h(
+          "div",
+          { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
+          h(
+            "div",
+            { style: S.sheetHead },
+            h("span", { style: S.sheetTitle }, "Juntar cadastros"),
+            h("button", { style: S.linkBtn, onClick: () => setMesclando(false) }, "Voltar"),
+          ),
+          h(
+            "div",
+            { style: { padding: "4px 20px 20px", overflowY: "auto" } },
+            alvo
+              ? h(
+                  Fragment,
+                  null,
                   h(
                     "p",
                     { style: { fontSize: 15, color: t.ink, lineHeight: 1.55, margin: "4px 0 0" } },
@@ -1426,28 +1479,6 @@ export default {
       if (v <= 0) return setErro("Falta quanto o brinde desconta.");
       setSalvando(true);
       await onSalvar({ nome: nome.trim(), valor: v });
-      setSalvando(false);
-    };
-    return h(
-      "div",
-      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
-      h(
-        "div",
-        {
-          class: "painel-folha",
-          style: S.sheet,
-          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-label": editando ? "Editar brinde" : "Dar brinde",
-        },
-        h(
-          "div",
-          { style: S.sheetHead },
-          h("span", { style: S.sheetTitle }, editando ? "Editar brinde" : \`Brinde para \${cliente.nome.split(" ")[0]}\`),
-          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h(
-          "div",
 `,
   },
 };

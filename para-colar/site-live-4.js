@@ -12,10 +12,32 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f0932d431931492b",
+    etag: "400d67d4c0c7ca46",
     parte: 4,
     de: 4,
-    corpo: `          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+    corpo: `      setSalvando(false);
+    };
+    return h(
+      "div",
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          class: "painel-folha",
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": editando ? "Editar brinde" : "Dar brinde",
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, editando ? "Editar brinde" : \`Brinde para \${cliente.nome.split(" ")[0]}\`),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
           h("label", { style: S.label, htmlFor: "brinde-nome" }, "O que é o brinde"),
           h("input", {
             id: "brinde-nome",
@@ -1057,6 +1079,16 @@ export default {
       const de = data.clientes.find((c) => c.id === deId);
       const para = data.clientes.find((c) => c.id === paraId);
       if (!de || !para) return;
+      if (estado.usuario && estado.usuario.papel === "dono") {
+        try {
+          await cliente.perfis.juntar(deId, paraId);
+          await cliente.sincronizar();
+          flash(\`\${de.nome} foi juntada em \${para.nome}\`);
+        } catch (e) {
+          flash(e.message || "Não consegui juntar agora. Confira a internet e tente de novo.");
+        }
+        return;
+      }
       const ops = [];
       data.vendas.forEach((v) => {
         const naFila = (v.fila || []).some((f) => f.clienteId === deId);

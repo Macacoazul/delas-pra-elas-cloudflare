@@ -716,6 +716,8 @@
       salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
       importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
       apagar: (clienteId) => pedirLogada("POST", "/api/admin/apagarCliente", { clienteId }),
+      juntar: (de, para) => pedirLogada("POST", "/api/admin/juntarClientes", { de, para }),
+      duplicadas: () => pedirLogada("POST", "/api/admin/clientesDuplicadas", {}),
       zerarSenha: (clienteId) => pedirLogada("POST", "/api/admin/zerarSenhaCliente", { clienteId }),
     };
     async function foto(idDaVenda) {
@@ -2612,6 +2614,16 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       };
     }, [perfis]);
     const [form, setForm] = useState(null);
+    const [duplicadas, setDuplicadas] = useState(null);
+    const verDuplicadas = async () => {
+      setDuplicadas("carregando");
+      try {
+        setDuplicadas(await perfis.duplicadas());
+      } catch (e) {
+        onFlash(e.message || "Não consegui procurar agora.");
+        setDuplicadas(null);
+      }
+    };
     const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: "", fila: 0 };
     const enriquecidas = useMemo(() => {
       const st3 = {};
@@ -2696,6 +2708,13 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             ? `${dateLabel(dia)} · ${brl(somaDia)}`
             : `${data.clientes.length} ${data.clientes.length === 1 ? "cliente cadastrada" : "clientes cadastradas"}`,
         ),
+        perfis &&
+          onMesclar &&
+          h(
+            "button",
+            { style: { ...S.linkBtn, color: t.rose, padding: "0 0 10px" }, onClick: verDuplicadas },
+            duplicadas === "carregando" ? "Procurando cadastros repetidos…" : "Procurar cadastros repetidos",
+          ),
         h("input", {
           style: S.input,
           value: busca,
@@ -2704,6 +2723,102 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
           onChange: (e) => setBusca(e.target.value),
         }),
       ),
+      Array.isArray(duplicadas) &&
+        h(
+          "div",
+          { class: "painel-fundo-folha", style: S.overlay, onClick: () => setDuplicadas(null) },
+          h(
+            "div",
+            {
+              class: "painel-folha",
+              style: S.sheet,
+              onClick: (e) => e.stopPropagation(),
+              role: "dialog",
+              "aria-label": "Cadastros repetidos",
+            },
+            h(
+              "div",
+              { style: S.sheetHead },
+              h("span", { style: S.sheetTitle }, "Cadastros repetidos"),
+              h("button", { style: S.linkBtn, onClick: () => setDuplicadas(null) }, "Fechar"),
+            ),
+            h(
+              "div",
+              { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+              duplicadas.length === 0
+                ? h(
+                    "p",
+                    { style: { fontSize: 15, color: t.inkSoft } },
+                    "Nenhum cadastro parecido com outro. Tudo certo.",
+                  )
+                : h(
+                    Fragment,
+                    null,
+                    h(
+                      "p",
+                      { style: { fontSize: 14, color: t.inkSoft, lineHeight: 1.5, marginTop: 4 } },
+                      "Confira se é a mesma pessoa e escolha qual cadastro fica. Do outro passam as compras, os fretes, o e-mail, o CPF, o endereço e a senha. Não dá para desfazer.",
+                    ),
+                    duplicadas.map((p) =>
+                      h(
+                        "div",
+                        { key: `${p.a.id}|${p.b.id}`, style: { ...S.histBox, textAlign: "left", marginTop: 12 } },
+                        h(
+                          "div",
+                          { style: { fontSize: 12.5, color: t.amber, marginBottom: 6 } },
+                          [...new Set(p.motivos)].join(", "),
+                        ),
+                        [p.a, p.b].map((x) =>
+                          h(
+                            "div",
+                            { key: x.id, style: { fontSize: 14.5, color: t.ink, padding: "3px 0" } },
+                            h("strong", { style: { fontWeight: 500 } }, x.nome),
+                            h(
+                              "span",
+                              { style: { color: t.inkSoft } },
+                              [x.whatsapp, x.instagram && `@${x.instagram}`]
+                                .filter(Boolean)
+                                .map((v) => ` · ${v}`)
+                                .join(""),
+                            ),
+                          ),
+                        ),
+                        h(
+                          "div",
+                          { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 } },
+                          [
+                            [p.b, p.a],
+                            [p.a, p.b],
+                          ].map(([de, para]) =>
+                            h(
+                              "button",
+                              {
+                                key: para.id,
+                                style: {
+                                  ...S.ctaGhost,
+                                  width: "auto",
+                                  marginTop: 0,
+                                  padding: "9px 12px",
+                                  fontSize: 14,
+                                },
+                                onClick: async () => {
+                                  if (!window.confirm(`Juntar ${de.nome} em ${para.nome}? Não dá para desfazer.`))
+                                    return;
+                                  await onMesclar(de.id, para.id);
+                                  verDuplicadas();
+                                },
+                              },
+                              "Ficar com ",
+                              para.nome,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+            ),
+          ),
+        ),
       h(
         "main",
         { style: { ...S.list, paddingTop: 14 } },
@@ -5339,6 +5454,16 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       const de = data.clientes.find((c) => c.id === deId);
       const para = data.clientes.find((c) => c.id === paraId);
       if (!de || !para) return;
+      if (estado.usuario && estado.usuario.papel === "dono") {
+        try {
+          await cliente.perfis.juntar(deId, paraId);
+          await cliente.sincronizar();
+          flash(`${de.nome} foi juntada em ${para.nome}`);
+        } catch (e) {
+          flash(e.message || "Não consegui juntar agora. Confira a internet e tente de novo.");
+        }
+        return;
+      }
       const ops = [];
       data.vendas.forEach((v) => {
         const naFila = (v.fila || []).some((f) => f.clienteId === deId);

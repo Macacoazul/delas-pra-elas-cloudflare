@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f0932d431931492b",
+    etag: "400d67d4c0c7ca46",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -733,6 +733,8 @@ export default {
       salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
       importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
       apagar: (clienteId) => pedirLogada("POST", "/api/admin/apagarCliente", { clienteId }),
+      juntar: (de, para) => pedirLogada("POST", "/api/admin/juntarClientes", { de, para }),
+      duplicadas: () => pedirLogada("POST", "/api/admin/clientesDuplicadas", {}),
       zerarSenha: (clienteId) => pedirLogada("POST", "/api/admin/zerarSenhaCliente", { clienteId }),
     };
     async function foto(idDaVenda) {
@@ -1448,6 +1450,35 @@ Beijo 🍀♥️😘\`;
 
   // app/mensagens.js
   var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
+  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
+  function agruparPorCliente(vendasDoDia, clientePorId) {
+    const mapa = /* @__PURE__ */ new Map();
+    vendasDoDia.forEach((v) => {
+      if (!mapa.has(v.clienteId)) mapa.set(v.clienteId, []);
+      mapa.get(v.clienteId).push(v);
+    });
+    return [...mapa.entries()]
+      .map(([id, vs]) => {
+        const total = soma(vs);
+        return {
+          cliente: clientePorId[id],
+          vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
+          total,
+          falta: total - somaPaga(vs),
+          ultima: Math.max(...vs.map((v) => v.criadaEm)),
+        };
+      })
+      .sort((a, b) => b.ultima - a.ultima);
+  }
+  function mensagemDaLive(grupo, dia, config) {
+    const cfg = config || CONFIG_PADRAO;
+    const ordem = [...grupo.vendas].reverse();
+    const falta = grupo.total - somaPaga(ordem);
+    const vals = { nome: grupo.cliente.nome, data: dataCurta(dia), total: brl(grupo.total), apagar: brl(falta) };
+    const corpo =
+      ordem.map((v) => itemLinha(v, false)).join("\\n") +
+      \`
+
 `,
   },
 };

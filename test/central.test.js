@@ -474,3 +474,31 @@ test('apagar cliente (dona): some ficha, dados, e-mail de entrada e senha; com c
   const entrar = await navegador().pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'tina@exemplo.com', senha: 'senha-tina-1' } });
   assert.equal(entrar.status, 401);
 });
+
+test('juntar cadastros: compras, filas, fretes, dados de entrega, e-mail e senha passam para quem fica', async () => {
+  // "de": cadastro da planilha (e-mail, CPF, endereço e senha); "para": cadastro feito na live, com compras
+  await novaCliente('clienteJunDe', 'tania@exemplo.com', [['vjd1', { peca: 'Bolsa', valor: 50 }]]);
+  eco.banco.gravar('clientes/clienteJunPara', { nome: 'Tânia', whatsapp: '', preExistente: false, criadaEm: '2026-12-15' });
+  eco.banco.gravar('vendas/vjp1', { data: '2026-12-15', clienteId: 'clienteJunPara', criadaEm: 1, pago: false, peca: 'Saia', valor: 30, fila: [] });
+  eco.banco.gravar('vendas/vjf1', { data: '2026-12-15', clienteId: 'outraQualquer', criadaEm: 1, pago: false, peca: 'Top', valor: 20, fila: [{ nome: 'Cliente', clienteId: 'clienteJunDe' }] });
+  const n = navegador();
+  await n.pedir('POST', '/api/cliente/primeiro-acesso', { corpo: { identificador: 'tania@exemplo.com', cpf: CPF_CLIENTE, senha: 'senha-tania-1' } });
+  const dup = await dona.admin('clientesDuplicadas', {});
+  assert.equal(dup.status, 200);
+  const r = await dona.admin('juntarClientes', { de: 'clienteJunDe', para: 'clienteJunPara' });
+  assert.equal(r.status, 200, r.texto);
+  assert.equal(eco.banco.ler('vendas/vjd1').clienteId, 'clienteJunPara');
+  assert.equal(eco.banco.ler('vendas/vjf1').fila[0].clienteId, 'clienteJunPara');
+  assert.equal(eco.banco.ler('clientes/clienteJunPara').whatsapp, '47999990000');
+  assert.ok(!eco.banco.ler('clientes/clienteJunDe'));
+  const perfil = await Perfis.lerPerfil(ctxDeTeste(), 'clienteJunPara');
+  assert.equal(perfil.email, 'tania@exemplo.com');
+  assert.equal(perfil.cpf, CPF_CLIENTE);
+  assert.equal(perfil.endereco.rua, 'Avenida Paulista');
+  // ela entra com a senha de sempre e vê as compras dos dois cadastros
+  const m = navegador();
+  const e = await m.pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'tania@exemplo.com', senha: 'senha-tania-1' } });
+  assert.equal(e.status, 200, e.texto);
+  const p = await m.pedir('GET', '/api/cliente/painel');
+  assert.deepEqual(p.json.pecas.map((x) => x.id).sort(), ['vjd1', 'vjp1']);
+});

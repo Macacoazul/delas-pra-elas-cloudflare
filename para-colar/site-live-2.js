@@ -12,39 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f0932d431931492b",
+    etag: "400d67d4c0c7ca46",
     parte: 2,
     de: 4,
-    corpo: `  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
-  function agruparPorCliente(vendasDoDia, clientePorId) {
-    const mapa = /* @__PURE__ */ new Map();
-    vendasDoDia.forEach((v) => {
-      if (!mapa.has(v.clienteId)) mapa.set(v.clienteId, []);
-      mapa.get(v.clienteId).push(v);
-    });
-    return [...mapa.entries()]
-      .map(([id, vs]) => {
-        const total = soma(vs);
-        return {
-          cliente: clientePorId[id],
-          vendas: [...vs].sort((a, b) => b.criadaEm - a.criadaEm),
-          total,
-          falta: total - somaPaga(vs),
-          ultima: Math.max(...vs.map((v) => v.criadaEm)),
-        };
-      })
-      .sort((a, b) => b.ultima - a.ultima);
-  }
-  function mensagemDaLive(grupo, dia, config) {
-    const cfg = config || CONFIG_PADRAO;
-    const ordem = [...grupo.vendas].reverse();
-    const falta = grupo.total - somaPaga(ordem);
-    const vals = { nome: grupo.cliente.nome, data: dataCurta(dia), total: brl(grupo.total), apagar: brl(falta) };
-    const corpo =
-      ordem.map((v) => itemLinha(v, false)).join("\\n") +
-      \`
-
-*Valor total: \${brl(grupo.total)}*
+    corpo: `*Valor total: \${brl(grupo.total)}*
 *Valor a pagar: \${brl(falta)}*\`;
     return [preencher(cfg.abertura, vals).trim(), corpo, preencher(cfg.fechamento, vals).trim()]
       .filter(Boolean)
@@ -1196,6 +1167,16 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
       };
     }, [perfis]);
     const [form, setForm] = useState(null);
+    const [duplicadas, setDuplicadas] = useState(null);
+    const verDuplicadas = async () => {
+      setDuplicadas("carregando");
+      try {
+        setDuplicadas(await perfis.duplicadas());
+      } catch (e) {
+        onFlash(e.message || "Não consegui procurar agora.");
+        setDuplicadas(null);
+      }
+    };
     const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: "", fila: 0 };
     const enriquecidas = useMemo(() => {
       const st3 = {};
@@ -1280,6 +1261,13 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
             ? \`\${dateLabel(dia)} · \${brl(somaDia)}\`
             : \`\${data.clientes.length} \${data.clientes.length === 1 ? "cliente cadastrada" : "clientes cadastradas"}\`,
         ),
+        perfis &&
+          onMesclar &&
+          h(
+            "button",
+            { style: { ...S.linkBtn, color: t.rose, padding: "0 0 10px" }, onClick: verDuplicadas },
+            duplicadas === "carregando" ? "Procurando cadastros repetidos…" : "Procurar cadastros repetidos",
+          ),
         h("input", {
           style: S.input,
           value: busca,
@@ -1288,6 +1276,102 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
           onChange: (e) => setBusca(e.target.value),
         }),
       ),
+      Array.isArray(duplicadas) &&
+        h(
+          "div",
+          { class: "painel-fundo-folha", style: S.overlay, onClick: () => setDuplicadas(null) },
+          h(
+            "div",
+            {
+              class: "painel-folha",
+              style: S.sheet,
+              onClick: (e) => e.stopPropagation(),
+              role: "dialog",
+              "aria-label": "Cadastros repetidos",
+            },
+            h(
+              "div",
+              { style: S.sheetHead },
+              h("span", { style: S.sheetTitle }, "Cadastros repetidos"),
+              h("button", { style: S.linkBtn, onClick: () => setDuplicadas(null) }, "Fechar"),
+            ),
+            h(
+              "div",
+              { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+              duplicadas.length === 0
+                ? h(
+                    "p",
+                    { style: { fontSize: 15, color: t.inkSoft } },
+                    "Nenhum cadastro parecido com outro. Tudo certo.",
+                  )
+                : h(
+                    Fragment,
+                    null,
+                    h(
+                      "p",
+                      { style: { fontSize: 14, color: t.inkSoft, lineHeight: 1.5, marginTop: 4 } },
+                      "Confira se é a mesma pessoa e escolha qual cadastro fica. Do outro passam as compras, os fretes, o e-mail, o CPF, o endereço e a senha. Não dá para desfazer.",
+                    ),
+                    duplicadas.map((p) =>
+                      h(
+                        "div",
+                        { key: \`\${p.a.id}|\${p.b.id}\`, style: { ...S.histBox, textAlign: "left", marginTop: 12 } },
+                        h(
+                          "div",
+                          { style: { fontSize: 12.5, color: t.amber, marginBottom: 6 } },
+                          [...new Set(p.motivos)].join(", "),
+                        ),
+                        [p.a, p.b].map((x) =>
+                          h(
+                            "div",
+                            { key: x.id, style: { fontSize: 14.5, color: t.ink, padding: "3px 0" } },
+                            h("strong", { style: { fontWeight: 500 } }, x.nome),
+                            h(
+                              "span",
+                              { style: { color: t.inkSoft } },
+                              [x.whatsapp, x.instagram && \`@\${x.instagram}\`]
+                                .filter(Boolean)
+                                .map((v) => \` · \${v}\`)
+                                .join(""),
+                            ),
+                          ),
+                        ),
+                        h(
+                          "div",
+                          { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 } },
+                          [
+                            [p.b, p.a],
+                            [p.a, p.b],
+                          ].map(([de, para]) =>
+                            h(
+                              "button",
+                              {
+                                key: para.id,
+                                style: {
+                                  ...S.ctaGhost,
+                                  width: "auto",
+                                  marginTop: 0,
+                                  padding: "9px 12px",
+                                  fontSize: 14,
+                                },
+                                onClick: async () => {
+                                  if (!window.confirm(\`Juntar \${de.nome} em \${para.nome}? Não dá para desfazer.\`))
+                                    return;
+                                  await onMesclar(de.id, para.id);
+                                  verDuplicadas();
+                                },
+                              },
+                              "Ficar com ",
+                              para.nome,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+            ),
+          ),
+        ),
       h(
         "main",
         { style: { ...S.list, paddingTop: 14 } },
@@ -1395,59 +1479,6 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
               setForm({ ...x, id, recemCriada: true });
             }
           },
-          onApagado: () => {
-            onFlash("Cliente apagada");
-            setForm(null);
-          },
-        }),
-    );
-  }
-  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
-    const [apagando, setApagando] = useState("nao");
-    const [erroApagar, setErroApagar] = useState("");
-    const apagar = async () => {
-      setApagando("ocupado");
-      setErroApagar("");
-      try {
-        await perfis.apagar(c.id);
-        onApagado();
-      } catch (e) {
-        setErroApagar(e.message || "Não consegui apagar.");
-        setApagando("nao");
-      }
-    };
-    const [nome, setNome] = useState(c.nome || "");
-    const [wpp, setWpp] = useState(c.whatsapp || "");
-    const [insta, setInsta] = useState(c.instagram || "");
-    const [pre, setPre] = useState(c.preExistente !== false);
-    const [mesclando, setMesclando] = useState(false);
-    const [buscaM, setBuscaM] = useState("");
-    const [alvo, setAlvo] = useState(null);
-    const editando = !!c.id;
-    const candidatas = useMemo(() => {
-      if (!clientes) return [];
-      const q = norm(buscaM);
-      return clientes.filter((x) => x.id !== c.id && (!q || norm(x.nome).includes(q))).slice(0, 6);
-    }, [clientes, buscaM, c.id]);
-    if (mesclando) {
-      return h(
-        "div",
-        { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
-        h(
-          "div",
-          { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
-          h(
-            "div",
-            { style: S.sheetHead },
-            h("span", { style: S.sheetTitle }, "Juntar cadastros"),
-            h("button", { style: S.linkBtn, onClick: () => setMesclando(false) }, "Voltar"),
-          ),
-          h(
-            "div",
-            { style: { padding: "4px 20px 20px", overflowY: "auto" } },
-            alvo
-              ? h(
-                  Fragment,
 `,
   },
 };

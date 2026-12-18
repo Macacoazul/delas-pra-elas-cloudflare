@@ -555,6 +555,8 @@ export function criarCliente({
     salvar: (clienteId, perfil) => pedirLogada('POST', '/api/admin/salvarPerfilCliente', { clienteId, perfil }),
     importarPendentes: () => pedirLogada('POST', '/api/admin/importarClientes', {}),
     apagar: (clienteId) => pedirLogada('POST', '/api/admin/apagarCliente', { clienteId }),
+    juntar: (de, para) => pedirLogada('POST', '/api/admin/juntarClientes', { de, para }),
+    duplicadas: () => pedirLogada('POST', '/api/admin/clientesDuplicadas', {}),
     zerarSenha: (clienteId) => pedirLogada('POST', '/api/admin/zerarSenhaCliente', { clienteId }),
   };
 

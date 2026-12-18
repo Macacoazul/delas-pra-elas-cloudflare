@@ -342,6 +342,18 @@ function App({ cliente }) {
     const para = data.clientes.find((c) => c.id === paraId);
     if (!de || !para) return;
 
+    // A dona junta pelo servidor: além das compras, passam os fretes, o e-mail, CPF, endereço e a senha da área da cliente.
+    if (estado.usuario && estado.usuario.papel === 'dono') {
+      try {
+        await cliente.perfis.juntar(deId, paraId);
+        await cliente.sincronizar();
+        flash(`${de.nome} foi juntada em ${para.nome}`);
+      } catch (e) {
+        flash(e.message || 'Não consegui juntar agora. Confira a internet e tente de novo.');
+      }
+      return;
+    }
+
     const ops = [];
     data.vendas.forEach((v) => {
       const naFila = (v.fila || []).some((f) => f.clienteId === deId);

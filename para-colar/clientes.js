@@ -174,6 +174,99 @@ async function apagarCliente(ctx, clienteId) {
 }
 
 /**
+ * Junta dois cadastros da mesma pessoa: tudo de `deId` passa para `paraId` e `deId` deixa de existir.
+ *  - compras (e as filas de espera), fretes;
+ *  - dados de entrega: o que estiver vazio em `para` é preenchido com o de `de`;
+ *  - WhatsApp e Instagram: ficam os de `para`, ou os de `de` se `para` não tiver;
+ *  - entrada na área da cliente: os e-mails de `de` passam a abrir `para`; a senha de `para` fica (ou a de `de`, se só ela tinha).
+ */
+async function juntarClientes(ctx, deId, paraId) {
+  if (deId === paraId) throw new ErroNegocio('mesma_cliente', 'Escolha outra cliente para juntar.');
+  const [fde, fpara] = await Promise.all([ctx.db.doc(`clientes/${deId}`).get(), ctx.db.doc(`clientes/${paraId}`).get()]);
+  if (!fde.exists || !fpara.exists) throw new ErroNegocio('nao_encontrada', 'Uma das clientes já não existe. Atualize a lista.', 404);
+  const de = fde.data();
+  const para = fpara.data();
+
+  // compras e filas
+  const vendas = await ctx.db.collection('vendas').get();
+  let movidas = 0;
+  for (const d of vendas.docs) {
+    const v = d.data() || {};
+    const naFila = Array.isArray(v.fila) && v.fila.some((f) => f && f.clienteId === deId);
+    if (v.clienteId !== deId && !naFila) continue;
+    const fila = [];
+    for (const f of Array.isArray(v.fila) ? v.fila : []) {
+      const id = f.clienteId === deId ? paraId : f.clienteId;
+      if (!fila.some((x) => x.clienteId === id)) fila.push({ nome: id === paraId ? para.nome : f.nome, clienteId: id });
+    }
+    await ctx.db.doc(`vendas/${d.id}`).set({ clienteId: v.clienteId === deId ? paraId : v.clienteId, fila }, { merge: true });
+    movidas += 1;
+  }
+  // fretes
+  const fretes = await ctx.db.collection('fretes').where('clienteId', '==', deId).get();
+  for (const d of fretes.docs) await ctx.db.doc(`fretes/${d.id}`).set({ clienteId: paraId, clienteNome: para.nome }, { merge: true });
+
+  // dados de entrega: preenche o que falta
+  const [pde, ppara] = await Promise.all([lerPerfil(ctx, deId), lerPerfil(ctx, paraId)]);
+  const endPara = Object.values(ppara.endereco).some(Boolean) ? ppara.endereco : pde.endereco;
+  const juntos = { email: ppara.email || pde.email, cpf: ppara.cpf || pde.cpf, endereco: endPara };
+  // tira o índice de e-mail de `de` antes de gravar em `para` (senão o e-mail "já é de outra cliente")
+  if (pde.email) {
+    for (const k of [await chaveDoEmail(ctx, pde.email), await chaveAntiga(ctx, pde.email)]) {
+      const s = await ctx.db.doc(`clientes_login/${k}`).get();
+      if (s.exists && s.data().clienteId === deId) await ctx.db.doc(`clientes_login/${k}`).delete();
+    }
+  }
+  await salvarPerfil(ctx, paraId, juntos);
+  // o outro e-mail (de `de`, quando `para` já tinha o dela) também abre `para`
+  if (pde.email && ppara.email && emailCanonico(pde.email) !== emailCanonico(ppara.email)) {
+    const k = await chaveDoEmail(ctx, pde.email);
+    const s = await ctx.db.doc(`clientes_login/${k}`).get();
+    if (!s.exists) await ctx.db.doc(`clientes_login/${k}`).set({ clienteId: paraId });
+  }
+  // senha
+  const [sde, spara] = await Promise.all([ctx.db.doc(`clientes_senha/${deId}`).get(), ctx.db.doc(`clientes_senha/${paraId}`).get()]);
+  if (sde.exists && !spara.exists) await ctx.db.doc(`clientes_senha/${paraId}`).set(sde.data());
+
+  // ficha
+  await ctx.db.doc(`clientes/${paraId}`).set(
+    { whatsapp: para.whatsapp || de.whatsapp || '', instagram: para.instagram || de.instagram || '', preExistente: !!(para.preExistente || de.preExistente) },
+    { merge: true },
+  );
+  if (sde.exists) await ctx.db.doc(`clientes_senha/${deId}`).delete();
+  await ctx.db.doc(`clientes_privado/${deId}`).delete();
+  await ctx.db.doc(`clientes/${deId}`).delete();
+  return { ok: true, vendas: movidas, fretes: fretes.docs.length };
+}
+
+/** Possíveis cadastros repetidos: mesmo nome, mesmo WhatsApp (8 últimos números) ou mesmo Instagram. */
+async function possiveisDuplicadas(ctx) {
+  const todas = (await ctx.db.collection('clientes').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const nomeN = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const chaves = (c) => [
+    nomeN(c.nome) && `n:${nomeN(c.nome)}`,
+    U.digitos(c.whatsapp).length >= 8 && `w:${U.digitos(c.whatsapp).slice(-8)}`,
+    c.instagram && `i:${String(c.instagram).replace(/^@/, '').toLowerCase()}`,
+  ].filter(Boolean);
+  const grupos = new Map();
+  for (const c of todas) for (const k of chaves(c)) grupos.set(k, [...(grupos.get(k) || []), c]);
+  const pares = new Map();
+  for (const [k, lista] of grupos) {
+    if (lista.length < 2) continue;
+    for (let i = 0; i < lista.length; i += 1) {
+      for (let j = i + 1; j < lista.length; j += 1) {
+        const [a, b] = [lista[i], lista[j]].sort((x, y) => x.id.localeCompare(y.id));
+        const id = `${a.id}|${b.id}`;
+        const p = pares.get(id) || { a: { id: a.id, nome: a.nome, whatsapp: a.whatsapp || '', instagram: a.instagram || '' }, b: { id: b.id, nome: b.nome, whatsapp: b.whatsapp || '', instagram: b.instagram || '' }, motivos: [] };
+        p.motivos.push(k[0] === 'n' ? 'mesmo nome' : k[0] === 'w' ? 'mesmo WhatsApp' : 'mesmo Instagram');
+        pares.set(id, p);
+      }
+    }
+  }
+  return [...pares.values()].slice(0, 50);
+}
+
+/**
  * Cliente dona deste e-mail: { clienteId, chave } (a chave do índice, que a sessão guarda) ou null.
  * Procura pela forma canônica e, se não achar, pela chave da versão anterior.
  */
@@ -265,7 +358,7 @@ async function processarImportacao(ctx) {
   return { ...r, restantes: resto.docs.length ? 1 : 0 };
 }
 
-return { normalizarEmail, emailValido, emailCanonico, chaveDoEmail, limparPerfil, lerPerfil, salvarPerfil, apagarCliente, acharLogin, clientePorEmail, linhaDaPlanilha, processarImportacao };
+return { normalizarEmail, emailValido, emailCanonico, chaveDoEmail, limparPerfil, lerPerfil, salvarPerfil, apagarCliente, juntarClientes, possiveisDuplicadas, acharLogin, clientePorEmail, linhaDaPlanilha, processarImportacao };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────

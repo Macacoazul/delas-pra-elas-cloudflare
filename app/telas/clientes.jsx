@@ -32,6 +32,17 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
     };
   }, [perfis]); // só quando a aba abre (onFlash muda a cada render)
   const [form, setForm] = useState(null);
+  const [duplicadas, setDuplicadas] = useState(null); // null | 'carregando' | [{a,b,motivos}]
+
+  const verDuplicadas = async () => {
+    setDuplicadas('carregando');
+    try {
+      setDuplicadas(await perfis.duplicadas());
+    } catch (e) {
+      onFlash(e.message || 'Não consegui procurar agora.');
+      setDuplicadas(null);
+    }
+  };
 
   const vazio = { total: 0, pecas: 0, totalDia: 0, pecasDia: 0, pendenteDia: 0, ultima: '', fila: 0 };
 
@@ -103,6 +114,11 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
             : `${data.clientes.length} ${data.clientes.length === 1 ? 'cliente cadastrada' : 'clientes cadastradas'}`}
         </div>
 
+        {perfis && onMesclar && (
+          <button style={{ ...S.linkBtn, color: t.rose, padding: '0 0 10px' }} onClick={verDuplicadas}>
+            {duplicadas === 'carregando' ? 'Procurando cadastros repetidos…' : 'Procurar cadastros repetidos'}
+          </button>
+        )}
         <input
           style={S.input}
           value={busca}
@@ -111,6 +127,59 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
           onChange={(e) => setBusca(e.target.value)}
         />
       </div>
+
+      {Array.isArray(duplicadas) && (
+        <div class="painel-fundo-folha" style={S.overlay} onClick={() => setDuplicadas(null)}>
+          <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Cadastros repetidos">
+            <div style={S.sheetHead}>
+              <span style={S.sheetTitle}>Cadastros repetidos</span>
+              <button style={S.linkBtn} onClick={() => setDuplicadas(null)}>
+                Fechar
+              </button>
+            </div>
+            <div style={{ padding: '4px 20px 24px', overflowY: 'auto' }}>
+              {duplicadas.length === 0 ? (
+                <p style={{ fontSize: 15, color: t.inkSoft }}>Nenhum cadastro parecido com outro. Tudo certo.</p>
+              ) : (
+                <>
+                  <p style={{ fontSize: 14, color: t.inkSoft, lineHeight: 1.5, marginTop: 4 }}>
+                    Confira se é a mesma pessoa e escolha qual cadastro fica. Do outro passam as compras, os fretes, o e-mail, o CPF, o endereço e a senha. Não dá para desfazer.
+                  </p>
+                  {duplicadas.map((p) => (
+                    <div key={`${p.a.id}|${p.b.id}`} style={{ ...S.histBox, textAlign: 'left', marginTop: 12 }}>
+                      <div style={{ fontSize: 12.5, color: t.amber, marginBottom: 6 }}>{[...new Set(p.motivos)].join(', ')}</div>
+                      {[p.a, p.b].map((x) => (
+                        <div key={x.id} style={{ fontSize: 14.5, color: t.ink, padding: '3px 0' }}>
+                          <strong style={{ fontWeight: 500 }}>{x.nome}</strong>
+                          <span style={{ color: t.inkSoft }}>{[x.whatsapp, x.instagram && `@${x.instagram}`].filter(Boolean).map((v) => ` · ${v}`).join('')}</span>
+                        </div>
+                      ))}
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                        {[
+                          [p.b, p.a],
+                          [p.a, p.b],
+                        ].map(([de, para]) => (
+                          <button
+                            key={para.id}
+                            style={{ ...S.ctaGhost, width: 'auto', marginTop: 0, padding: '9px 12px', fontSize: 14 }}
+                            onClick={async () => {
+                              if (!window.confirm(`Juntar ${de.nome} em ${para.nome}? Não dá para desfazer.`)) return;
+                              await onMesclar(de.id, para.id);
+                              verDuplicadas();
+                            }}
+                          >
+                            Ficar com {para.nome}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <main style={{ ...S.list, paddingTop: 14 }}>
         {enriquecidas.length === 0 ? (
