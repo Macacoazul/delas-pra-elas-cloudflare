@@ -4,6 +4,7 @@
  *   app/biblioteca.js          ->  site/biblioteca.js   a biblioteca de telas (Preact), minificada como a oficial
  *   app/app.jsx                ->  site/app.js          o app da live
  *   app/fretes/fretes.jsx      ->  site/fretes.js       a tela de Fretes (só a dona)
+ *   app/central/central.jsx    ->  site/central.js      a Minha central (área da cliente)
  *
  * O que sai daqui é JavaScript comum, legível (sem minificar), sem nenhuma dependência de fora: o navegador só precisa
  * de biblioteca.js + o arquivo da tela. Rode com `npm run site`.
@@ -48,6 +49,7 @@ export async function construirSite({ raiz = raizDoProjeto, saida = path.join(ra
   const telas = [
     ['app', 'app/app.jsx', 'app.js', 'o app da live'],
     ['fretes', 'app/fretes/fretes.jsx', 'fretes.js', 'a tela de Fretes'],
+    ['central', 'app/central/central.jsx', 'central.js', 'a Minha central (área da cliente)'],
   ].filter(([, entrada]) => fs.existsSync(aqui(entrada)));
 
   const trabalhos = [

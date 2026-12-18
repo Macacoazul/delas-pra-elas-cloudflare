@@ -27,9 +27,9 @@ async function listarFretes(ctx, _u, d) {
 }
 
 async function salvarAjustes(ctx, _u, d) {
-  // A tela de Ajustes não mexe nos pontos de postagem: eles ficam como estavam.
+  // A tela de Ajustes não mexe nos pontos de postagem: eles ficam como estavam. A área das clientes só muda se vier junto.
   const atual = await lerConfig(ctx);
-  const limpo = normalizarConfig({ ...(d || {}), agencias: atual.agencias });
+  const limpo = normalizarConfig({ ...(d || {}), agencias: atual.agencias, central: d && d.central !== undefined ? d.central : atual.central });
   await ctx.db.doc('ajustes/frete').set(limpo);
   return limpo;
 }

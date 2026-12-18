@@ -4,6 +4,7 @@
  *   /                       o app da live (login da equipe, clientes, vendas, calendário)
  *   /fretes.html            a tela de Fretes (só a dona)
  *   /f/<código>             a página que a cliente abre para escolher o frete e pagar
+ *   /minha-central          a área da cliente (entra com código por e-mail ou Google; vê compras, fretes e rastreio)
  *   /api/...                a API (veja a tabela em rotas.js: cada rota diz quem pode chamar)
  *   a cada 30 minutos       rotina: confere os Pix pendentes e atualiza o rastreio
  *
@@ -14,6 +15,7 @@ import { lerConfiguracao } from './config.js';
 import { criarSite } from './site.js';
 import { BancoD1, prepararEsquema } from './banco-d1.js';
 import { usuarioDaSessao, cookieDeSessao, cookieDeSaida, limparLimites } from './acesso.js';
+import { clienteDaSessao } from './login-cliente.js';
 import { achar } from './rotas.js';
 import { rotina } from './fretes.js';
 import { processarImportacao } from './perfis.js';
@@ -44,10 +46,26 @@ const log = {
 };
 
 /* ── respostas ── */
-/** @param {{http:number,corpo?:object,texto?:string,sessao?:{token?:string,sair?:boolean}}} r */
+/** Set-Cookie de um cookie pedido por uma rota: sempre HttpOnly; Secure sempre que o site estiver em https. */
+function linhaDeCookie(c, seguro) {
+  const sameSite = c.sameSite === 'Lax' ? 'Lax' : 'Strict';
+  return `${c.nome}=${c.valor}; Path=${c.caminho || '/'}; HttpOnly; SameSite=${sameSite}; Max-Age=${Math.max(0, Math.floor(c.maxAge || 0))}${seguro ? '; Secure' : ''}`;
+}
+
+/**
+ * @param {{http:number,corpo?:object,texto?:string,sessao?:{token?:string,sair?:boolean},
+ *          cookies?:{nome:string,valor:string,maxAge:number,sameSite?:string,caminho?:string}[], redirecionar?:string}} r
+ */
 function resposta(r, seguro, extra = {}) {
   const cabecalhos = new Headers({ ...CABECALHOS_DA_API, ...extra });
   if (r.sessao) cabecalhos.append('Set-Cookie', r.sessao.sair ? cookieDeSaida(seguro) : cookieDeSessao(r.sessao.token, seguro));
+  for (const c of r.cookies || []) cabecalhos.append('Set-Cookie', linhaDeCookie(c, seguro));
+  if (r.redirecionar) {
+    // só para a própria página da central ou para o Google (os endereços são montados no servidor, nunca vêm do pedido)
+    cabecalhos.set('Location', r.redirecionar);
+    cabecalhos.set('Referrer-Policy', 'no-referrer');
+    return new Response(null, { status: r.http || 302, headers: cabecalhos });
+  }
   return new Response(r.texto !== undefined ? r.texto : JSON.stringify(r.corpo), { status: r.http, headers: cabecalhos });
 }
 const falha = (http, codigo, mensagem, extra) => resposta({ http, corpo: { erro: mensagem, codigo } }, true, extra);
@@ -67,7 +85,7 @@ function montarContexto(cfg, agora) {
     senhaDeInstalacao: cfg.senhaDeInstalacao,
     fetch: buscar,
     now: agora,
-    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, asaasSandbox: cfg.enderecos.asaasSandbox, asaasProducao: cfg.enderecos.asaasProducao, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao },
+    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, asaasSandbox: cfg.enderecos.asaasSandbox, asaasProducao: cfg.enderecos.asaasProducao, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao, resend: cfg.enderecos.resend, googleToken: cfg.enderecos.googleToken },
     log,
     dormir: (ms) => new Promise((r) => setTimeout(r, ms)),
     limiteRotina: cfg.limiteDaRotina,
@@ -149,7 +167,11 @@ async function api(request, cfg, url, site, agora) {
   await prepararEsquema(cfg.d1);
 
   let eu = null;
-  if (rota.acesso !== 'publica') {
+  let cliente = null;
+  if (rota.acesso === 'cliente') {
+    cliente = await clienteDaSessao(ctx, request.headers.get('cookie'));
+    if (!cliente) return falha(401, 'cliente_nao_autenticada', 'Entre de novo na sua central.');
+  } else if (rota.acesso !== 'publica') {
     eu = await usuarioDaSessao(ctx, request.headers.get('cookie'));
     if (!eu && (rota.acesso === 'sessao' || rota.acesso === 'dono')) return falha(401, 'nao_autenticado', 'Entre com o seu e-mail e senha.');
     if (rota.acesso === 'dono' && eu.papel !== 'dono') return falha(403, 'sem_permissao', 'Só a dona pode fazer isso.');
@@ -166,12 +188,18 @@ async function api(request, cfg, url, site, agora) {
     corpo: lido.corpo,
     cabecalhos: Object.fromEntries(request.headers),
     ip: request.headers.get('cf-connecting-ip') || '',
+    origem: url.origin,
     eu,
+    cliente,
   };
   try {
     return resposta(await rota.fazer(ctx, pedido), seguro);
   } catch (e) {
-    if (e instanceof ErroNegocio) return resposta({ http: e.http || 400, corpo: { erro: e.message, codigo: e.codigo } }, seguro);
+    if (e instanceof ErroNegocio) {
+      const corpo = { erro: e.message, codigo: e.codigo };
+      if (e.extra && typeof e.extra === 'object') corpo.extra = e.extra;
+      return resposta({ http: e.http || 400, corpo }, seguro);
+    }
     throw e;
   }
 }
@@ -218,6 +246,7 @@ export function criarServidor({ arquivos, agora = () => Date.now() } = {}) {
         const url = new URL(request.url);
         if (url.pathname.startsWith('/api/')) return await api(request, cfg, url, site, agora);
         if (ehLinkDeFrete(url.pathname)) return await site.servir(request, '/frete.html');
+        if (url.pathname === '/minha-central' || url.pathname === '/minha-central/') return await site.servir(request, '/central.html');
         return await site.servir(request, url.pathname);
       } catch (e) {
         log.error('Erro não tratado', { motivo: String((e && e.message) || e) });

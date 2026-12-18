@@ -10,7 +10,7 @@
  *   ROTINA_LIMITE            quantos fretes a rotina confere por execução (1 a 40; padrão 20).
  *   ENDERECOS_DE_TESTE       só para testes automáticos; só aceita endereços da própria máquina (loopback).
  */
-const CHAVES_DE_TESTE = ['viacep', 'mp', 'asaasSandbox', 'asaasProducao', 'meSandbox', 'meProducao'];
+const CHAVES_DE_TESTE = ['viacep', 'mp', 'asaasSandbox', 'asaasProducao', 'meSandbox', 'meProducao', 'resend', 'googleToken'];
 const SEGREDO_MINIMO = 20;
 
 /** Só http://127.0.0.1, localhost e [::1]: um endereço de teste jamais pode apontar para a internet. */

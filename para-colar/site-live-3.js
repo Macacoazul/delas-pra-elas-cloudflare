@@ -12,10 +12,22 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "402b51ae3b0ec323",
+    etag: "8891101190c30eba",
     parte: 3,
     de: 4,
-    corpo: `          ),
+    corpo: `              style: { ...S.segBtn, ...(escopo === "dia" ? S.segOnEscopo : {}) },
+              onClick: () => setEscopo("dia"),
+            },
+            "Do dia",
+          ),
+          h(
+            "button",
+            {
+              style: { ...S.segBtn, ...(escopo === "sempre" ? S.segOnEscopo : {}) },
+              onClick: () => setEscopo("sempre"),
+            },
+            "Todas",
+          ),
         ),
         h(
           "div",
@@ -259,7 +271,7 @@ export default {
             h(
               "div",
               { style: S.histBox },
-              h("div", { style: { fontFamily: display, fontSize: 26, color: t.ink } }, brl(c.total)),
+              h("div", { style: { fontFamily: display, fontWeight: 600, fontSize: 30, color: t.ink } }, brl(c.total)),
               h(
                 "div",
                 { style: { fontSize: 13, color: t.inkSoft, marginTop: 4, lineHeight: 1.5 } },
@@ -842,7 +854,7 @@ export default {
       padding: "10px 8px",
       textAlign: "center",
     },
-    valor: { fontFamily: display, fontSize: 18, color: t.ink },
+    valor: { fontFamily: display, fontWeight: 600, fontSize: 21, color: t.ink },
     rotulo: { fontSize: 12, color: t.inkSoft, marginTop: 2 },
     titulo: { fontSize: 13, color: t.inkSoft, textTransform: "uppercase", letterSpacing: 0.6, margin: "6px 0 8px" },
     cliente: { background: t.surface, border: \`1px solid \${t.line}\`, borderRadius: 12, padding: 12, marginBottom: 10 },
@@ -1040,7 +1052,7 @@ export default {
   // app/telas/farm.jsx
   var st2 = {
     topo: { display: "flex", alignItems: "baseline", gap: 10, padding: "14px 20px 0" },
-    topoNum: { fontFamily: display, fontSize: 32, lineHeight: 1, color: t.ink },
+    topoNum: { fontFamily: display, fontWeight: 600, fontSize: 37, lineHeight: 1, color: t.ink },
     topoTxt: { fontSize: 14, color: t.inkSoft },
     busca: { margin: "12px 20px 0" },
     tamRow: { display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8, padding: "12px 14px 4px" },
@@ -1058,10 +1070,10 @@ export default {
     },
     chipVazio: { borderColor: t.line, background: t.bg, color: t.inkFaint },
     chipTam: { fontSize: 13, fontWeight: 600, letterSpacing: 0.4 },
-    chipNum: { fontFamily: display, fontSize: 24, lineHeight: 1.1, color: t.rose },
+    chipNum: { fontFamily: display, fontWeight: 600, fontSize: 28, lineHeight: 1.1, color: t.rose },
     chipDe: { fontSize: 11, color: t.inkFaint },
     barra: { height: 4, borderRadius: 2, background: t.line, margin: "6px 14px 0", overflow: "hidden" },
-    valor: { fontFamily: display, fontSize: 28, color: t.ink, margin: "6px 0 2px" },
+    valor: { fontFamily: display, fontWeight: 600, fontSize: 32, color: t.ink, margin: "6px 0 2px" },
     cod: { fontSize: 13, color: t.inkSoft, marginLeft: 8, fontFamily: "inherit" },
     grade: { display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 },
     qtdIn: { ...S.input, textAlign: "center", padding: "12px 4px", fontSize: 17 },
@@ -1329,13 +1341,6 @@ export default {
     const [nome, setNome] = useState(editando ? estampa.nome : "");
     const [codigo, setCodigo] = useState(editando ? estampa.codigo || "" : "");
     const [valor, setValor] = useState(editando ? String(estampa.valor).replace(".", ",") : "");
-    const [qtd, setQtd] = useState(() =>
-      Object.fromEntries(
-        TAMANHOS2.map((x) => [x, editando && estampa.qtd && estampa.qtd[x] ? String(estampa.qtd[x]) : ""]),
-      ),
-    );
-    const [erro, setErro] = useState("");
-    const [salvando, setSalvando] = useState(false);
 `,
   },
 };

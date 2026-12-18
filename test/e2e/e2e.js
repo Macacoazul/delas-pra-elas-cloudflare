@@ -16,6 +16,7 @@ import { iniciarNavegador } from './navegador.js';
 import { criarRelator } from './passos.js';
 import { testarAppDaLive } from './app-da-live.js';
 import { testarFretes } from './fretes.js';
+import { testarCentral } from './central.js';
 
 const raiz = path.resolve(import.meta.dirname, '..', '..');
 const PASTA_CAPTURAS = path.join(import.meta.dirname, 'capturas');
@@ -66,6 +67,7 @@ async function principal() {
     const escolhido = process.env.E2E_SO; // ex.: E2E_SO=fretes roda só os Fretes
     if (!escolhido || escolhido === 'app') await cenario('App da live', (servidor) => testarAppDaLive({ navegador, servidor, passo, capturar }));
     if (!escolhido || escolhido === 'fretes') await cenario('Fretes', (servidor) => testarFretes({ navegador, servidor, passo, capturar }));
+    if (!escolhido || escolhido === 'central') await cenario('Minha central', (servidor) => testarCentral({ navegador, servidor, passo, capturar }));
   } finally {
     await navegador.close();
   }

@@ -1,29 +1,34 @@
 /* Cores, fontes e estilos de todas as telas do app. */
 
 /* ── tokens ─────────────────────────────────────────────── */
+/* Cores da logo do Instagram: marfim, dourado e marrom. `rose` continua sendo o nome da cor de destaque (botões,
+   aba ativa): agora é o bronze da flor, escuro o bastante para o texto branco dos botões ser bem lido. */
 export const t = {
-  bg: '#FAF5F3',
-  surface: '#FFFFFF',
-  ink: '#2B1C28',
-  inkSoft: '#7A6874',
-  inkFaint: '#A89AA3',
-  line: '#EBDFDA',
-  rose: '#BE1450',
-  roseSoft: '#FBE8EF',
-  green: '#12695A',
-  greenSoft: '#E2F0EC',
-  amber: '#9C5B08',
-  amberSoft: '#FAEEDB',
+  bg: '#FBF8F1',
+  surface: '#FFFEFB',
+  ink: '#452E10',
+  inkSoft: '#7B6448',
+  inkFaint: '#A8977F',
+  line: '#E9DFCC',
+  rose: '#946A24',
+  roseSoft: '#F5EAD5',
+  gold: '#BF8635',
+  red: '#A2402E',
+  redSoft: '#F8E6E1',
+  green: '#4C6B3C',
+  greenSoft: '#E8EFE0',
+  amber: '#8A5A12',
+  amberSoft: '#F7EBD3',
 };
 
 export const sans = '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-export const display = '"Fraunces", Georgia, serif';
+export const display = '"Cormorant Garamond", Garamond, Georgia, serif';
 
-/** Pede à Google as fontes DM Sans e Fraunces sem travar a abertura do app (sem elas, entram as fontes do aparelho). */
+/** Pede à Google as fontes DM Sans e Cormorant Garamond sem travar a abertura do app (sem elas, entram as do aparelho). */
 export function carregarFontes() {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = 'https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap';
+  link.href = 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap';
   document.head.appendChild(link);
 }
 
@@ -34,7 +39,7 @@ export const S = {
   // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
   header: { position: 'sticky', top: 0, zIndex: 20, background: t.bg, padding: '16px 20px 0' },
   brandRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { fontFamily: display, fontSize: 21, color: t.ink },
+  brand: { fontFamily: display, fontWeight: 600, fontSize: 17, letterSpacing: '0.2em', textTransform: 'uppercase', color: t.ink },
   linkBtn: { background: 'none', border: 'none', color: t.inkSoft, fontSize: 14, padding: 6 },
   tabs: { display: 'flex', gap: 20, marginTop: 14, borderBottom: `1px solid ${t.line}`, overflowX: 'auto', scrollbarWidth: 'none', whiteSpace: 'nowrap' },
   tab: {
@@ -50,7 +55,7 @@ export const S = {
   todayBtn: { background: 'none', border: 'none', color: t.rose, fontSize: 13, padding: '2px 0' },
 
   mesRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 12px 4px' },
-  mesNome: { fontFamily: display, fontSize: 20, color: t.ink },
+  mesNome: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
   mesSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
   calGrid: {
     display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)',
@@ -75,7 +80,7 @@ export const S = {
   calDataSel: { fontSize: 14, color: t.inkSoft },
 
   resumo: { padding: '10px 20px 20px', borderBottom: `1px solid ${t.line}` },
-  totalNum: { fontFamily: display, fontSize: 42, lineHeight: 1.05, letterSpacing: '-0.5px', color: t.ink },
+  totalNum: { fontFamily: display, fontWeight: 600, fontSize: 48, lineHeight: 1.05, letterSpacing: '-0.5px', color: t.ink },
   metaRow: { display: 'flex', gap: 18, marginTop: 10, flexWrap: 'wrap' },
   pendBar: {
     marginTop: 14, background: t.amberSoft, color: t.amber,
@@ -84,20 +89,20 @@ export const S = {
 
   list: { padding: '16px 20px 0' },
   empty: { padding: '48px 8px', textAlign: 'center' },
-  emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: '0 0 8px' },
+  emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: '0 0 8px' },
   emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
 
   card: { background: t.surface, borderRadius: 12, border: `1px solid ${t.line}`, marginBottom: 12, overflow: 'hidden' },
   cardHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, padding: '14px 14px 10px' },
   cliNome: { fontSize: 16, fontWeight: 500, color: t.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
-  cliTotal: { fontFamily: display, fontSize: 19, color: t.ink },
+  cliTotal: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink },
   badgeNova: {
     display: 'inline-block', marginTop: 4, background: t.roseSoft, color: t.rose,
     fontSize: 12, padding: '2px 8px', borderRadius: 20,
   },
   badgeAntiga: {
-    display: 'inline-block', marginTop: 4, background: '#F2EDEF', color: t.inkSoft,
+    display: 'inline-block', marginTop: 4, background: '#F1ECE2', color: t.inkSoft,
     fontSize: 12, padding: '2px 8px', borderRadius: 20,
   },
 
@@ -141,7 +146,7 @@ export const S = {
     padding: '12px 13px', fontSize: 15, color: t.ink, textAlign: 'left',
   },
   hintNova: { fontSize: 13, color: t.rose, margin: '8px 2px 0' },
-  erro: { fontSize: 14, color: t.rose, margin: '14px 0 0', lineHeight: 1.4 },
+  erro: { fontSize: 14, color: t.red, margin: '14px 0 0', lineHeight: 1.4 },
 
   filaBox: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 9, overflow: 'hidden' },
   filaItem: {
@@ -196,7 +201,7 @@ export const S = {
     padding: '20px 12px', fontSize: 15, color: t.inkSoft, textAlign: 'center',
   },
   fotoTag: {
-    background: '#F2EDEF', color: t.inkSoft, fontSize: 11,
+    background: '#F1ECE2', color: t.inkSoft, fontSize: 11,
     padding: '2px 6px', borderRadius: 4, flexShrink: 0,
   },
   histBox: {
@@ -217,7 +222,7 @@ export const S = {
     borderRadius: '16px 16px 0 0', maxHeight: '92vh', display: 'flex', flexDirection: 'column',
   },
   sheetHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px 10px' },
-  sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+  sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
 
   cliRow: {
     width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
@@ -251,7 +256,7 @@ export const S = {
   ok: { fontSize: 14, color: t.green, margin: '14px 0 0', lineHeight: 1.45 },
   pessoa: { display: 'flex', alignItems: 'center', gap: 10, padding: '12px 0', borderBottom: `1px solid ${t.line}` },
   pessoaEmail: { flex: 1, minWidth: 0, fontSize: 15, color: t.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  pessoaPapel: { fontSize: 12, color: t.inkSoft, background: '#F2EDEF', padding: '2px 8px', borderRadius: 20, flexShrink: 0 },
+  pessoaPapel: { fontSize: 12, color: t.inkSoft, background: '#F1ECE2', padding: '2px 8px', borderRadius: 20, flexShrink: 0 },
   linkAcao: { background: 'none', border: 'none', color: t.rose, fontSize: 14, padding: 6, flexShrink: 0 },
   botaoLink: {
     display: 'block', width: '100%', textAlign: 'center', textDecoration: 'none', background: 'none', color: t.inkSoft,

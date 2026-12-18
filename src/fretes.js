@@ -32,20 +32,50 @@ const MAX_PECAS = 30;
  * cada peça precisa ser da cliente e ainda não estar paga.
  * @returns {Promise<{id:string,nome:string,centavos:number}[]>}
  */
-async function resolverPecas(ctx, clienteId, vendaIds) {
+async function resolverPecas(ctx, clienteId, vendaIds, vendasDaCliente = null) {
   if (vendaIds === undefined || vendaIds === null || (Array.isArray(vendaIds) && !vendaIds.length)) return [];
   if (!Array.isArray(vendaIds) || vendaIds.length > MAX_PECAS) throw new ErroNegocio('pecas_invalidas', `Escolha até ${MAX_PECAS} peças.`);
   const ids = [...new Set(vendaIds)];
   if (!ids.every((v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v))) throw new ErroNegocio('pecas_invalidas', 'Peças inválidas.');
   if (!clienteId) throw new ErroNegocio('sem_cliente', 'Para incluir peças, escolha a cliente na lista (ela precisa estar cadastrada).');
-  const q = await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get();
-  const porId = new Map(q.docs.map((d) => [d.id, d.data()]));
+  const docs = vendasDaCliente || (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs;
+  const porId = new Map(docs.map((d) => [d.id, d.data()]));
   return ids.map((id) => {
     const v = porId.get(id);
     const centavos = v ? Math.round(Number(v.valor) * 100) : 0;
     if (!v || v.pago === true || !(centavos > 0)) throw new ErroNegocio('peca_invalida', 'Uma das peças não é desta cliente, já está paga ou está sem valor. Atualize a lista e tente de novo.');
     return { id, nome: U.texto(v.peca, 80) || 'Peça', centavos };
   });
+}
+
+/** Fretes da cliente (todos os estados), do banco. */
+async function fretesDaCliente(ctx, clienteId) {
+  if (!clienteId) return [];
+  const q = await ctx.db.collection('fretes').where('clienteId', '==', clienteId).get();
+  return q.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+/**
+ * Brindes da cliente que descontam neste pagamento: os que ainda não foram usados num frete pago nem estão reservados
+ * num link em aberto. Entram enquanto o desconto não passa do valor das peças (o resto fica para a próxima compra).
+ * @returns {{id:string,nome:string,centavos:number}[]}  centavos POSITIVOS (o quanto desconta)
+ */
+function brindesParaDescontar(vendas, abertos, pecasCentavos) {
+  const reservados = new Set(abertos.flatMap((f) => (Array.isArray(f.brindes) ? f.brindes.map((b) => b.id) : [])));
+  const livres = vendas
+    .map((d) => ({ id: d.id, v: d.data() }))
+    .filter(({ id, v }) => v && v.brinde === true && !v.usadoNoFrete && Number(v.valor) < 0 && !reservados.has(id))
+    .sort((a, b) => String(a.v.data || '').localeCompare(String(b.v.data || '')) || (a.v.criadaEm || 0) - (b.v.criadaEm || 0));
+  const usados = [];
+  let total = 0;
+  for (const { id, v } of livres) {
+    const c = Math.round(-Number(v.valor) * 100);
+    if (c > 0 && total + c <= pecasCentavos) {
+      usados.push({ id, nome: U.texto(v.peca, 80) || 'Brinde', centavos: c });
+      total += c;
+    }
+  }
+  return usados;
 }
 
 async function criarFrete(ctx, admin, e) {
@@ -68,8 +98,15 @@ async function criarFrete(ctx, admin, e) {
   declaradoCentavos = Math.round(declaradoCentavos);
 
   const clienteId = U.texto(e.clienteId, 40);
-  const pecas = await resolverPecas(ctx, clienteId, e.vendaIds);
-  const pecasCentavos = pecas.reduce((t, p) => t + p.centavos, 0);
+  const vendas = clienteId && Array.isArray(e.vendaIds) && e.vendaIds.length ? (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs : [];
+  const pecas = await resolverPecas(ctx, clienteId, e.vendaIds, vendas);
+  const brutoCentavos = pecas.reduce((t, p) => t + p.centavos, 0);
+  // Brinde: desconta das peças deste pagamento (só quando há peças no link).
+  const abertos = pecas.length ? (await fretesDaCliente(ctx, clienteId)).filter((f) => ANTES_DO_PAGAMENTO.includes(f.status)) : [];
+  const brindes = pecas.length ? brindesParaDescontar(vendas, abertos, brutoCentavos) : [];
+  const descontoCentavos = brindes.reduce((t, b) => t + b.centavos, 0);
+  // pecasCentavos é o que a cliente PAGA pelas peças (já com o desconto do brinde).
+  const pecasCentavos = brutoCentavos - descontoCentavos;
 
   const id = ctx.db.collection('fretes').doc().id;
   const agora = ctx.now();
@@ -80,11 +117,14 @@ async function criarFrete(ctx, admin, e) {
     provedor: cfg.provedorPagamento,
     pecas,
     pecasCentavos,
+    brindes,
+    descontoCentavos,
     token,
     status: 'criado',
     criadoEm: agora,
     atualizadoEm: agora,
     criadoPor: U.texto(admin && admin.email, 120),
+    pedidoPelaCliente: e.pedidoPelaCliente === true,
     clienteId,
     clienteNome,
     whatsapp: U.digitos(e.whatsapp).slice(0, 15),
@@ -134,6 +174,8 @@ function visaoPublica(ctx, frete, priv) {
     status: frete.status,
     pacote: frete.caixa ? { altura: frete.caixa.altura, largura: frete.caixa.largura, comprimento: frete.caixa.comprimento, pesoKg: frete.pesoKg } : null,
     pecas: pecas.map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
+    brindes: (Array.isArray(frete.brindes) ? frete.brindes : []).map((b) => ({ nome: b.nome, valorCentavos: b.centavos })),
+    descontoCentavos: frete.descontoCentavos || 0,
     pecasCentavos: frete.pecasCentavos || 0,
     forma: frete.forma === 'checkout' ? 'checkout' : 'pix',
     provedor: frete.provedor === 'asaas' ? 'asaas' : 'mercadopago',
@@ -652,12 +694,19 @@ async function aplicarPagamentoRemoto(ctx, remoto) {
 async function marcarPecasPagas(ctx, freteId) {
   const s = await refFrete(ctx, freteId).get();
   const pecas = s.exists && Array.isArray(s.data().pecas) ? s.data().pecas : [];
-  if (!pecas.length) return;
+  const brindes = s.exists && Array.isArray(s.data().brindes) ? s.data().brindes : [];
+  if (!pecas.length && !brindes.length) return;
   await ctx.db.runTransaction(async (tx) => {
     const refs = pecas.map((p) => ctx.db.doc(`vendas/${p.id}`));
+    const refsBrinde = brindes.map((b) => ctx.db.doc(`vendas/${b.id}`));
     const snaps = await tx.getAll(refs);
+    const snapsBrinde = refsBrinde.length ? await tx.getAll(refsBrinde) : [];
     snaps.forEach((sn, i) => {
       if (sn.exists && sn.data().pago !== true) tx.update(refs[i], { pago: true });
+    });
+    // o brinde descontado neste pagamento não desconta de novo
+    snapsBrinde.forEach((sn, i) => {
+      if (sn.exists && sn.data().brinde === true && !sn.data().usadoNoFrete) tx.update(refsBrinde[i], { usadoNoFrete: freteId });
     });
   });
 }
@@ -1204,6 +1253,10 @@ async function atualizarAgora(ctx, freteId) {
 }
 
 export {
+  ANTES_DO_PAGAMENTO,
+  fretesDaCliente,
+  brindesParaDescontar,
+  visaoPublica,
   criarFrete,
   infoPublica,
   cotar,

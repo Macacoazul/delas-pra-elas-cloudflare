@@ -5,7 +5,7 @@
  *  - fretes/{id}            -> visível para a dona logada (tela de Fretes); ESCRITA só pelo servidor
  *  - fretes_privado/{id}    -> endereço completo, CPF, Pix, cotação: NINGUÉM lê pelo navegador
  *  - privado/credenciais    -> tokens do Melhor Envio e do Mercado Pago: NINGUÉM lê pelo navegador
- *  - ajustes/frete           -> ajustes da loja (caixas, CEP de origem...), editáveis pela equipe
+ *  - ajustes/frete           -> ajustes da loja (caixas, CEP de origem, área das clientes...), editáveis pela dona
  */
 import { limparCep, texto, ufValida, limparTelefone, digitos } from './util.js';
 
@@ -28,6 +28,22 @@ const CAIXAS_PADRAO = [
   { id: 'm', nome: 'Média', altura: 10, largura: 25, comprimento: 32 },
   { id: 'g', nome: 'Grande', altura: 15, largura: 30, comprimento: 40 },
 ];
+
+/** Remetente dos e-mails de acesso: "ana@loja.com" ou "Delas pra Elas <acesso@loja.com>". */
+const EMAIL_DE = /^(?:[^<>@\r\n"]{1,60} <[^\s@<>]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24}>|[^\s@<>]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24})$/;
+
+/** Área das clientes: se elas podem pedir o frete sozinhas, com que caixa e peso, e quem assina o e-mail do código de acesso. */
+function normalizarCentral(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const de = texto(c.emailDe, 120);
+  return {
+    ativa: c.ativa !== false,
+    caixaId: texto(c.caixaId, 20).replace(/[^A-Za-z0-9_-]/g, ''),
+    pesoBaseKg: numeroEntre(c.pesoBaseKg, 0, 30, 0.2),
+    pesoPorPecaKg: numeroEntre(c.pesoPorPecaKg, 0.01, 30, 0.3),
+    emailDe: EMAIL_DE.test(de) ? de : '',
+  };
+}
 
 const MENSAGEM_LINK_PADRAO =
   'Oi {nome}! Seu pedido está separado. Abra o link, digite o seu CEP, escolha o frete e pague tudo de uma vez (Pix, cartão de crédito ou débito): {link}';
@@ -99,6 +115,7 @@ function normalizarConfig(raw) {
     remetente: normalizarRemetente(c.remetente),
     mensagemLink: texto(c.mensagemLink, 600) || MENSAGEM_LINK_PADRAO,
     agencias: normalizarAgencias(c.agencias),
+    central: normalizarCentral(c.central),
   };
 }
 
@@ -127,6 +144,9 @@ async function lerCredenciais(ctx) {
   const me = d.melhorEnvio || {};
   const mp = d.mercadoPago || {};
   const asaas = d.asaas || {};
+  const google = d.google || {};
+  const resend = d.resend || {};
+  const textoOuNada = (v) => (typeof v === 'string' ? v : '');
   return {
     me: {
       token: typeof me.token === 'string' ? me.token : '',
@@ -142,6 +162,8 @@ async function lerCredenciais(ctx) {
       ambiente: asaas.ambiente === 'producao' ? 'producao' : 'sandbox',
       webhookToken: typeof asaas.webhookToken === 'string' ? asaas.webhookToken : '',
     },
+    google: { clientId: textoOuNada(google.clientId), clientSecret: textoOuNada(google.clientSecret) },
+    resend: { apiKey: textoOuNada(resend.apiKey) },
     remetenteDocumento: digitos(d.remetenteDocumento),
   };
 }

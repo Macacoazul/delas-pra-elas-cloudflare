@@ -5,6 +5,7 @@
  *            'opcional'  qualquer pessoa; se houver sessão, o servidor a lê (a pergunta "quem sou eu?")
  *            'sessao'    precisa estar logada (equipe ou dona)
  *            'dono'      precisa estar logada como dona
+ *            'cliente'   precisa da sessão da CLIENTE (Minha central); é outro cookie, que não vale para a equipe
  *
  *   Por padrão, todo pedido que muda algo e usa o cookie de login só vale se vier do próprio site (conferência de
  *   Origin/Sec-Fetch-Site) e com corpo JSON. As rotas da cliente e do Mercado Pago (`externa`) não usam cookie.
@@ -14,6 +15,7 @@
  */
 import * as Conta from './rotas-conta.js';
 import * as App from './rotas-app.js';
+import * as Cliente from './rotas-cliente.js';
 import { tratarAdmin } from './rotas-admin.js';
 import { tratar as tratarPublica } from './rotas-publicas.js';
 
@@ -23,7 +25,7 @@ const CORPO_PADRAO = 64 * 1024;
 const publicaDaCliente = (ctx, p) => tratarPublica(ctx, { method: p.metodo, path: p.caminho, query: p.consulta, headers: p.cabecalhos, body: p.corpo });
 const admin = (ctx, p) => tratarAdmin(ctx, { method: p.metodo, path: p.caminho, body: p.corpo }, p.eu);
 
-const ACESSOS = ['publica', 'opcional', 'sessao', 'dono'];
+const ACESSOS = ['publica', 'opcional', 'sessao', 'dono', 'cliente'];
 
 function rota(metodo, caminho, acesso, fazer, { corpoMax = CORPO_PADRAO, externa = false } = {}) {
   // Um erro de digitação aqui (por exemplo 'sesao') deixaria a rota aberta sem ninguém perceber: por isso trava na partida.
@@ -57,6 +59,18 @@ const ROTAS = [
   rota('GET', '/api/app/foto/:id', 'sessao', App.foto),
 
   rota('POST', '/api/admin/:comando', 'dono', admin),
+
+  rota('GET', '/api/cliente/metodos', 'publica', Cliente.metodos),
+  rota('POST', '/api/cliente/codigo', 'publica', Cliente.pedirCodigo, { corpoMax: 2048 }),
+  rota('POST', '/api/cliente/entrar', 'publica', Cliente.entrar, { corpoMax: 2048 }),
+  rota('GET', '/api/cliente/google', 'publica', Cliente.google),
+  rota('GET', '/api/cliente/google/retorno', 'publica', Cliente.googleRetorno),
+  rota('POST', '/api/cliente/sair', 'publica', Cliente.sair),
+  rota('GET', '/api/cliente/painel', 'cliente', Cliente.painel),
+  rota('POST', '/api/cliente/perfil', 'cliente', Cliente.salvarPerfil, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/frete', 'cliente', Cliente.pedirFrete, { corpoMax: 8192 }),
+  rota('GET', '/api/cliente/preencher/:token', 'cliente', Cliente.preencher),
+  rota('GET', '/api/cliente/cep/:cep', 'cliente', Cliente.cep),
 
   rota('GET', '/api/frete/:token', 'publica', publicaDaCliente, { externa: true }),
   rota('GET', '/api/frete/:token/status', 'publica', publicaDaCliente, { externa: true }),

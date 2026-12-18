@@ -1,5 +1,5 @@
 /**
- * Cliente HTTP único para os serviços externos (Melhor Envio, Mercado Pago, ViaCEP).
+ * Cliente HTTP único para os serviços externos (Melhor Envio, Mercado Pago, Asaas, ViaCEP, Google e o envio de e-mail).
  *
  * - Os endereços base ficam fixos no código (nunca vêm de dados do usuário): sem risco de SSRF.
  * - Sem redirecionamento automático, tempo limite curto e resposta limitada.
@@ -12,7 +12,7 @@ const LIMITE_RESPOSTA = 2 * 1024 * 1024;
 /**
  * @returns {Promise<{ok:boolean,status:number,body:any,erro:string,rede:boolean}>}
  */
-async function requisitar(ctx, servico, metodo, url, { headers = {}, json, timeoutMs = 20000 } = {}) {
+async function requisitar(ctx, servico, metodo, url, { headers = {}, json, form, timeoutMs = 20000 } = {}) {
   const caminho = (() => {
     try {
       return new URL(url).pathname;
@@ -30,6 +30,10 @@ async function requisitar(ctx, servico, metodo, url, { headers = {}, json, timeo
   if (json !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(json);
+  } else if (form !== undefined) {
+    // formulário (o jeito que o Google pede na troca do código de login)
+    init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    init.body = new URLSearchParams(form).toString();
   }
 
   let resp;

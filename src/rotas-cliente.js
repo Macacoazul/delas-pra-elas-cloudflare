@@ -1,0 +1,28 @@
+/**
+ * Rotas da área da cliente (/api/cliente/...). Quem pode chamar cada uma está na tabela (rotas.js):
+ *   'publica'  entrar (pedir código, digitar código, Google) e sair
+ *   'cliente'  precisa da sessão da cliente; `p.cliente.clienteId` vem do cookie assinado, nunca do pedido
+ *
+ * Cada função devolve { http, corpo } — e, quando mexe no login, também `cookies` (servidor.js monta os Set-Cookie)
+ * ou `redirecionar` (as idas e voltas do Google são navegações, não chamadas da página).
+ */
+import * as Login from './login-cliente.js';
+import * as Central from './central.js';
+
+const objeto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const ok = (corpo) => ({ http: 200, corpo });
+
+const metodos = async (ctx) => ok(await Login.metodos(ctx));
+const pedirCodigo = async (ctx, p) => ok(await Login.pedirCodigo(ctx, { email: objeto(p.corpo).email, ip: p.ip }));
+const entrar = (ctx, p) => Login.entrarComCodigo(ctx, { email: objeto(p.corpo).email, codigo: objeto(p.corpo).codigo, ip: p.ip });
+const google = (ctx, p) => Login.iniciarGoogle(ctx, { origem: p.origem });
+const googleRetorno = (ctx, p) => Login.voltarDoGoogle(ctx, { consulta: p.consulta, cabecalhoCookie: p.cabecalhos.cookie, origem: p.origem, ip: p.ip });
+const sair = async () => Login.sair();
+
+const painel = async (ctx, p) => ok(await Central.painel(ctx, p.cliente.clienteId));
+const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const pedirFrete = async (ctx, p) => ok(await Central.pedirFrete(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const preencher = async (ctx, p) => ok(await Central.preencher(ctx, p.cliente.clienteId, p.params.token));
+const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
+
+export { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep };

@@ -12,10 +12,22 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "402b51ae3b0ec323",
+    etag: "8891101190c30eba",
     parte: 2,
     de: 4,
-    corpo: `    const clean = String(s)
+    corpo: `  var shiftKey = (key, days) => {
+    const [y, m, d] = key.split("-").map(Number);
+    const dt = new Date(y, m - 1, d + days);
+    return \`\${dt.getFullYear()}-\${String(dt.getMonth() + 1).padStart(2, "0")}-\${String(dt.getDate()).padStart(2, "0")}\`;
+  };
+  var dateLabel = (key) => {
+    const [y, m, d] = key.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    const s = dt.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  var parseMoney = (s) => {
+    const clean = String(s)
       .replace(/[^\\d,.-]/g, "")
       .replace(/\\./g, "")
       .replace(",", ".");
@@ -50,7 +62,8 @@ Beijo 🍀♥️😘\`;
     return {
       total: doDia.reduce((s, v) => s + v.valor, 0),
       // o brinde (valor negativo) desconta do que falta receber e não conta como peça
-      pendente: doDia.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0),
+      // (o brinde já descontado num frete pago não desconta de novo)
+      pendente: doDia.filter((v) => (v.brinde ? !v.usadoNoFrete : !v.pago)).reduce((s, v) => s + v.valor, 0),
       pecas: doDia.filter((v) => !v.brinde).length,
       clientes: ids.length,
       novas: ids.filter((id) => {
@@ -71,7 +84,8 @@ Beijo 🍀♥️😘\`;
     v.brinde
       ? \`• \${v.peca} — desconto de \${brl(Math.abs(v.valor))}\`
       : \`• \${v.peca}\${comCodigo && v.codigo ? \` (\${v.codigo})\` : ""} — \${brl(v.valor)}\`;
-  var somaPaga = (vendas) => vendas.filter((v) => v.pago && !v.brinde).reduce((s, v) => s + v.valor, 0);
+  var somaPaga = (vendas) =>
+    vendas.filter((v) => (v.brinde ? !!v.usadoNoFrete : v.pago)).reduce((s, v) => s + v.valor, 0);
   function csvVendas(vendas, clientes) {
     const mapa = {};
     clientes.forEach((c) => (mapa[c.id] = c));
@@ -505,7 +519,7 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
             { style: { maxWidth: 380, margin: "60px auto" } },
             h(
               "div",
-              { style: { fontFamily: display, fontSize: 24, color: t.ink, marginBottom: 10 } },
+              { style: { fontFamily: display, fontWeight: 600, fontSize: 28, color: t.ink, marginBottom: 10 } },
               "Algo travou nesta tela",
             ),
             h(
@@ -540,8 +554,10 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
       null,
       h(
         "div",
-        { style: { fontFamily: display, fontSize: 34, lineHeight: 1.1, color: t.ink, marginBottom: 6 } },
-        "Delas pra Elas",
+        {
+          style: { fontFamily: display, fontWeight: 600, fontSize: 39, lineHeight: 1.1, color: t.ink, marginBottom: 6 },
+        },
+        "Delas para Elas",
       ),
       h(
         "p",
@@ -706,7 +722,8 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
         {
           style: {
             fontFamily: display,
-            fontSize: 22,
+            fontWeight: 600,
+            fontSize: 25,
             color: destaque && n > 0 ? t.rose : t.ink,
           },
         },
@@ -1057,7 +1074,7 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
           ),
           h("label", { style: { ...S.label, marginTop: 16 } }, "Valor"),
           h("input", {
-            style: { ...S.input, fontFamily: display, fontSize: 20 },
+            style: { ...S.input, fontFamily: display, fontWeight: 600, fontSize: 23 },
             value: valor,
             inputMode: "decimal",
             placeholder: "0,00",
@@ -1324,18 +1341,6 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
           h(
             "button",
             {
-              style: { ...S.segBtn, ...(escopo === "dia" ? S.segOnEscopo : {}) },
-              onClick: () => setEscopo("dia"),
-            },
-            "Do dia",
-          ),
-          h(
-            "button",
-            {
-              style: { ...S.segBtn, ...(escopo === "sempre" ? S.segOnEscopo : {}) },
-              onClick: () => setEscopo("sempre"),
-            },
-            "Todas",
 `,
   },
 };

@@ -12,10 +12,76 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "be76e85849cd379f",
+    etag: "9b0bf064118eed69",
     parte: 3,
     de: 3,
-    corpo: `        estilo: { ...S2.cta, marginTop: 18 },
+    corpo: `          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: resendChave,
+          onChange: (e) => setResendChave(e.target.value),
+          placeholder: "re_…",
+        }),
+        rs &&
+          rs.configurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("resendChave", "Chave do Resend removida"),
+            },
+            "Remover a chave salva",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Quem envia"),
+        status &&
+          h(
+            Selo,
+            { ok: status.remetenteDocumentoConfigurado },
+            status.remetenteDocumentoConfigurado ? "CPF/CNPJ salvo" : "Falta o CPF/CNPJ",
+          ),
+        h("label", { style: { ...S2.label, marginTop: 10 } }, "CPF ou CNPJ de quem envia"),
+        h("input", {
+          style: S2.input,
+          inputMode: "numeric",
+          autoComplete: "off",
+          value: documento,
+          onChange: (e) => setDocumento(e.target.value),
+          placeholder:
+            status && status.remetenteDocumentoConfigurado ? "Já salvo — digite só para trocar" : "Somente números",
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "A etiqueta exige o documento de quem envia. Os demais dados (endereço, telefone) ficam em Ajustes.",
+        ),
+      ),
+      teste &&
+        h(
+          "div",
+          { style: { marginTop: 14 }, ref: resultadoRef },
+          [
+            ["Melhor Envio", teste.melhorEnvio],
+            ["Asaas", teste.asaas],
+            ["Mercado Pago", teste.mercadoPago],
+          ]
+            .filter(([, r]) => r)
+            .map(([nome, r]) =>
+              h(
+                "div",
+                { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
+                h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
+                " ",
+                r.mensagem,
+              ),
+            ),
+        ),
+      erro && h("p", { style: S2.erro, role: "alert" }, erro),
+      h(BotaoAcao, {
+        estilo: { ...S2.cta, marginTop: 18 },
         ocupado: ocupado === "salvar",
         rotulo: "Salvar e testar",
         rotuloOcupado: "Salvando e testando…",
@@ -576,6 +642,13 @@ Acompanhe aqui: \${link}\`
               ? \`\${f.pecas.map((x) => x.nome).join(", ")} · \${brlCentavos(f.pecasCentavos)}\`
               : "",
           ],
+          [
+            "Brinde",
+            f.descontoCentavos
+              ? \`\${(f.brindes || []).map((b) => b.nome).join(", ")} · desconto de \${brlCentavos(f.descontoCentavos)}\`
+              : "",
+          ],
+          ["Pedido", f.pedidoPelaCliente ? "pela cliente, na Minha central" : ""],
           ["Total cobrado", f.pagamento && f.pagamento.valorCentavos ? brlCentavos(f.pagamento.valorCentavos) : ""],
           ["Pagamento", textoPagamento(f, agora)],
         ]),
@@ -964,7 +1037,7 @@ Acompanhe aqui: \${link}\`
           h(
             "div",
             { style: S2.brandRow },
-            h("span", { style: S2.brand }, "Delas pra Elas"),
+            h("span", { style: S2.brand }, "Delas para Elas"),
             h("a", { style: { ...S2.linkBtn, textDecoration: "none" }, href: "/" }, "‹ Voltar ao app"),
           ),
           h("h1", { style: S2.titulo }, "Fretes"),
@@ -1096,7 +1169,16 @@ Acompanhe aqui: \${link}\`
         { style: { width: "100%", maxWidth: 340 } },
         h(
           "div",
-          { style: { fontFamily: display, fontSize: 30, lineHeight: 1.1, color: t.ink, marginBottom: 8 } },
+          {
+            style: {
+              fontFamily: display,
+              fontWeight: 600,
+              fontSize: 34,
+              lineHeight: 1.1,
+              color: t.ink,
+              marginBottom: 8,
+            },
+          },
           titulo,
         ),
         h(

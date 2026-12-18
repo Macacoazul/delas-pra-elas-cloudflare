@@ -12,7 +12,7 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "be76e85849cd379f",
+    etag: "9b0bf064118eed69",
     parte: 1,
     de: 3,
     corpo: `/* fretes.js — a tela de Fretes
@@ -39,26 +39,29 @@ export default {
 
   // app/estilos.js
   var t = {
-    bg: "#FAF5F3",
-    surface: "#FFFFFF",
-    ink: "#2B1C28",
-    inkSoft: "#7A6874",
-    inkFaint: "#A89AA3",
-    line: "#EBDFDA",
-    rose: "#BE1450",
-    roseSoft: "#FBE8EF",
-    green: "#12695A",
-    greenSoft: "#E2F0EC",
-    amber: "#9C5B08",
-    amberSoft: "#FAEEDB",
+    bg: "#FBF8F1",
+    surface: "#FFFEFB",
+    ink: "#452E10",
+    inkSoft: "#7B6448",
+    inkFaint: "#A8977F",
+    line: "#E9DFCC",
+    rose: "#946A24",
+    roseSoft: "#F5EAD5",
+    gold: "#BF8635",
+    red: "#A2402E",
+    redSoft: "#F8E6E1",
+    green: "#4C6B3C",
+    greenSoft: "#E8EFE0",
+    amber: "#8A5A12",
+    amberSoft: "#F7EBD3",
   };
   var sans = '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  var display = '"Fraunces", Georgia, serif';
+  var display = '"Cormorant Garamond", Garamond, Georgia, serif';
   function carregarFontes() {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href =
-      "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap";
+      "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap";
     document.head.appendChild(link);
   }
   var S = {
@@ -67,7 +70,14 @@ export default {
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
-    brand: { fontFamily: display, fontSize: 21, color: t.ink },
+    brand: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 17,
+      letterSpacing: "0.2em",
+      textTransform: "uppercase",
+      color: t.ink,
+    },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
     tabs: {
       display: "flex",
@@ -113,7 +123,7 @@ export default {
     },
     todayBtn: { background: "none", border: "none", color: t.rose, fontSize: 13, padding: "2px 0" },
     mesRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 4px" },
-    mesNome: { fontFamily: display, fontSize: 20, color: t.ink },
+    mesNome: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     mesSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
     calGrid: {
       display: "grid",
@@ -152,7 +162,14 @@ export default {
     calDetalhe: { padding: "18px 20px 0", borderTop: \`1px solid \${t.line}\`, marginTop: 14 },
     calDataSel: { fontSize: 14, color: t.inkSoft },
     resumo: { padding: "10px 20px 20px", borderBottom: \`1px solid \${t.line}\` },
-    totalNum: { fontFamily: display, fontSize: 42, lineHeight: 1.05, letterSpacing: "-0.5px", color: t.ink },
+    totalNum: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 48,
+      lineHeight: 1.05,
+      letterSpacing: "-0.5px",
+      color: t.ink,
+    },
     metaRow: { display: "flex", gap: 18, marginTop: 10, flexWrap: "wrap" },
     pendBar: {
       marginTop: 14,
@@ -164,7 +181,7 @@ export default {
     },
     list: { padding: "16px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
-    emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: "0 0 8px" },
+    emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
     emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
     card: {
       background: t.surface,
@@ -189,7 +206,7 @@ export default {
       whiteSpace: "nowrap",
     },
     cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
-    cliTotal: { fontFamily: display, fontSize: 19, color: t.ink },
+    cliTotal: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink },
     badgeNova: {
       display: "inline-block",
       marginTop: 4,
@@ -202,7 +219,7 @@ export default {
     badgeAntiga: {
       display: "inline-block",
       marginTop: 4,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 12,
       padding: "2px 8px",
@@ -307,7 +324,7 @@ export default {
       textAlign: "left",
     },
     hintNova: { fontSize: 13, color: t.rose, margin: "8px 2px 0" },
-    erro: { fontSize: 14, color: t.rose, margin: "14px 0 0", lineHeight: 1.4 },
+    erro: { fontSize: 14, color: t.red, margin: "14px 0 0", lineHeight: 1.4 },
     filaBox: { background: t.surface, border: \`1px solid \${t.line}\`, borderRadius: 9, overflow: "hidden" },
     filaItem: {
       display: "flex",
@@ -417,7 +434,7 @@ export default {
       textAlign: "center",
     },
     fotoTag: {
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 11,
       padding: "2px 6px",
@@ -461,7 +478,7 @@ export default {
       flexDirection: "column",
     },
     sheetHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px 10px" },
-    sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+    sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     cliRow: {
       width: "100%",
       display: "flex",
@@ -538,7 +555,7 @@ export default {
     pessoaPapel: {
       fontSize: 12,
       color: t.inkSoft,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       padding: "2px 8px",
       borderRadius: 20,
       flexShrink: 0,
@@ -686,7 +703,14 @@ export default {
     },
     header: { padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
-    brand: { fontFamily: display, fontSize: 21, color: t.ink },
+    brand: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 17,
+      letterSpacing: "0.2em",
+      textTransform: "uppercase",
+      color: t.ink,
+    },
     linkBtn: {
       background: "none",
       border: "none",
@@ -707,7 +731,7 @@ export default {
       textDecoration: "underline",
       textUnderlineOffset: 3,
     },
-    titulo: { fontFamily: display, fontSize: 28, lineHeight: 1.1, margin: "14px 0 2px", color: t.ink, fontWeight: 400 },
+    titulo: { fontFamily: display, fontWeight: 600, fontSize: 32, lineHeight: 1.1, margin: "14px 0 2px", color: t.ink },
     subtitulo: { fontSize: 14, color: t.inkSoft, margin: "0 0 4px" },
     chips: { display: "flex", gap: 8, overflowX: "auto", padding: "14px 20px 2px", scrollbarWidth: "none" },
     chip: {
@@ -724,7 +748,7 @@ export default {
     chipOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
     list: { padding: "14px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
-    emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: "0 0 8px", fontWeight: 400 },
+    emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
     emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
     card: {
       display: "block",
@@ -749,7 +773,7 @@ export default {
       whiteSpace: "nowrap",
     },
     cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 3, lineHeight: 1.4 },
-    preco: { fontFamily: display, fontSize: 19, color: t.ink, whiteSpace: "nowrap" },
+    preco: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, whiteSpace: "nowrap" },
     chipStatus: { display: "inline-block", marginTop: 8, fontSize: 12, padding: "3px 9px", borderRadius: 20 },
     alertaLinha: {
       marginTop: 10,
@@ -845,7 +869,7 @@ export default {
       boxSizing: "border-box",
     },
     ajuda: { fontSize: 13, color: t.inkSoft, lineHeight: 1.5, margin: "6px 2px 0" },
-    erro: { fontSize: 14, color: t.rose, margin: "14px 0 0", lineHeight: 1.4 },
+    erro: { fontSize: 14, color: t.red, margin: "14px 0 0", lineHeight: 1.4 },
     sugBox: { background: t.surface, border: \`1px solid \${t.line}\`, borderRadius: 9, marginTop: 6, overflow: "hidden" },
     sugItem: {
       display: "flex",
@@ -907,7 +931,7 @@ export default {
       flexDirection: "column",
     },
     sheetHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px 10px" },
-    sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+    sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     sheetBody: { padding: "4px 20px 24px", overflowY: "auto" },
     bloco: { background: t.surface, border: \`1px solid \${t.line}\`, borderRadius: 12, padding: 14, marginTop: 14 },
     blocoTitulo: { fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: t.inkFaint, margin: "0 0 8px" },
@@ -923,8 +947,8 @@ export default {
       marginTop: 14,
     },
     caixaErro: {
-      background: t.roseSoft,
-      color: t.rose,
+      background: t.redSoft,
+      color: t.red,
       fontSize: 14,
       lineHeight: 1.45,
       padding: "11px 13px",
@@ -945,7 +969,7 @@ export default {
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       borderRadius: 9,
       padding: "10px 12px",
       marginTop: 8,
@@ -1155,6 +1179,64 @@ export default {
         "div",
         {
           style: S2.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": titulo,
+        },
+        h(
+          "div",
+          { style: S2.sheetHead },
+          h("span", { style: S2.sheetTitle }, titulo),
+          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h("div", { style: S2.sheetBody }, children),
+      ),
+    );
+  }
+  async function copiarTexto(texto) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(texto);
+        return true;
+      }
+    } catch {}
+    try {
+      const a = document.createElement("textarea");
+      a.value = texto;
+      a.setAttribute("readonly", "");
+      a.style.position = "fixed";
+      a.style.opacity = "0";
+      document.body.appendChild(a);
+      a.select();
+      const ok = document.execCommand("copy");
+      a.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  function LinhaCopiavel({ texto, rotulo = "Copiar", onCopiado }) {
+    return h(
+      "div",
+      { style: S2.codigoLinha },
+      h("span", { style: S2.codigoTxt }, texto),
+      h(
+        "button",
+        {
+          style: S2.linkRose,
+          onClick: async () => onCopiado(await copiarTexto(texto)),
+        },
+        rotulo,
+      ),
+    );
+  }
+  function ChipStatus({ cor, children }) {
+    const cores = {
+      amber: { background: t.amberSoft, color: t.amber },
+      green: { background: t.greenSoft, color: t.green },
+      rose: { background: t.roseSoft, color: t.rose },
+      neutral: { background: "#F1ECE2", color: t.inkSoft },
 `,
   },
 };

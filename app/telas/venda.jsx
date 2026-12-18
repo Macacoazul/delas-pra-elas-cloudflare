@@ -201,7 +201,7 @@ function SheetVenda({ mode, venda, clientes, vendasDoDia, onClose, onSave, onDel
 
           <label style={{ ...S.label, marginTop: 16 }}>Valor</label>
           <input
-            style={{ ...S.input, fontFamily: display, fontSize: 20 }}
+            style={{ ...S.input, fontFamily: display, fontWeight: 600, fontSize: 23 }}
             value={valor}
             inputMode="decimal"
             placeholder="0,00"

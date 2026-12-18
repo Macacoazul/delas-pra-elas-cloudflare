@@ -96,3 +96,16 @@ test('brinde: desconta do total e do que falta, não conta como peça, aparece c
   assert.equal(itemLinha({ peca: 'X', valor: -5, brinde: true }), '• X — desconto de R$\u00a05,00');
   assert.match(relatorioDoDia([g], DIA, r), /\(2 peças\)/);
 });
+
+test('brinde já descontado num frete pago conta como pago: a cliente não fica com crédito falso', async () => {
+  const { somaPaga, calcResumo } = await import('../app/util.js');
+  const vendas = [
+    { id: 'v1', data: '2026-12-10', clienteId: 'c1', valor: 100, pago: true },
+    { id: 'b1', data: '2026-12-10', clienteId: 'c1', valor: -20, brinde: true, pago: true, usadoNoFrete: 'f1' },
+  ];
+  const total = vendas.reduce((t, v) => t + v.valor, 0);
+  assert.equal(total - somaPaga(vendas), 0, 'pagou 80 por 100 com brinde de 20: não falta nada nem sobra crédito');
+  assert.equal(calcResumo(vendas, [{ id: 'c1', nome: 'Ana' }], '2026-12-10').pendente, 0);
+  const semUsar = [vendas[0], { ...vendas[1], usadoNoFrete: undefined }, { id: 'v2', data: '2026-12-10', clienteId: 'c1', valor: 50, pago: false }];
+  assert.equal(calcResumo(semUsar, [{ id: 'c1', nome: 'Ana' }], '2026-12-10').pendente, 30, 'brinde ainda livre desconta do que falta');
+});

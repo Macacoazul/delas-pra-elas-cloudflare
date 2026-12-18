@@ -1008,7 +1008,7 @@ return { baseUrl, ambienteDaChave, enderecoDaFatura, interpretarPagamento, mapea
  * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
 export const credenciais_js = (() => {
 /**
- * Tokens do Melhor Envio e do Mercado Pago.
+ * Tokens do Melhor Envio, Mercado Pago, Asaas, Google (login das clientes) e Resend (e-mail do código de acesso).
  *
  * Ficam em `privado/credenciais`, uma coleção que nenhuma rota entrega ao navegador e que é gravada cifrada no banco:
  * só o servidor (estas funções) lê e escreve. A tela nunca recebe o valor de volta — só "configurado",
@@ -1080,6 +1080,9 @@ async function status(ctx) {
       webhookConfigurado: !!c.asaas.webhookToken,
       provedorAtivo: cfg.provedorPagamento,
     },
+    // Área das clientes: o login com Google precisa do ID e do segredo do cliente OAuth; o código por e-mail, da chave do Resend.
+    google: { configurado: !!(c.google.clientId && c.google.clientSecret), clientId: c.google.clientId, segredoFinal: finalDe(c.google.clientSecret) },
+    resend: { configurado: !!c.resend.apiKey, final: finalDe(c.resend.apiKey), remetente: cfg.central.emailDe },
     remetenteDocumentoConfigurado: !!c.remetenteDocumento,
     origemCepConfigurado: !!cfg.origemCep,
     escoposNecessarios: ESCOPOS_NECESSARIOS,
@@ -1104,6 +1107,8 @@ async function salvar(ctx, entrada) {
   const me = { ...(atual.melhorEnvio || {}) };
   const mp = { ...(atual.mercadoPago || {}) };
   const asaas = { ...(atual.asaas || {}) };
+  const google = { ...(atual.google || {}) };
+  const resend = { ...(atual.resend || {}) };
   let doc = atual.remetenteDocumento || '';
   const e = entrada || {};
   const agora = ctx.now();
@@ -1159,6 +1164,31 @@ async function salvar(ctx, entrada) {
       asaas.webhookToken = t;
     }
   }
+  if (e.google) {
+    const x = e.google;
+    if (x.clientId !== undefined && String(x.clientId).trim() !== '') {
+      const t = limparToken(x.clientId, 200);
+      if (!/^[0-9]{6,30}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com$/.test(t)) {
+        throw new ErroNegocio('token_invalido', 'O ID do cliente do Google termina com .apps.googleusercontent.com. Copie de novo, inteiro.');
+      }
+      google.clientId = t;
+    }
+    if (x.clientSecret !== undefined && String(x.clientSecret).trim() !== '') {
+      const t = limparToken(x.clientSecret, 200);
+      if (!/^[A-Za-z0-9_-]{20,100}$/.test(t)) throw new ErroNegocio('token_invalido', 'A chave secreta do cliente do Google parece errada (costuma começar com GOCSPX-). Copie de novo.');
+      google.clientSecret = t;
+      google.salvoEm = agora;
+    }
+  }
+  if (e.resend) {
+    const x = e.resend;
+    if (x.apiKey !== undefined && String(x.apiKey).trim() !== '') {
+      const t = limparToken(x.apiKey, 200);
+      if (!/^re_[A-Za-z0-9_]{16,}$/.test(t)) throw new ErroNegocio('token_invalido', 'A chave do Resend começa com re_. Copie de novo, inteira.');
+      resend.apiKey = t;
+      resend.salvoEm = agora;
+    }
+  }
   if (e.remetenteDocumento !== undefined && String(e.remetenteDocumento).trim() !== '') {
     const d = U.digitos(e.remetenteDocumento);
     if (!(U.cpfValido(d) || U.cnpjValido(d))) throw new ErroNegocio('documento_invalido', 'CPF ou CNPJ de quem envia está inválido.');
@@ -1171,9 +1201,13 @@ async function salvar(ctx, entrada) {
     else if (chave === 'mercadoPagoWebhook') delete mp.webhookSecret;
     else if (chave === 'asaasChave') delete asaas.apiKey;
     else if (chave === 'asaasWebhook') delete asaas.webhookToken;
+    else if (chave === 'google') {
+      delete google.clientId;
+      delete google.clientSecret;
+    } else if (chave === 'resendChave') delete resend.apiKey;
   }
 
-  await ref.set({ melhorEnvio: me, mercadoPago: mp, asaas, remetenteDocumento: doc, atualizadoEm: agora });
+  await ref.set({ melhorEnvio: me, mercadoPago: mp, asaas, google, resend, remetenteDocumento: doc, atualizadoEm: agora });
   return status(ctx);
 }
 

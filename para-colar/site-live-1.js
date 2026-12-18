@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "402b51ae3b0ec323",
+    etag: "8891101190c30eba",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -791,26 +791,29 @@ export default {
 
   // app/estilos.js
   var t = {
-    bg: "#FAF5F3",
-    surface: "#FFFFFF",
-    ink: "#2B1C28",
-    inkSoft: "#7A6874",
-    inkFaint: "#A89AA3",
-    line: "#EBDFDA",
-    rose: "#BE1450",
-    roseSoft: "#FBE8EF",
-    green: "#12695A",
-    greenSoft: "#E2F0EC",
-    amber: "#9C5B08",
-    amberSoft: "#FAEEDB",
+    bg: "#FBF8F1",
+    surface: "#FFFEFB",
+    ink: "#452E10",
+    inkSoft: "#7B6448",
+    inkFaint: "#A8977F",
+    line: "#E9DFCC",
+    rose: "#946A24",
+    roseSoft: "#F5EAD5",
+    gold: "#BF8635",
+    red: "#A2402E",
+    redSoft: "#F8E6E1",
+    green: "#4C6B3C",
+    greenSoft: "#E8EFE0",
+    amber: "#8A5A12",
+    amberSoft: "#F7EBD3",
   };
   var sans = '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  var display = '"Fraunces", Georgia, serif';
+  var display = '"Cormorant Garamond", Garamond, Georgia, serif';
   function carregarFontes() {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href =
-      "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap";
+      "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap";
     document.head.appendChild(link);
   }
   var S = {
@@ -819,7 +822,14 @@ export default {
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
-    brand: { fontFamily: display, fontSize: 21, color: t.ink },
+    brand: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 17,
+      letterSpacing: "0.2em",
+      textTransform: "uppercase",
+      color: t.ink,
+    },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
     tabs: {
       display: "flex",
@@ -865,7 +875,7 @@ export default {
     },
     todayBtn: { background: "none", border: "none", color: t.rose, fontSize: 13, padding: "2px 0" },
     mesRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 4px" },
-    mesNome: { fontFamily: display, fontSize: 20, color: t.ink },
+    mesNome: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     mesSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
     calGrid: {
       display: "grid",
@@ -904,7 +914,14 @@ export default {
     calDetalhe: { padding: "18px 20px 0", borderTop: \`1px solid \${t.line}\`, marginTop: 14 },
     calDataSel: { fontSize: 14, color: t.inkSoft },
     resumo: { padding: "10px 20px 20px", borderBottom: \`1px solid \${t.line}\` },
-    totalNum: { fontFamily: display, fontSize: 42, lineHeight: 1.05, letterSpacing: "-0.5px", color: t.ink },
+    totalNum: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 48,
+      lineHeight: 1.05,
+      letterSpacing: "-0.5px",
+      color: t.ink,
+    },
     metaRow: { display: "flex", gap: 18, marginTop: 10, flexWrap: "wrap" },
     pendBar: {
       marginTop: 14,
@@ -916,7 +933,7 @@ export default {
     },
     list: { padding: "16px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
-    emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: "0 0 8px" },
+    emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
     emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
     card: {
       background: t.surface,
@@ -941,7 +958,7 @@ export default {
       whiteSpace: "nowrap",
     },
     cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
-    cliTotal: { fontFamily: display, fontSize: 19, color: t.ink },
+    cliTotal: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink },
     badgeNova: {
       display: "inline-block",
       marginTop: 4,
@@ -954,7 +971,7 @@ export default {
     badgeAntiga: {
       display: "inline-block",
       marginTop: 4,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 12,
       padding: "2px 8px",
@@ -1059,7 +1076,7 @@ export default {
       textAlign: "left",
     },
     hintNova: { fontSize: 13, color: t.rose, margin: "8px 2px 0" },
-    erro: { fontSize: 14, color: t.rose, margin: "14px 0 0", lineHeight: 1.4 },
+    erro: { fontSize: 14, color: t.red, margin: "14px 0 0", lineHeight: 1.4 },
     filaBox: { background: t.surface, border: \`1px solid \${t.line}\`, borderRadius: 9, overflow: "hidden" },
     filaItem: {
       display: "flex",
@@ -1169,7 +1186,7 @@ export default {
       textAlign: "center",
     },
     fotoTag: {
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 11,
       padding: "2px 6px",
@@ -1213,7 +1230,7 @@ export default {
       flexDirection: "column",
     },
     sheetHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px 10px" },
-    sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+    sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     cliRow: {
       width: "100%",
       display: "flex",
@@ -1290,7 +1307,7 @@ export default {
     pessoaPapel: {
       fontSize: 12,
       color: t.inkSoft,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       padding: "2px 8px",
       borderRadius: 20,
       flexShrink: 0,
@@ -1324,18 +1341,6 @@ export default {
     const d = /* @__PURE__ */ new Date();
     return \`\${d.getFullYear()}-\${String(d.getMonth() + 1).padStart(2, "0")}-\${String(d.getDate()).padStart(2, "0")}\`;
   };
-  var shiftKey = (key, days) => {
-    const [y, m, d] = key.split("-").map(Number);
-    const dt = new Date(y, m - 1, d + days);
-    return \`\${dt.getFullYear()}-\${String(dt.getMonth() + 1).padStart(2, "0")}-\${String(dt.getDate()).padStart(2, "0")}\`;
-  };
-  var dateLabel = (key) => {
-    const [y, m, d] = key.split("-").map(Number);
-    const dt = new Date(y, m - 1, d);
-    const s = dt.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-    return s.charAt(0).toUpperCase() + s.slice(1);
-  };
-  var parseMoney = (s) => {
 `,
   },
 };

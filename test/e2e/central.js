@@ -1,0 +1,134 @@
+/**
+ * Teste de navegador da Minha central (Chromium de verdade, contra o servidor de verdade):
+ *
+ *   a cliente abre /minha-central → pede o código → digita o código do e-mail → vê a sacolinha (peças das lives como
+ *   etiquetas, brinde) → tira uma peça → pede o frete → cai na página do frete com os dados dela já preenchidos →
+ *   volta à central e vê o frete em aberto, os pagamentos e o perfil → sai.
+ *
+ * O e-mail (Resend) e o resto dos serviços são simuladores. A ida e volta do Google não dá para testar no navegador sem
+ * o Google de verdade: ela é testada pelo caminho HTTP em test/central.test.js.
+ */
+import assert from 'node:assert/strict';
+
+import * as Perfis from '../../src/perfis.js';
+import { CONFIG_BASE, CPF_CLIENTE, CPF_LOJA, SEGREDO_DE_TESTE } from '../helpers/ambiente.js';
+import { abrirPagina } from './navegador.js';
+
+const ver = (pagina, alvo, ms = 10_000) => pagina.getByText(alvo).first().waitFor({ state: 'visible', timeout: ms });
+
+export async function testarCentral({ navegador, servidor, passo, capturar }) {
+  const { eco } = servidor;
+  eco.banco.gravar('ajustes/frete', { ...CONFIG_BASE, central: { ativa: true, caixaId: 'm', pesoBaseKg: 0.2, pesoPorPecaKg: 0.3, emailDe: 'Delas pra Elas <acesso@loja.exemplo>' } });
+  eco.banco.gravar('privado/credenciais', {
+    melhorEnvio: { token: eco.mocks.meToken, ambiente: 'sandbox', emailContato: 'contato@exemplo.com' },
+    mercadoPago: { accessToken: eco.mocks.mpToken, webhookSecret: eco.mocks.mpSecret },
+    resend: { apiKey: eco.mocks.resendChave },
+    remetenteDocumento: CPF_LOJA,
+  });
+  eco.banco.gravar('clientes/cliAna', { nome: 'Ana Paula Ribeiro', whatsapp: '47999990000', preExistente: true, criadaEm: '2026-11-01' });
+  await Perfis.salvarPerfil({ db: eco.banco.banco, segredo: SEGREDO_DE_TESTE, now: () => Date.now() }, 'cliAna', {
+    email: 'ana@exemplo.com',
+    cpf: CPF_CLIENTE,
+    endereco: { cep: '01310100', rua: 'Avenida Paulista', numero: '1000', complemento: 'Ap 52', bairro: 'Bela Vista', cidade: 'São Paulo', uf: 'SP' },
+  });
+  const venda = (id, data, peca, valor, extra = {}) => eco.banco.gravar(`vendas/${id}`, { data, clienteId: 'cliAna', criadaEm: 1, pago: false, peca, valor, codigo: '', ...extra });
+  venda('va1', '2026-12-10', 'Vestido midi floral', 89.9, { codigo: 'V12' });
+  venda('va2', '2026-12-10', 'Blusa de linho off-white', 54);
+  venda('va3', '2026-12-14', 'Estampa caixa d’água - M', 45);
+  venda('va4', '2026-12-14', 'Brinde: lenço de seda', -15, { brinde: true, pago: true });
+  venda('va5', '2026-11-20', 'Saia jeans', 60, { pago: true });
+
+  const cel = await abrirPagina(navegador);
+  cel.problemas.permitir(/status of 401/); // a página pergunta o painel antes de entrar
+  const p = cel.pagina;
+
+  await passo('central: abre na tela de entrada (etiqueta pendurada), sem Google quando ele não está ligado', async () => {
+    await p.goto(`${servidor.url}/minha-central`);
+    await ver(p, 'Minha central');
+    await ver(p, 'Receber código');
+    assert.equal(await p.getByText('Entrar com o Google').count(), 0);
+    await capturar(p, 'central-01-entrada');
+  });
+
+  await passo('central: pede o código, digita o que chegou no e-mail e entra', async () => {
+    await p.getByLabel(/Seu e-mail/).fill('Ana@Exemplo.com');
+    await p.getByRole('button', { name: 'Receber código' }).click();
+    await ver(p, /Código de 6 números/);
+    const codigo = eco.mocks.ultimoCodigo('ana@exemplo.com');
+    assert.match(codigo, /^\d{6}$/);
+    await p.getByLabel(/Código de 6 números/).fill(codigo);
+    await ver(p, 'Oi, Ana');
+  });
+
+  await passo('central: sacolinha mostra as peças por live como etiquetas, o brinde e a conta', async () => {
+    await ver(p, 'Live de 10/12');
+    await ver(p, 'Live de 14/12');
+    await ver(p, 'Vestido midi floral');
+    await ver(p, 'Brinde: lenço de seda');
+    await ver(p, 'R$ 173,90'); // 89,90 + 54 + 45 − 15
+    await p.mouse.wheel(0, 260);
+    assert.equal(await p.getByText('Saia jeans').count(), 0, 'peça paga não entra na sacolinha');
+    await capturar(p, 'central-02-sacolinha');
+  });
+
+  await passo('central: tirar uma peça muda a conta e o botão', async () => {
+    await p.getByText('Blusa de linho off-white').click();
+    await ver(p, 'R$ 119,90'); // 89,90 + 45 − 15
+    await ver(p, '2 peças a pagar');
+  });
+
+  await passo('central: pedir o frete leva à página do frete, já com nome, e-mail, CPF e CEP dela', async () => {
+    await p.getByRole('button', { name: 'Solicitar meu frete' }).click();
+    await p.waitForURL(/\/f\/[A-Za-z0-9_-]{32}$/);
+    await ver(p, 'Brinde: lenço de seda');
+    await p.waitForFunction(() => document.getElementById('cep') && document.getElementById('cep').value === '01310-100');
+    await capturar(p, 'central-03-frete-preenchido');
+    await p.getByRole('button', { name: 'Ver opções de frete' }).click();
+    await p.locator('.opcao').first().click();
+    await p.getByRole('button', { name: /Continuar/ }).click();
+    assert.equal(await p.locator('#nome').inputValue(), 'Ana Paula Ribeiro');
+    assert.equal(await p.locator('#email').inputValue(), 'ana@exemplo.com');
+    assert.equal(await p.locator('#cpf').inputValue(), '111.444.777-35');
+    assert.equal(await p.locator('#numero').inputValue(), '1000');
+    await capturar(p, 'central-04-dados-preenchidos');
+  });
+
+  await passo('central: de volta, o frete aparece em aberto e as abas funcionam (envios, pagamentos, perfil)', async () => {
+    await p.goto(`${servidor.url}/minha-central`);
+    await ver(p, 'Minha cotação');
+    await p.getByRole('button', { name: 'Envios' }).click();
+    await ver(p, 'Nenhum pacote a caminho agora.');
+    await p.getByRole('button', { name: 'Pagamentos' }).click();
+    await ver(p, /Peças já pagas/);
+    await p.getByRole('button', { name: 'Perfil' }).click();
+    await ver(p, 'Endereço de entrega');
+    assert.equal(await p.locator('#p-rua').inputValue(), 'Avenida Paulista');
+    assert.equal(await p.getByText(CPF_CLIENTE).count(), 0, 'CPF inteiro não aparece');
+    await capturar(p, 'central-05-perfil');
+  });
+
+  await passo('central: no computador, navegação na lateral', async () => {
+    const pc = await abrirPagina(navegador, { celular: false });
+    pc.problemas.permitir(/status of 401/);
+    const cookies = await cel.contexto.cookies();
+    await pc.contexto.addCookies(cookies);
+    await pc.pagina.goto(`${servidor.url}/minha-central`);
+    await ver(pc.pagina, 'Oi, Ana');
+    await capturar(pc.pagina, 'central-06-computador');
+    assert.deepEqual(await pc.problemas.lista(), []);
+    await pc.contexto.close();
+  });
+
+  await passo('central: sair volta para a entrada e o painel fica fechado', async () => {
+    await p.getByRole('button', { name: 'Perfil' }).click();
+    await p.getByRole('button', { name: 'Sair da central' }).click();
+    await ver(p, 'Receber código');
+    const r = await cel.contexto.request.get(`${servidor.url}/api/cliente/painel`);
+    assert.equal(r.status(), 401);
+  });
+
+  await passo('central: sem erro de JavaScript nem violação da política de segurança', async () => {
+    assert.deepEqual(await cel.problemas.lista(), []);
+  });
+  await cel.contexto.close();
+}

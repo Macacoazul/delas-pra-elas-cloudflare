@@ -110,10 +110,10 @@ export const S = {
   frame: { maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: t.bg, position: 'relative', paddingBottom: 110 },
   header: { padding: '16px 20px 0' },
   brandRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { fontFamily: display, fontSize: 21, color: t.ink },
+  brand: { fontFamily: display, fontWeight: 600, fontSize: 17, letterSpacing: '0.2em', textTransform: 'uppercase', color: t.ink },
   linkBtn: { background: 'none', border: 'none', color: t.inkSoft, fontSize: 14, padding: 6, fontFamily: 'inherit', cursor: 'pointer' },
   linkRose: { background: 'none', border: 'none', color: t.rose, fontSize: 14, padding: '6px 0', fontFamily: 'inherit', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 },
-  titulo: { fontFamily: display, fontSize: 28, lineHeight: 1.1, margin: '14px 0 2px', color: t.ink, fontWeight: 400 },
+  titulo: { fontFamily: display, fontWeight: 600, fontSize: 32, lineHeight: 1.1, margin: '14px 0 2px', color: t.ink },
   subtitulo: { fontSize: 14, color: t.inkSoft, margin: '0 0 4px' },
 
   chips: { display: 'flex', gap: 8, overflowX: 'auto', padding: '14px 20px 2px', scrollbarWidth: 'none' },
@@ -122,14 +122,14 @@ export const S = {
 
   list: { padding: '14px 20px 0' },
   empty: { padding: '48px 8px', textAlign: 'center' },
-  emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: '0 0 8px', fontWeight: 400 },
+  emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: '0 0 8px' },
   emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
 
   card: { display: 'block', width: '100%', textAlign: 'left', background: t.surface, borderRadius: 12, border: `1px solid ${t.line}`, marginBottom: 12, padding: 14, fontFamily: 'inherit', color: t.ink, cursor: 'pointer' },
   cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
   cliNome: { fontSize: 16, fontWeight: 500, color: t.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 3, lineHeight: 1.4 },
-  preco: { fontFamily: display, fontSize: 19, color: t.ink, whiteSpace: 'nowrap' },
+  preco: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, whiteSpace: 'nowrap' },
   chipStatus: { display: 'inline-block', marginTop: 8, fontSize: 12, padding: '3px 9px', borderRadius: 20 },
   alertaLinha: { marginTop: 10, background: t.roseSoft, color: t.rose, fontSize: 13, lineHeight: 1.4, padding: '8px 10px', borderRadius: 8 },
 
@@ -142,7 +142,7 @@ export const S = {
   input: { width: '100%', background: t.surface, border: `1px solid ${t.line}`, borderRadius: 9, padding: '13px 13px', fontSize: 16, color: t.ink, fontFamily: 'inherit', boxSizing: 'border-box' },
   textarea: { width: '100%', background: t.surface, color: t.ink, border: `1px solid ${t.line}`, borderRadius: 9, padding: 12, fontSize: 14, lineHeight: 1.5, resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' },
   ajuda: { fontSize: 13, color: t.inkSoft, lineHeight: 1.5, margin: '6px 2px 0' },
-  erro: { fontSize: 14, color: t.rose, margin: '14px 0 0', lineHeight: 1.4 },
+  erro: { fontSize: 14, color: t.red, margin: '14px 0 0', lineHeight: 1.4 },
   sugBox: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 9, marginTop: 6, overflow: 'hidden' },
   sugItem: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', background: 'none', border: 'none', borderBottom: `1px solid ${t.line}`, padding: '12px 13px', fontSize: 15, color: t.ink, textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer' },
 
@@ -154,7 +154,7 @@ export const S = {
   overlay: { position: 'fixed', inset: 0, background: 'rgba(43,28,40,0.42)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 50 },
   sheet: { width: '100%', maxWidth: 480, background: t.bg, borderRadius: '16px 16px 0 0', maxHeight: '92vh', display: 'flex', flexDirection: 'column' },
   sheetHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px 10px' },
-  sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+  sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
   sheetBody: { padding: '4px 20px 24px', overflowY: 'auto' },
 
   bloco: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 12, padding: 14, marginTop: 14 },
@@ -162,9 +162,9 @@ export const S = {
   linha: { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 15, padding: '5px 0', color: t.ink },
   linhaRot: { color: t.inkSoft },
   caixaAviso: { background: t.amberSoft, color: t.amber, fontSize: 14, lineHeight: 1.45, padding: '11px 13px', borderRadius: 9, marginTop: 14 },
-  caixaErro: { background: t.roseSoft, color: t.rose, fontSize: 14, lineHeight: 1.45, padding: '11px 13px', borderRadius: 9, marginTop: 14 },
+  caixaErro: { background: t.redSoft, color: t.red, fontSize: 14, lineHeight: 1.45, padding: '11px 13px', borderRadius: 9, marginTop: 14 },
   caixaOk: { background: t.greenSoft, color: t.green, fontSize: 14, lineHeight: 1.45, padding: '11px 13px', borderRadius: 9, marginTop: 14 },
-  codigoLinha: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: '#F2EDEF', borderRadius: 9, padding: '10px 12px', marginTop: 8 },
+  codigoLinha: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: '#F1ECE2', borderRadius: 9, padding: '10px 12px', marginTop: 8 },
   codigoTxt: { fontSize: 14, wordBreak: 'break-all', color: t.ink, flex: 1, minWidth: 0 },
 
   toast: { position: 'fixed', bottom: 92, left: '50%', transform: 'translateX(-50%)', background: t.ink, color: '#fff', fontSize: 14, padding: '10px 16px', borderRadius: 8, zIndex: 60, maxWidth: 'calc(100% - 40px)', textAlign: 'center' },

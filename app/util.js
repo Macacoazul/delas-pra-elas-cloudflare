@@ -76,7 +76,8 @@ export function calcResumo(vendas, clientes, dia) {
   return {
     total: doDia.reduce((s, v) => s + v.valor, 0),
     // o brinde (valor negativo) desconta do que falta receber e não conta como peça
-    pendente: doDia.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0),
+    // (o brinde já descontado num frete pago não desconta de novo)
+    pendente: doDia.filter((v) => (v.brinde ? !v.usadoNoFrete : !v.pago)).reduce((s, v) => s + v.valor, 0),
     pecas: doDia.filter((v) => !v.brinde).length,
     clientes: ids.length,
     novas: ids.filter((id) => {
@@ -100,7 +101,8 @@ export const itemLinha = (v, comCodigo) =>
     : `• ${v.peca}${comCodigo && v.codigo ? ` (${v.codigo})` : ''} — ${brl(v.valor)}`;
 
 /** Quanto a cliente já pagou de verdade (o brinde é desconto, não pagamento). */
-export const somaPaga = (vendas) => vendas.filter((v) => v.pago && !v.brinde).reduce((s, v) => s + v.valor, 0);
+/** Quanto a cliente já pagou: peças pagas, menos o brinde que já foi descontado num pagamento de frete (ela pagou a menos). */
+export const somaPaga = (vendas) => vendas.filter((v) => (v.brinde ? !!v.usadoNoFrete : v.pago)).reduce((s, v) => s + v.valor, 0);
 
 /* Planilha com ponto-e-vírgula e vírgula decimal, que é o que o
    Excel em português abre direto sem pedir configuração. */

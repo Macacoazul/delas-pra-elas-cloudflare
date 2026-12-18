@@ -5,11 +5,13 @@
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome clientes.js no editor do Cloudflare. Não precisa mudar nada nele.
  *
- * Dentro, nesta ordem: perfis.js.
+ * Dentro, nesta ordem: perfis.js, login-cliente.js, central.js.
  * Cada bloco é um arquivo de src/ (o mesmo código, com os comentários); o que um arquivo exporta, o bloco entrega
  * no "return" do fim; o que um arquivo importa, o bloco pega do bloco de origem no começo.
  */
-import { cripto_js, dados_js, util_js } from './base.js';
+import { cripto_js, dados_js, http_js, util_js } from './base.js';
+import { acesso_js, fretes_js } from './negocio.js';
+import { viacep_js } from './servicos.js';
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
  * perfis_js  —  o arquivo src/perfis.js (o código abaixo é o do arquivo, sem alteração)
@@ -38,10 +40,36 @@ const normalizarEmail = (v) => String(v || '').trim().toLowerCase();
 const emailValido = (v) => EMAIL.test(normalizarEmail(v)) && normalizarEmail(v).length <= 120;
 const normNome = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
 
-/** Chave do índice de login para um e-mail (HMAC com chave só para isso). */
-async function chaveDoEmail(ctx, email) {
+/**
+ * Forma "canônica" do e-mail para achar a cliente: no Gmail, pontos e o "+alguma-coisa" não mudam a caixa de entrada
+ * (ana.paula+loja@gmail.com e anapaula@gmail.com são a mesma conta). Nos outros provedores, só minúsculas.
+ */
+function emailCanonico(v) {
+  const e = normalizarEmail(v);
+  const i = e.lastIndexOf('@');
+  if (i < 1) return e;
+  let local = e.slice(0, i);
+  let dominio = e.slice(i + 1);
+  if (dominio === 'gmail.com' || dominio === 'googlemail.com') {
+    local = local.split('+')[0].replace(/\./g, '');
+    dominio = 'gmail.com';
+  }
+  return `${local}@${dominio}`;
+}
+
+async function chaveDe(ctx, texto) {
   const k = await chaveDerivada(ctx.segredo, 'indice-email-cliente');
-  return (await assinar(k, normalizarEmail(email))).slice(0, 43);
+  return (await assinar(k, texto)).slice(0, 43);
+}
+
+/** Chave do índice de login para um e-mail (HMAC com chave só para isso, sobre a forma canônica do e-mail). */
+async function chaveDoEmail(ctx, email) {
+  return chaveDe(ctx, emailCanonico(email));
+}
+
+/** Chave da versão anterior (sem a forma canônica do Gmail): só para achar índices gravados antes da mudança. */
+async function chaveAntiga(ctx, email) {
+  return chaveDe(ctx, normalizarEmail(email));
 }
 
 /** Limpa e confere o perfil. Campos vazios ficam vazios; campos errados viram erro em português. */
@@ -98,24 +126,43 @@ async function salvarPerfil(ctx, clienteId, dados, { exigirTudo = false } = {}) 
   if (!ficha.exists) throw new ErroNegocio('nao_existe', 'Cliente não encontrada.', 404);
   const atual = await lerPerfil(ctx, clienteId);
   const chaveNova = novo.email ? await chaveDoEmail(ctx, novo.email) : null;
-  const chaveVelha = atual.email && atual.email !== novo.email ? await chaveDoEmail(ctx, atual.email) : null;
+  // Chaves que deixam de valer: as do e-mail antigo (forma nova e da versão anterior) e a da versão anterior do e-mail atual.
+  const velhas = new Set();
+  if (atual.email) {
+    velhas.add(await chaveDoEmail(ctx, atual.email));
+    velhas.add(await chaveAntiga(ctx, atual.email));
+  }
+  if (chaveNova) velhas.delete(chaveNova);
   await ctx.db.runTransaction(async (tx) => {
-    if (chaveNova) {
-      const s = await tx.get(ctx.db.doc(`clientes_login/${chaveNova}`));
-      if (s.exists && s.data().clienteId !== clienteId) throw new ErroNegocio('email_em_uso', 'Esse e-mail já está no cadastro de outra cliente.');
-      tx.set(ctx.db.doc(`clientes_login/${chaveNova}`), { clienteId });
-    }
-    if (chaveVelha) tx.delete(ctx.db.doc(`clientes_login/${chaveVelha}`));
+    // primeiro todas as leituras, depois as gravações (regra das transações do banco)
+    const nova = chaveNova ? await tx.get(ctx.db.doc(`clientes_login/${chaveNova}`)) : null;
+    const antigas = [];
+    for (const k of velhas) antigas.push([k, await tx.get(ctx.db.doc(`clientes_login/${k}`))]);
+    if (nova && nova.exists && nova.data().clienteId !== clienteId) throw new ErroNegocio('email_em_uso', 'Esse e-mail já está no cadastro de outra cliente.');
+    if (chaveNova) tx.set(ctx.db.doc(`clientes_login/${chaveNova}`), { clienteId });
+    for (const [k, s] of antigas) if (s.exists && s.data().clienteId === clienteId) tx.delete(ctx.db.doc(`clientes_login/${k}`));
     tx.set(ctx.db.doc(`clientes_privado/${clienteId}`), novo);
   });
   return novo;
 }
 
-/** Cliente dona deste e-mail (ou null). */
-async function clientePorEmail(ctx, email) {
+/**
+ * Cliente dona deste e-mail: { clienteId, chave } (a chave do índice, que a sessão guarda) ou null.
+ * Procura pela forma canônica e, se não achar, pela chave da versão anterior.
+ */
+async function acharLogin(ctx, email) {
   if (!emailValido(email)) return null;
-  const s = await ctx.db.doc(`clientes_login/${await chaveDoEmail(ctx, email)}`).get();
-  return s.exists ? s.data().clienteId : null;
+  for (const chave of [await chaveDoEmail(ctx, email), await chaveAntiga(ctx, email)]) {
+    const s = await ctx.db.doc(`clientes_login/${chave}`).get();
+    if (s.exists && s.data().clienteId) return { clienteId: s.data().clienteId, chave };
+  }
+  return null;
+}
+
+/** Id da cliente dona deste e-mail (ou null). */
+async function clientePorEmail(ctx, email) {
+  const r = await acharLogin(ctx, email);
+  return r ? r.clienteId : null;
 }
 
 /* ───────────────────────────── importação da planilha ───────────────────────────── */
@@ -191,5 +238,520 @@ async function processarImportacao(ctx) {
   return { ...r, restantes: resto.docs.length ? 1 : 0 };
 }
 
-return { normalizarEmail, emailValido, chaveDoEmail, limparPerfil, lerPerfil, salvarPerfil, clientePorEmail, linhaDaPlanilha, processarImportacao };
+return { normalizarEmail, emailValido, emailCanonico, chaveDoEmail, limparPerfil, lerPerfil, salvarPerfil, acharLogin, clientePorEmail, linhaDaPlanilha, processarImportacao };
+})();
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────────
+ * login_cliente_js  —  o arquivo src/login-cliente.js (o código abaixo é o do arquivo, sem alteração)
+ * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+export const login_cliente_js = (() => {
+/**
+ * Login das clientes na "Minha central": código de 6 números por e-mail, ou a conta do Google.
+ *
+ * Quem pode entrar: só quem tem o e-mail no cadastro da loja (o índice clientes_login, ver perfis.js). Ninguém cria conta
+ * sozinha, e não existe senha de cliente para vazar.
+ *
+ *  - Código por e-mail: 6 números sorteados, válidos por 10 minutos e por 5 tentativas. O banco guarda só uma assinatura
+ *    HMAC do código (com chave do SEGREDO). Pedir código responde sempre a mesma coisa, exista o e-mail ou não (ninguém
+ *    descobre quem é cliente da loja), e tem limite por e-mail e por endereço de internet.
+ *  - Google: o fluxo "código de autorização" com PKCE, state e nonce, feito pelo SERVIDOR. A página não carrega nenhum
+ *    script do Google. O servidor troca o código direto com o Google (por https, com a chave secreta) e confere no token:
+ *    emissor, destinatário (o nosso ID), validade, nonce e e-mail verificado.
+ *  - Sessão da cliente: cookie próprio (dpe_cliente), assinado com chave do SEGREDO, HttpOnly, Secure, SameSite=Strict,
+ *    válido por 30 dias. Se a loja trocar o e-mail da cliente, as sessões antigas dela param de valer na hora.
+ */
+const { assinar, assinaturaConfere, bytesAleatorios, chaveDerivada, paraBase64Url, deBase64UrlEstrito, sha256Hex, textosIguais } = cripto_js;
+const { ErroNegocio, lerCredenciais, lerConfig } = dados_js;
+const { requisitar } = http_js;
+const { estaBloqueado, registrarFalha, valorDoCookie } = acesso_js;
+const Perfis = perfis_js;
+const U = util_js;
+
+const COOKIE_DA_CLIENTE = 'dpe_cliente';
+const COOKIE_DO_GOOGLE = 'dpe_google';
+const DURACAO_CLIENTE_S = 30 * 24 * 3600;
+const DURACAO_GOOGLE_S = 10 * 60;
+const VALIDADE_CODIGO_MS = 10 * 60 * 1000;
+const TENTATIVAS_POR_CODIGO = 5;
+const CODIGOS_POR_EMAIL = 4; // a cada 15 minutos
+const CODIGOS_POR_IP = 15;
+const ERROS_POR_IP = 30;
+
+const GOOGLE_AUTORIZAR = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
+const EMISSORES_DO_GOOGLE = ['https://accounts.google.com', 'accounts.google.com'];
+const PAGINA = '/minha-central';
+
+const RESPOSTA_DO_CODIGO = { enviado: true, mensagem: 'Se esse e-mail estiver no cadastro da loja, o código chega em até 1 minuto. Confira também o spam.' };
+const muitasTentativas = () => new ErroNegocio('muitas_tentativas', 'Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.', 429);
+const codigoErrado = (extra) => new ErroNegocio('codigo_errado', 'Código errado ou vencido. Confira o último e-mail ou peça outro código.', 401, extra);
+
+const ipDe = (ip) => String(ip || 'sem-ip').slice(0, 64);
+const cookie = (nome, valor, maxAgeS, sameSite = 'Strict', caminho = '/') => ({ nome, valor, maxAge: maxAgeS, sameSite, caminho });
+
+/* ── sessão da cliente ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+async function criarSessaoCliente(ctx, { clienteId, chave }) {
+  const corpo = paraBase64Url(new TextEncoder().encode(JSON.stringify({ c: clienteId, k: chave, x: Math.floor(ctx.now() / 1000) + DURACAO_CLIENTE_S })));
+  const sessao = `c1.${corpo}`;
+  return `${sessao}.${await assinar(await chaveDerivada(ctx.segredo, 'sessao-cliente-v1'), sessao)}`;
+}
+
+/** Cookies que abrem a sessão da cliente (e apagam o do Google, se houver). */
+async function cookiesDeEntrada(ctx, login) {
+  return [cookie(COOKIE_DA_CLIENTE, await criarSessaoCliente(ctx, login), DURACAO_CLIENTE_S), cookie(COOKIE_DO_GOOGLE, '', 0, 'Lax', '/api/cliente/google')];
+}
+
+/**
+ * A cliente deste pedido ({ clienteId, chave, expira }) ou null. Confere assinatura e validade e se o e-mail da sessão
+ * ainda é o e-mail dela no cadastro (a loja trocou o e-mail? a sessão antiga cai).
+ */
+async function clienteDaSessao(ctx, cabecalhoCookie) {
+  const m = /^(c1\.[A-Za-z0-9_-]{10,600})\.([A-Za-z0-9_-]{40,50})$/.exec(valorDoCookie(cabecalhoCookie, COOKIE_DA_CLIENTE));
+  if (!m) return null;
+  if (!(await assinaturaConfere(await chaveDerivada(ctx.segredo, 'sessao-cliente-v1'), m[1], m[2]))) return null;
+  let p;
+  try {
+    p = JSON.parse(new TextDecoder().decode(deBase64UrlEstrito(m[1].slice(3))));
+  } catch {
+    return null;
+  }
+  if (!p || typeof p.c !== 'string' || typeof p.k !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(p.k) || !Number.isFinite(p.x) || p.x * 1000 < ctx.now()) return null;
+  const indice = await ctx.db.doc(`clientes_login/${p.k}`).get();
+  if (!indice.exists || indice.data().clienteId !== p.c) return null;
+  return { clienteId: p.c, chave: p.k, expira: p.x };
+}
+
+/* ── código por e-mail ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** 6 números sorteados sem viés (descarta o pedaço do sorteio que deixaria alguns números mais prováveis). */
+function sortearCodigo() {
+  for (;;) {
+    const b = bytesAleatorios(4);
+    const n = ((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3];
+    if (n < 4_294_000_000) return String(n % 1_000_000).padStart(6, '0');
+  }
+}
+
+async function assinaturaDoCodigo(ctx, chave, codigo) {
+  return assinar(await chaveDerivada(ctx.segredo, 'codigo-cliente-v1'), `${chave}:${codigo}`);
+}
+
+const escaparHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function emailDoCodigo({ primeiroNome, codigo }) {
+  const ola = primeiroNome ? `Oi, ${primeiroNome}!` : 'Oi!';
+  const texto = `${ola}\n\nSeu código para entrar na Minha central da Delas pra Elas é: ${codigo}\n\nEle vale por 10 minutos. Se não foi você que pediu, é só ignorar este e-mail.\n`;
+  const html =
+    '<div style="font-family:Arial,Helvetica,sans-serif;color:#2B1C28;max-width:440px;margin:0 auto;padding:24px">' +
+    `<p style="font-size:16px;margin:0 0 14px">${escaparHtml(ola)}</p>` +
+    '<p style="font-size:15px;margin:0 0 18px">Seu código para entrar na <b>Minha central</b> da Delas pra Elas:</p>' +
+    `<p style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#BE1450;margin:0 0 18px">${codigo}</p>` +
+    '<p style="font-size:13px;color:#7A6874;margin:0">Ele vale por 10 minutos. Se não foi você que pediu, é só ignorar este e-mail.</p></div>';
+  return { assunto: `${codigo} é o seu código da Delas pra Elas`, texto, html };
+}
+
+/** Métodos de entrada ligados agora (a página mostra só os botões que funcionam). */
+async function metodos(ctx) {
+  const cred = await lerCredenciais(ctx);
+  const cfg = await lerConfig(ctx);
+  return { google: !!(cred.google.clientId && cred.google.clientSecret), email: !!(cred.resend.apiKey && cfg.central.emailDe) };
+}
+
+async function pedirCodigo(ctx, { email, ip }) {
+  const e = Perfis.normalizarEmail(email);
+  if (!Perfis.emailValido(e)) throw new ErroNegocio('email_invalido', 'Esse e-mail não parece válido. Confira e tente de novo.');
+  const cred = await lerCredenciais(ctx);
+  const cfg = await lerConfig(ctx);
+  if (!cred.resend.apiKey || !cfg.central.emailDe) throw new ErroNegocio('email_desligado', 'A entrada por e-mail ainda não foi ligada pela loja.', 503);
+
+  const porEmail = `cod:e:${(await sha256Hex(Perfis.emailCanonico(e))).slice(0, 32)}`;
+  const porIp = `cod:i:${ipDe(ip)}`;
+  if ((await estaBloqueado(ctx, porEmail, CODIGOS_POR_EMAIL)) || (await estaBloqueado(ctx, porIp, CODIGOS_POR_IP))) throw muitasTentativas();
+  await registrarFalha(ctx, porEmail); // aqui "falha" é só a contagem de códigos pedidos
+  await registrarFalha(ctx, porIp);
+
+  const login = await Perfis.acharLogin(ctx, e);
+  if (!login) return RESPOSTA_DO_CODIGO;
+
+  const codigo = sortearCodigo();
+  await ctx.db.doc(`codigos_cliente/${login.chave}`).set({
+    h: await assinaturaDoCodigo(ctx, login.chave, codigo),
+    clienteId: login.clienteId,
+    expira: ctx.now() + VALIDADE_CODIGO_MS,
+    tentativas: 0,
+  });
+  const ficha = await ctx.db.doc(`clientes/${login.clienteId}`).get();
+  const primeiroNome = ficha.exists ? U.texto(ficha.data().nome, 80).split(' ')[0] : '';
+  const msg = emailDoCodigo({ primeiroNome, codigo });
+  const base = (ctx.urls && ctx.urls.resend) || 'https://api.resend.com';
+  const r = await requisitar(ctx, 'resend', 'POST', `${base}/emails`, {
+    headers: { Authorization: `Bearer ${cred.resend.apiKey}` },
+    json: { from: cfg.central.emailDe, to: [e], subject: msg.assunto, text: msg.texto, html: msg.html },
+    timeoutMs: 10000,
+  });
+  if (!r.ok) {
+    ctx.log.error('Não foi possível enviar o e-mail do código', { status: r.status, motivo: r.erro });
+    throw new ErroNegocio('email_falhou', 'Não conseguimos mandar o e-mail agora. Tente de novo em alguns minutos ou fale com a loja.', 502);
+  }
+  return RESPOSTA_DO_CODIGO;
+}
+
+async function entrarComCodigo(ctx, { email, codigo, ip }) {
+  const porIp = `cerr:i:${ipDe(ip)}`;
+  if (await estaBloqueado(ctx, porIp, ERROS_POR_IP)) throw muitasTentativas();
+  const e = Perfis.normalizarEmail(email);
+  const c = typeof codigo === 'string' ? codigo.replace(/\D/g, '') : '';
+  const login = Perfis.emailValido(e) && c.length === 6 ? await Perfis.acharLogin(ctx, e) : null;
+  if (!login) {
+    await registrarFalha(ctx, porIp);
+    throw codigoErrado();
+  }
+  const ref = ctx.db.doc(`codigos_cliente/${login.chave}`);
+  const calculado = await assinaturaDoCodigo(ctx, login.chave, c);
+  const r = await ctx.db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return { ok: false };
+    const d = s.data();
+    if (!(d.expira > ctx.now())) {
+      tx.delete(ref);
+      return { ok: false };
+    }
+    if (d.clienteId === login.clienteId && (await textosIguais(calculado, String(d.h || '')))) {
+      tx.delete(ref); // cada código vale uma vez só
+      return { ok: true };
+    }
+    const n = (Number(d.tentativas) || 0) + 1;
+    if (n >= TENTATIVAS_POR_CODIGO) tx.delete(ref);
+    else tx.update(ref, { tentativas: n });
+    return { ok: false, restantes: TENTATIVAS_POR_CODIGO - n };
+  });
+  if (!r.ok) {
+    await registrarFalha(ctx, porIp);
+    throw codigoErrado(r.restantes > 0 ? { restantes: r.restantes } : undefined);
+  }
+  return { http: 200, corpo: { ok: true }, cookies: await cookiesDeEntrada(ctx, login) };
+}
+
+/* ── Google ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+const voltarPara = (erro) => ({ http: 302, redirecionar: erro ? `${PAGINA}?erro=${erro}` : PAGINA, cookies: [cookie(COOKIE_DO_GOOGLE, '', 0, 'Lax', '/api/cliente/google')] });
+
+async function desafioPkce(verificador) {
+  return paraBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verificador))));
+}
+
+/** Endereço que o Google chama de volta. Precisa estar cadastrado, igualzinho, no painel do Google. */
+const retornoDoGoogle = (origem) => `${origem}/api/cliente/google/retorno`;
+
+/** Passo 1: manda a cliente para a tela do Google, guardando (num cookie assinado e curto) o que confere a volta. */
+async function iniciarGoogle(ctx, { origem }) {
+  const cred = await lerCredenciais(ctx);
+  if (!cred.google.clientId || !cred.google.clientSecret) return voltarPara('google_desligado');
+  const state = paraBase64Url(bytesAleatorios(24));
+  const nonce = paraBase64Url(bytesAleatorios(24));
+  const verificador = paraBase64Url(bytesAleatorios(48));
+  const conteudo = `g1.${state}.${nonce}.${verificador}.${Math.floor(ctx.now() / 1000) + DURACAO_GOOGLE_S}`;
+  const valor = `${conteudo}.${await assinar(await chaveDerivada(ctx.segredo, 'google-estado-v1'), conteudo)}`;
+  const url = new URL(GOOGLE_AUTORIZAR);
+  url.search = new URLSearchParams({
+    client_id: cred.google.clientId,
+    redirect_uri: retornoDoGoogle(origem),
+    response_type: 'code',
+    scope: 'openid email',
+    state,
+    nonce,
+    code_challenge: await desafioPkce(verificador),
+    code_challenge_method: 'S256',
+    prompt: 'select_account',
+  }).toString();
+  // SameSite=Lax: a volta do Google é uma navegação vinda de outro site, e o cookie precisa ir junto (só nela).
+  return { http: 302, redirecionar: url.href, cookies: [cookie(COOKIE_DO_GOOGLE, valor, DURACAO_GOOGLE_S, 'Lax', '/api/cliente/google')] };
+}
+
+/** Lê o conteúdo (payload) do id_token. A assinatura não precisa ser conferida: ele veio direto do Google, por https. */
+function lerIdToken(t) {
+  const partes = typeof t === 'string' ? t.split('.') : [];
+  if (partes.length !== 3) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(deBase64UrlEstrito(partes[1])));
+  } catch {
+    return null;
+  }
+}
+
+/** Passo 2: o Google devolve a cliente com um código; trocamos pelo e-mail dela e abrimos a sessão. */
+async function voltarDoGoogle(ctx, { consulta, cabecalhoCookie, origem, ip }) {
+  if (consulta.error) return voltarPara('google_cancelado');
+  const m = /^(g1\.([A-Za-z0-9_-]{32})\.([A-Za-z0-9_-]{32})\.([A-Za-z0-9_-]{64})\.(\d{10}))\.([A-Za-z0-9_-]{40,50})$/.exec(valorDoCookie(cabecalhoCookie, COOKIE_DO_GOOGLE));
+  if (!m || !(await assinaturaConfere(await chaveDerivada(ctx.segredo, 'google-estado-v1'), m[1], m[6]))) return voltarPara('google_expirou');
+  const [, , state, nonce, verificador, ate] = m;
+  if (Number(ate) * 1000 < ctx.now()) return voltarPara('google_expirou');
+  if (typeof consulta.state !== 'string' || !(await textosIguais(consulta.state, state))) return voltarPara('google_expirou');
+  if (typeof consulta.code !== 'string' || consulta.code.length < 10 || consulta.code.length > 2048) return voltarPara('google_falhou');
+
+  const porIp = `cerr:i:${ipDe(ip)}`;
+  if (await estaBloqueado(ctx, porIp, ERROS_POR_IP)) return voltarPara('muitas_tentativas');
+
+  const cred = await lerCredenciais(ctx);
+  if (!cred.google.clientId || !cred.google.clientSecret) return voltarPara('google_desligado');
+  const r = await requisitar(ctx, 'google', 'POST', (ctx.urls && ctx.urls.googleToken) || GOOGLE_TOKEN, {
+    form: {
+      code: consulta.code,
+      client_id: cred.google.clientId,
+      client_secret: cred.google.clientSecret,
+      redirect_uri: retornoDoGoogle(origem),
+      grant_type: 'authorization_code',
+      code_verifier: verificador,
+    },
+    timeoutMs: 10000,
+  });
+  const p = r.ok && r.body ? lerIdToken(r.body.id_token) : null;
+  const aud = p && (Array.isArray(p.aud) ? p.aud : [p.aud]);
+  const valido =
+    p &&
+    EMISSORES_DO_GOOGLE.includes(p.iss) &&
+    aud.includes(cred.google.clientId) &&
+    Number.isFinite(p.exp) &&
+    p.exp * 1000 > ctx.now() &&
+    typeof p.nonce === 'string' &&
+    (await textosIguais(p.nonce, nonce)) &&
+    (p.email_verified === true || p.email_verified === 'true') &&
+    typeof p.email === 'string';
+  if (!valido) {
+    await registrarFalha(ctx, porIp);
+    if (!r.ok) ctx.log.warn('Google recusou a troca do código de login', { status: r.status, motivo: r.erro });
+    return voltarPara('google_falhou');
+  }
+  const login = await Perfis.acharLogin(ctx, p.email);
+  if (!login) return voltarPara('sem_cadastro');
+  return { http: 302, redirecionar: PAGINA, cookies: await cookiesDeEntrada(ctx, login) };
+}
+
+function sair() {
+  return { http: 200, corpo: { ok: true }, cookies: [cookie(COOKIE_DA_CLIENTE, '', 0)] };
+}
+
+return { COOKIE_DA_CLIENTE, COOKIE_DO_GOOGLE, DURACAO_CLIENTE_S, retornoDoGoogle, criarSessaoCliente, clienteDaSessao, metodos, pedirCodigo, entrarComCodigo, iniciarGoogle, voltarDoGoogle, sair, sortearCodigo, lerIdToken };
+})();
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────────
+ * central_js  —  o arquivo src/central.js (o código abaixo é o do arquivo, sem alteração)
+ * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+export const central_js = (() => {
+/**
+ * "Minha central": o que a cliente logada vê e pode fazer.
+ *
+ *   painel           peças compradas nas lives (a pagar, pagas, brindes), fretes (cotação, pagamento, rastreio) e perfil
+ *   salvarPerfil     WhatsApp, CPF e endereço de entrega (o e-mail é o login: só a loja troca)
+ *   pedirFrete       cria o link de frete com as peças em aberto (caixa e peso dos ajustes da loja) e devolve o endereço
+ *                    da página de frete, onde ela cota no Melhor Envio e paga no Asaas/Mercado Pago, como sempre
+ *   preencher        dados para já vir preenchida a página de frete (só de um frete DELA)
+ *   cep              rua, bairro e cidade de um CEP (para o formulário de endereço; só para quem está logada)
+ *
+ * Regra de ouro: o id da cliente vem SEMPRE da sessão (login-cliente.js), nunca do pedido. Nada aqui recebe um clienteId
+ * de fora, então uma cliente nunca vê nem mexe no que é de outra.
+ */
+const Fretes = fretes_js;
+const Perfis = perfis_js;
+const ViaCep = viacep_js;
+const { ErroNegocio, lerConfig, numeroEntre } = dados_js;
+const U = util_js;
+
+const centavos = (v) => Math.round(Number(v) * 100) || 0;
+const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue'];
+
+async function fichaDa(ctx, clienteId) {
+  const s = await ctx.db.doc(`clientes/${clienteId}`).get();
+  if (!s.exists) throw new ErroNegocio('sem_cadastro', 'Não achamos o seu cadastro. Fale com a loja pelo WhatsApp.', 404);
+  return s.data();
+}
+
+/** CPF só com o meio à mostra (quem pegar o celular dela aberto não leva o CPF inteiro). */
+function cpfMascarado(cpf) {
+  const d = U.digitos(cpf);
+  return d.length === 11 ? `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : '';
+}
+
+async function vendasDa(ctx, clienteId) {
+  return (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs;
+}
+
+/** O frete como a cliente vê: sem token interno de pagamento, sem CPF, sem nada da loja. */
+function freteParaCliente(f) {
+  const pag = f.pagamento || null;
+  const r = f.rastreio || null;
+  return {
+    id: f.id,
+    status: f.status,
+    criadoEm: f.criadoEm || 0,
+    atualizadoEm: f.atualizadoEm || 0,
+    pedidoPelaCliente: f.pedidoPelaCliente === true,
+    pecas: (Array.isArray(f.pecas) ? f.pecas : []).map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
+    descontoCentavos: f.descontoCentavos || 0,
+    pecasCentavos: f.pecasCentavos || 0,
+    cidade: f.cidade || '',
+    uf: f.uf || '',
+    servico: f.servico ? { empresa: f.servico.empresa, nome: f.servico.nome, precoCentavos: f.servico.precoCentavos, prazoDias: f.servico.prazoDias } : null,
+    pagamento: pag ? { status: pag.status, valorCentavos: pag.valorCentavos || 0, pagoEm: pag.pagoEm || 0, expiraEm: pag.expiraEm || 0 } : null,
+    rastreio: r && (r.codigo || r.status) ? { codigo: r.codigo || '', url: r.url || '', status: r.status || '', postadoEm: r.postadoEm || 0, entregueEm: r.entregueEm || 0 } : null,
+    // o link da página de frete é dela: a central só mostra enquanto ele serve para alguma coisa
+    link: f.status !== 'cancelado' && f.token ? `/f/${f.token}` : '',
+  };
+}
+
+async function painel(ctx, clienteId) {
+  const ficha = await fichaDa(ctx, clienteId);
+  const [perfil, vendas, fretes, cfg] = await Promise.all([Perfis.lerPerfil(ctx, clienteId), vendasDa(ctx, clienteId), Fretes.fretesDaCliente(ctx, clienteId), lerConfig(ctx)]);
+  const abertos = fretes.filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  const noLink = new Map();
+  for (const f of abertos) for (const p of Array.isArray(f.pecas) ? f.pecas : []) noLink.set(p.id, f.id);
+
+  const pecas = vendas
+    .map((d) => ({ id: d.id, v: d.data() || {} }))
+    .filter(({ v }) => v.data)
+    .map(({ id, v }) => ({
+      id,
+      nome: U.texto(v.peca, 160) || 'Peça',
+      codigo: U.texto(v.codigo, 40),
+      data: v.data,
+      valorCentavos: centavos(v.valor),
+      pago: v.pago === true,
+      brinde: v.brinde === true,
+      brindeUsado: v.brinde === true && !!v.usadoNoFrete,
+      noFrete: noLink.get(id) || '',
+    }))
+    .sort((a, b) => b.data.localeCompare(a.data) || a.nome.localeCompare(b.nome));
+
+  const nome = U.texto(ficha.nome, 80);
+  return {
+    cliente: {
+      nome,
+      primeiroNome: nome.split(' ')[0] || '',
+      whatsapp: U.digitos(ficha.whatsapp).slice(0, 15),
+      instagram: U.texto(ficha.instagram, 40),
+      email: perfil.email,
+      cpf: cpfMascarado(perfil.cpf),
+      temCpf: !!perfil.cpf,
+      endereco: perfil.endereco,
+    },
+    pecas,
+    fretes: fretes.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 60).map(freteParaCliente),
+    loja: {
+      whatsapp: cfg.remetente.telefone || '',
+      podePedirFrete: cfg.central.ativa && !!cfg.origemCep,
+    },
+  };
+}
+
+/** Ela atualiza WhatsApp, CPF e endereço. O e-mail continua o mesmo (é o login dela). */
+async function salvarPerfil(ctx, clienteId, entrada) {
+  const e = entrada && typeof entrada === 'object' ? entrada : {};
+  await fichaDa(ctx, clienteId);
+  const atual = await Perfis.lerPerfil(ctx, clienteId);
+  // CPF em branco = manter o que já está (a tela mostra só o final dele)
+  const cpf = U.digitos(e.cpf) ? U.digitos(e.cpf) : atual.cpf;
+  const novo = await Perfis.salvarPerfil(ctx, clienteId, { email: atual.email, cpf, endereco: e.endereco || {} });
+  const whats = U.digitos(e.whatsapp);
+  if (e.whatsapp !== undefined) {
+    if (whats && (whats.length < 10 || whats.length > 13)) throw new ErroNegocio('telefone_invalido', 'WhatsApp com DDD, só números. Exemplo: 47 99999-9999.');
+    if (whats) await ctx.db.doc(`clientes/${clienteId}`).set({ whatsapp: whats }, { merge: true });
+  }
+  return { ok: true, cpf: cpfMascarado(novo.cpf), endereco: novo.endereco };
+}
+
+const mesmoConjunto = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+/**
+ * Cria (ou reaproveita) o link de frete com as peças em aberto que ela escolheu. Se nenhuma for escolhida, vão todas.
+ * Um link em aberto SEM pagamento começado com alguma dessas peças é cancelado e refeito; com pagamento em andamento,
+ * ela é mandada de volta para ele (dois pagamentos das mesmas peças nunca ficam abertos ao mesmo tempo).
+ */
+async function pedirFrete(ctx, clienteId, entrada) {
+  const cfg = await lerConfig(ctx);
+  if (!cfg.central.ativa) throw new ErroNegocio('central_fechada', 'Por enquanto a loja manda o link do frete pelo WhatsApp.', 403);
+  if (!cfg.origemCep) throw new ErroNegocio('sem_origem', 'A loja ainda está configurando os envios. Fale com ela pelo WhatsApp.', 503);
+  const ficha = await fichaDa(ctx, clienteId);
+  const vendas = await vendasDa(ctx, clienteId);
+  const emAberto = vendas.filter((d) => {
+    const v = d.data() || {};
+    return v.pago !== true && v.brinde !== true && Number(v.valor) > 0;
+  });
+  const pedidas = Array.isArray(entrada && entrada.vendaIds) && entrada.vendaIds.length ? [...new Set(entrada.vendaIds)] : emAberto.map((d) => d.id);
+  if (!pedidas.length) throw new ErroNegocio('sem_pecas', 'Você não tem peças esperando pagamento. Se precisa combinar um envio, fale com a loja.', 409);
+  if (!pedidas.every((id) => emAberto.some((d) => d.id === id))) throw new ErroNegocio('peca_invalida', 'Uma das peças já foi paga ou saiu da sua lista. Atualize a página e tente de novo.', 409);
+
+  const abertos = (await Fretes.fretesDaCliente(ctx, clienteId)).filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.pecas) ? f.pecas : []).map((p) => p.id);
+    if (mesmoConjunto(ids, pedidas)) return { link: `/f/${f.token}`, reaproveitado: true };
+  }
+  const agora = ctx.now();
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.pecas) ? f.pecas : []).map((p) => p.id);
+    if (!ids.some((id) => pedidas.includes(id))) continue;
+    const pagando = f.pagamento && f.pagamento.status === 'pending' && f.pagamento.expiraEm > agora;
+    if (pagando) {
+      throw new ErroNegocio('pagamento_aberto', 'Você já tem um pagamento aberto com essas peças. Termine por ele, ou peça para a loja cancelar e refazer.', 409, { link: `/f/${f.token}` });
+    }
+    await Fretes.cancelarFrete(ctx, f.id);
+  }
+
+  const caixa = cfg.caixas.find((c) => c.id === cfg.central.caixaId) || cfg.caixas[0];
+  const pesoKg = Math.round(Math.min(30, cfg.central.pesoBaseKg + cfg.central.pesoPorPecaKg * pedidas.length) * 1000) / 1000;
+  const soma = emAberto.filter((d) => pedidas.includes(d.id)).reduce((t, d) => t + Number(d.data().valor || 0), 0);
+  const r = await Fretes.criarFrete(
+    ctx,
+    { email: 'pedido pela cliente' },
+    {
+      clienteId,
+      clienteNome: U.texto(ficha.nome, 80),
+      whatsapp: ficha.whatsapp,
+      caixaId: caixa.id,
+      pesoKg: numeroEntre(pesoKg, 0.01, 30, 0.3),
+      valorDeclarado: Math.min(10000, Math.max(1, Math.round(soma * 100) / 100)),
+      vendaIds: pedidas,
+      pedidoPelaCliente: true,
+    },
+  );
+  return { link: `/f/${r.token}`, reaproveitado: false };
+}
+
+/** Dados para preencher a página de frete. Só para um frete DELA; de outra pessoa, nada (como se não estivesse logada). */
+async function preencher(ctx, clienteId, token) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(token)) return { dados: null };
+  const q = await ctx.db.collection('fretes').where('token', '==', token).limit(1).get();
+  if (q.empty || q.docs[0].data().clienteId !== clienteId) return { dados: null };
+  const ficha = await fichaDa(ctx, clienteId);
+  const p = await Perfis.lerPerfil(ctx, clienteId);
+  return {
+    dados: {
+      nome: U.texto(ficha.nome, 80),
+      telefone: U.digitos(ficha.whatsapp).slice(-11),
+      email: p.email,
+      cpf: p.cpf,
+      cep: p.endereco.cep,
+      rua: p.endereco.rua,
+      numero: p.endereco.numero,
+      complemento: p.endereco.complemento,
+      bairro: p.endereco.bairro,
+      cidade: p.endereco.cidade,
+      uf: p.endereco.uf,
+    },
+  };
+}
+
+/** Endereço de um CEP (o navegador da cliente não fala com o ViaCEP direto: a página só conversa com o próprio site). */
+async function cep(ctx, bruto) {
+  const c = U.limparCep(bruto);
+  if (!c) throw new ErroNegocio('cep_invalido', 'CEP inválido. Confira os 8 números.');
+  const r = await ViaCep.consultar(ctx, c);
+  if (!r.ok) {
+    if (r.naoEncontrado) throw new ErroNegocio('cep_nao_encontrado', 'Não achamos esse CEP. Confira os números.', 404);
+    return { cep: c, endereco: null };
+  }
+  return { cep: c, endereco: { rua: r.endereco.rua, bairro: r.endereco.bairro, cidade: r.endereco.cidade, uf: r.endereco.uf } };
+}
+
+return { painel, salvarPerfil, pedirFrete, preencher, cep, cpfMascarado, JA_PAGOS };
 })();

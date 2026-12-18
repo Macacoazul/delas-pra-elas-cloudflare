@@ -1,0 +1,969 @@
+/*
+ * Minha central — a área da cliente.
+ *
+ *   entrada      Google (o servidor faz a ida e a volta) ou código de 6 números no e-mail
+ *   Sacolinha    peças das lives esperando pagamento (como etiquetas), brindes, o frete em aberto e "Pedir meu frete"
+ *   Envios       o que está a caminho (com rastreio) e o que já chegou
+ *   Pagamentos   o que ela pagou e o que está esperando pagamento
+ *   Perfil       WhatsApp, CPF e endereço de entrega; sair
+ *
+ * Regras desta página: tudo que vem do servidor entra como TEXTO (o Preact nunca interpreta HTML vindo de dados);
+ * nada pessoal fica guardado no navegador; preço e situação quem decide é sempre o servidor.
+ */
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+
+/* ── utilidades ─────────────────────────────────────────────── */
+const fmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl = (centavos) => fmt.format((Number(centavos) || 0) / 100);
+const soDigitos = (v) => String(v || '').replace(/\D/g, '');
+const dia = (iso) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
+const dataMs = (ms) => (ms ? new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const mascaraCep = (v) => {
+  const d = soDigitos(v).slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+};
+const mascaraTel = (v) => {
+  let d = soDigitos(v);
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (d.length > 6) return `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(d.length - 4)}`;
+  if (d.length > 2) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  return d;
+};
+const mascaraCpf = (v) => {
+  const d = soDigitos(v).slice(0, 11);
+  if (d.length > 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+  if (d.length > 6) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+  if (d.length > 3) return `${d.slice(0, 3)}.${d.slice(3)}`;
+  return d;
+};
+const linkSeguro = (url) => {
+  try {
+    const u = new URL(String(url || ''), location.origin);
+    return u.protocol === 'https:' || u.origin === location.origin ? u.href : '';
+  } catch {
+    return '';
+  }
+};
+const whatsDaLoja = (tel) => (soDigitos(tel).length >= 10 ? `https://wa.me/55${soDigitos(tel).replace(/^55/, '')}` : '');
+
+class ErroDaApi extends Error {
+  constructor(msg, codigo, http, extra) {
+    super(msg);
+    this.codigo = codigo;
+    this.http = http;
+    this.extra = extra;
+  }
+}
+
+async function chamar(metodo, caminho, corpo) {
+  const opcoes = { method: metodo, credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } };
+  if (corpo !== undefined) {
+    opcoes.headers['Content-Type'] = 'application/json';
+    opcoes.body = JSON.stringify(corpo);
+  }
+  let r;
+  try {
+    r = await fetch(`/api/cliente${caminho}`, opcoes);
+  } catch {
+    throw new ErroDaApi('Sem conexão. Confira a internet e tente de novo.', 'rede', 0);
+  }
+  let json = null;
+  try {
+    json = await r.json();
+  } catch {
+    json = null;
+  }
+  if (!r.ok || !json) throw new ErroDaApi((json && json.erro) || 'Não deu certo agora. Tente de novo em instantes.', (json && json.codigo) || 'falha', r.status, json && json.extra);
+  return json;
+}
+
+/* ── ícones (traço simples, cor do texto) ───────────────────── */
+const Icone = {
+  sacola: () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z" />
+      <path d="M9 8V6.5a3 3 0 0 1 6 0V8" />
+    </svg>
+  ),
+  caixa: () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z" />
+      <path d="M3.5 7.5 12 12l8.5-4.5M12 12v9" />
+    </svg>
+  ),
+  recibo: () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
+      <path d="M9 8h6M9 12h6" />
+    </svg>
+  ),
+  pessoa: () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  ),
+  check: () => (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+    </svg>
+  ),
+  google: () => (
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z" />
+      <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z" />
+      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z" />
+    </svg>
+  ),
+};
+
+/* ── a marca: o selo da logo (aros dourados, nome em arco, flor de pétalas em coração) ── */
+const PETALA = 'M0 -8C-6 -18 -26 -24 -24 -44C-22 -60 -5 -62 0 -50C5 -62 22 -60 24 -44C26 -24 6 -18 0 -8Z';
+const CORACAO = 'M0 6C-7 0 -12 -4 -12 -9C-12 -13 -9 -15.5 -6 -15.5C-3.5 -15.5 -1.5 -14 0 -12C1.5 -14 3.5 -15.5 6 -15.5C9 -15.5 12 -13 12 -9C12 -4 7 0 0 6Z';
+
+function Flor({ escala = 1, fio = 1.4 }) {
+  return (
+    <g transform={`scale(${escala})`}>
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <path key={a} class="traco" stroke-width={fio} d={PETALA} transform={`rotate(${a})`} />
+      ))}
+      {Array.from({ length: 16 }, (_, i) => (
+        <line key={i} class="traco" stroke-width={fio * 0.7} x1="0" y1="-10" x2="0" y2={i % 2 ? -22 : -31} transform={`rotate(${i * 22.5})`} />
+      ))}
+      <circle r="7.5" class="miolo" stroke-width={fio * 1.1} />
+      <circle r="3.8" class="ouro" />
+    </g>
+  );
+}
+
+/** O selo inteiro (entrada). Desenhado em vetor a partir da logo do Instagram: nítido em qualquer tela e leve. */
+function Selo() {
+  return (
+    <svg class="selo" viewBox="0 0 300 300" role="img" aria-label="Delas para Elas, brechó e outlet">
+      <circle class="anel" cx="150" cy="150" r="146" stroke-width="1.6" />
+      <path class="anel" d="M134.6 287.1A138 138 0 1 1 165.4 287.1" stroke-width="1.3" />
+      <defs>
+        <path id="arco-de-cima" d="M46 150A104 104 0 0 1 254 150" />
+        <path id="arco-de-baixo" d="M28 150A122 122 0 0 0 272 150" />
+      </defs>
+      <text font-size="23">
+        <textPath href="#arco-de-cima" startOffset="50%" text-anchor="middle">
+          DELAS PARA ELAS
+        </textPath>
+      </text>
+      <text font-size="19">
+        <textPath href="#arco-de-baixo" startOffset="50%" text-anchor="middle">
+          BRECHÓ &amp; OUTLET
+        </textPath>
+      </text>
+      <circle class="ouro" cx="47" cy="150" r="4.5" />
+      <circle class="ouro" cx="253" cy="150" r="4.5" />
+      <g transform="translate(150 150)">
+        <Flor escala={1.02} />
+      </g>
+      <path class="ouro" d={CORACAO} transform="translate(150 290) scale(.9)" />
+    </svg>
+  );
+}
+
+/** A flor sozinha, pequena, ao lado do nome no topo da central. */
+const FlorPequena = () => (
+  <svg viewBox="-64 -64 128 128" aria-hidden="true" class="selo-flor">
+    <Flor fio={4} />
+  </svg>
+);
+
+/* ── entrada ────────────────────────────────────────────────── */
+const ERROS_DA_VOLTA = {
+  sem_cadastro: 'Esse e-mail do Google não está no cadastro da loja. Entre com o e-mail que você passou para a loja, ou fale com ela no WhatsApp.',
+  google_cancelado: 'A entrada com o Google foi cancelada.',
+  google_expirou: 'A entrada com o Google demorou demais. Tente de novo.',
+  google_falhou: 'O Google não confirmou a entrada. Tente de novo ou receba um código no e-mail.',
+  google_desligado: 'A entrada com o Google ainda não foi ligada pela loja. Use o código no e-mail.',
+  muitas_tentativas: 'Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.',
+};
+
+function Entrada({ aoEntrar, erroInicial }) {
+  const [metodos, setMetodos] = useState(null);
+  const [etapa, setEtapa] = useState('email');
+  const [email, setEmail] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [msg, setMsg] = useState(erroInicial ? { tipo: 'erro', texto: erroInicial } : null);
+  const [ocupado, setOcupado] = useState(false);
+  const campoCodigo = useRef(null);
+  useEffect(() => {
+    if (etapa === 'codigo' && campoCodigo.current) campoCodigo.current.focus();
+  }, [etapa]);
+
+  useEffect(() => {
+    chamar('GET', '/metodos').then(setMetodos, () => setMetodos({ google: false, email: false }));
+  }, []);
+
+  async function pedir(ev) {
+    if (ev) ev.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setMsg({ tipo: 'erro', texto: 'Digite o seu e-mail completo.' });
+    setOcupado(true);
+    setMsg(null);
+    try {
+      const r = await chamar('POST', '/codigo', { email: email.trim() });
+      setEtapa('codigo');
+      setCodigo('');
+      setMsg({ tipo: 'ok', texto: r.mensagem });
+    } catch (e) {
+      setMsg({ tipo: 'erro', texto: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function entrar(valor) {
+    const c = soDigitos(valor === undefined ? codigo : valor);
+    if (c.length !== 6) return setMsg({ tipo: 'erro', texto: 'O código tem 6 números.' });
+    setOcupado(true);
+    setMsg(null);
+    try {
+      await chamar('POST', '/entrar', { email: email.trim(), codigo: c });
+      aoEntrar();
+    } catch (e) {
+      const resta = e.extra && e.extra.restantes;
+      setMsg({ tipo: 'erro', texto: resta ? `${e.message} (${plural(resta, 'tentativa restante', 'tentativas restantes')})` : e.message });
+      setOcupado(false);
+    }
+  }
+
+  const nenhum = metodos && !metodos.google && !metodos.email;
+  return (
+    <main class="entrada">
+      <div class="pendurado">
+        <Selo />
+      </div>
+      <section class="cartao-entrada" aria-labelledby="titulo-entrada">
+          <h1 id="titulo-entrada">Minha central</h1>
+          <p class="texto">Veja as peças que você comprou nas lives, peça o frete, pague e acompanhe a entrega.</p>
+
+          {metodos && metodos.google && etapa === 'email' && (
+            <a class="google" href="/api/cliente/google">
+              <Icone.google />
+              Entrar com o Google
+            </a>
+          )}
+
+          {metodos && metodos.email && etapa === 'email' && (
+            <form onSubmit={pedir} noValidate>
+              {metodos.google && <p class="ou">ou receba um código no e-mail</p>}
+              <label class="rotulo" for="email">
+                Seu e-mail (o mesmo que você passou para a loja)
+              </label>
+              <input id="email" class="campo" type="email" inputMode="email" autoComplete="email" value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
+              <button class="botao" type="submit" disabled={ocupado}>
+                {ocupado ? 'Enviando…' : 'Receber código'}
+              </button>
+            </form>
+          )}
+
+          {etapa === 'codigo' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                entrar();
+              }}
+              noValidate
+            >
+              <label class="rotulo" for="codigo">
+                Código de 6 números que chegou em {email.trim()}
+              </label>
+              <input
+                id="codigo"
+                class="campo codigo-input"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                ref={campoCodigo}
+                value={codigo}
+                onInput={(e) => {
+                  const v = soDigitos(e.currentTarget.value).slice(0, 6);
+                  setCodigo(v);
+                  if (v.length === 6 && !ocupado) entrar(v);
+                }}
+              />
+              <button class="botao" type="submit" disabled={ocupado}>
+                {ocupado ? 'Entrando…' : 'Entrar'}
+              </button>
+              <p class="pequeno">
+                <button type="button" class="link" onClick={() => pedir()} disabled={ocupado}>
+                  Mandar outro código
+                </button>
+                {'  ou  '}
+                <button
+                  type="button"
+                  class="link"
+                  onClick={() => {
+                    setEtapa('email');
+                    setMsg(null);
+                  }}
+                >
+                  usar outro e-mail
+                </button>
+              </p>
+            </form>
+          )}
+
+          {nenhum && <p class="aviso atencao">A loja ainda está ligando a entrada da central. Enquanto isso, o link do frete chega pelo WhatsApp.</p>}
+          {!metodos && <p class="pequeno">Carregando…</p>}
+          {msg && (
+            <p class={`aviso ${msg.tipo}`} role={msg.tipo === 'erro' ? 'alert' : 'status'}>
+              {msg.texto}
+            </p>
+          )}
+      </section>
+      <p class="rodape-entrada">Só entra quem tem o e-mail no cadastro da loja. Nenhuma senha para lembrar: a cada entrada, um código novo.</p>
+      <svg class="coracao" viewBox="-13 -17 26 24" aria-hidden="true">
+        <path d={CORACAO} />
+      </svg>
+    </main>
+  );
+}
+
+/* ── situação de cada frete, do jeito que ela entende ─────────── */
+function situacao(f, agora) {
+  const p = f.pagamento;
+  switch (f.status) {
+    case 'criado':
+      return { txt: 'Falta escolher o frete', cor: '', acao: 'Escolher o frete' };
+    case 'aguardando_pagamento':
+      return p && p.status === 'pending' && p.expiraEm && p.expiraEm < agora
+        ? { txt: 'O pagamento venceu', cor: '', acao: 'Gerar o pagamento de novo' }
+        : { txt: 'Esperando o pagamento', cor: 'rosa', acao: 'Pagar agora' };
+    case 'pago':
+      return { txt: 'Pago, a loja está preparando o envio', cor: 'verde' };
+    case 'etiqueta':
+      return { txt: 'Etiqueta pronta, logo vai para a transportadora', cor: 'verde' };
+    case 'postado':
+      return { txt: 'A caminho', cor: 'verde' };
+    case 'entregue':
+      return { txt: 'Entregue', cor: 'neutro' };
+    case 'cancelado':
+      return { txt: 'Cancelado', cor: 'neutro' };
+    default:
+      return { txt: f.status, cor: 'neutro' };
+  }
+}
+const ABERTOS = ['criado', 'aguardando_pagamento'];
+const A_CAMINHO = ['pago', 'etiqueta', 'postado'];
+const PASSOS = [
+  ['pago', 'Pago'],
+  ['etiqueta', 'Etiqueta'],
+  ['postado', 'Postado'],
+  ['entregue', 'Entregue'],
+];
+
+function Trilha({ status }) {
+  const i = PASSOS.findIndex(([s]) => s === status);
+  return (
+    <ol class="trilha" aria-label="Andamento do envio">
+      {PASSOS.map(([s, nome], n) => (
+        <li key={s} class={n < i || status === 'entregue' ? 'feito' : n === i ? 'agora' : ''} aria-current={n === i ? 'step' : undefined}>
+          {nome}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/* ── Sacolinha ──────────────────────────────────────────────── */
+function Etiqueta({ p, marcada, aoMarcar, fixa }) {
+  const sub = [p.codigo && `cód. ${p.codigo}`, p.noFrete && 'já está num link de frete'].filter(Boolean).join(', ');
+  if (fixa || p.brinde) {
+    return (
+      <li>
+        <div class={`etiqueta fixa ${p.brinde ? 'brinde' : ''}`}>
+          <span class="nome">
+            {p.nome}
+            <small>{p.brinde ? 'Brinde da loja: desconta no seu pagamento' : sub}</small>
+          </span>
+          <span class="preco">{p.brinde ? `− ${brl(-p.valorCentavos)}` : brl(p.valorCentavos)}</span>
+        </div>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <label class={`etiqueta ${marcada ? 'marcada' : ''}`}>
+        <input type="checkbox" checked={marcada} onChange={() => aoMarcar(p.id)} />
+        <span class="marcador">
+          <Icone.check />
+        </span>
+        <span class="nome">
+          {p.nome}
+          {sub && <small>{sub}</small>}
+        </span>
+        <span class="preco">{brl(p.valorCentavos)}</span>
+      </label>
+    </li>
+  );
+}
+
+/** Mesma conta do servidor: os brindes descontam enquanto não passam do valor das peças escolhidas. */
+function descontoDosBrindes(brindes, soma) {
+  let total = 0;
+  for (const b of [...brindes].sort((a, c) => a.data.localeCompare(c.data))) {
+    const c = -b.valorCentavos;
+    if (c > 0 && total + c <= soma) total += c;
+  }
+  return total;
+}
+
+function FreteAberto({ f, agora }) {
+  const s = situacao(f, agora);
+  const link = linkSeguro(f.link);
+  const total = f.servico ? f.pecasCentavos + f.servico.precoCentavos : f.pecasCentavos;
+  return (
+    <article class="cartao destaque">
+      <span class={`selo-status ${s.cor}`}>{s.txt}</span>
+      <h3>Minha cotação</h3>
+      <p class="meta">
+        {plural(f.pecas.length, 'peça', 'peças')}
+        {f.servico ? `, frete ${f.servico.empresa} ${f.servico.nome} (${brl(f.servico.precoCentavos)}, até ${plural(f.servico.prazoDias, 'dia útil', 'dias úteis')})` : ', frete ainda não escolhido'}
+        {f.descontoCentavos ? `, brinde de ${brl(f.descontoCentavos)} descontado` : ''}
+      </p>
+      <p class="valor">{f.servico ? `${brl(total)} no total` : `${brl(f.pecasCentavos)} em peças + o frete`}</p>
+      {link && (
+        <a class="botao" href={link}>
+          {s.acao || 'Abrir'}
+        </a>
+      )}
+    </article>
+  );
+}
+
+function Sacolinha({ dados, recarregar, irPara }) {
+  const agora = Date.now();
+  const aPagar = dados.pecas.filter((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
+  const brindes = dados.pecas.filter((p) => p.brinde && !p.brindeUsado);
+  const abertos = dados.fretes.filter((f) => ABERTOS.includes(f.status));
+  const [marcadas, setMarcadas] = useState(() => new Set(aPagar.map((p) => p.id)));
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState(null);
+
+  const porLive = useMemo(() => {
+    const grupos = new Map();
+    for (const p of aPagar) {
+      if (!grupos.has(p.data)) grupos.set(p.data, []);
+      grupos.get(p.data).push(p);
+    }
+    return [...grupos.entries()];
+  }, [dados]);
+
+  const escolhidas = aPagar.filter((p) => marcadas.has(p.id));
+  const soma = escolhidas.reduce((t, p) => t + p.valorCentavos, 0);
+  const desconto = descontoDosBrindes(brindes, soma);
+  const alternar = (id) =>
+    setMarcadas((m) => {
+      const n = new Set(m);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  async function pedirFrete() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const r = await chamar('POST', '/frete', { vendaIds: escolhidas.map((p) => p.id) });
+      const destino = linkSeguro(r.link);
+      if (destino) location.assign(destino);
+      else recarregar();
+    } catch (e) {
+      setErro({ texto: e.message, link: e.extra && linkSeguro(e.extra.link) });
+      setOcupado(false);
+    }
+  }
+
+  const nome = dados.cliente.primeiroNome;
+  return (
+    <>
+      <h1 class="ola">{nome ? `Oi, ${nome}` : 'Oi'}</h1>
+      <p class="lead">
+        {aPagar.length ? (
+          <>
+            <strong>{plural(aPagar.length, 'peça esperando', 'peças esperando')}</strong> o seu frete, somando <strong>{brl(aPagar.reduce((t, p) => t + p.valorCentavos, 0))}</strong>.
+          </>
+        ) : (
+          'Sua sacolinha está vazia por enquanto.'
+        )}
+      </p>
+
+      {abertos.map((f) => (
+        <FreteAberto key={f.id} f={f} agora={agora} />
+      ))}
+
+      {aPagar.length > 0 && (
+        <section aria-labelledby="t-sacolinha">
+          <h2 class="secao" id="t-sacolinha">
+            Sua sacolinha
+          </h2>
+          <p class="texto">Vai tudo no mesmo pacote. Toque numa etiqueta para tirar a peça deste envio. O frete você escolhe na próxima tela, pelo CEP, e paga junto com as peças: Pix, cartão de crédito ou débito.</p>
+          {porLive.map(([data, pecas]) => (
+            <div key={data}>
+              <p class="live">Live de {dia(data)}</p>
+              <ul class="etiquetas">
+                {pecas.map((p) => (
+                  <Etiqueta key={p.id} p={p} marcada={marcadas.has(p.id)} aoMarcar={alternar} />
+                ))}
+              </ul>
+            </div>
+          ))}
+          {brindes.length > 0 && (
+            <>
+              <p class="live">Brindes</p>
+              <ul class="etiquetas">
+                {brindes.map((p) => (
+                  <Etiqueta key={p.id} p={p} />
+                ))}
+              </ul>
+            </>
+          )}
+          <div class="conta" aria-live="polite">
+            <div class="linha">
+              <span>{plural(escolhidas.length, 'peça escolhida', 'peças escolhidas')}</span>
+              <span>{brl(soma)}</span>
+            </div>
+            {desconto > 0 && (
+              <div class="linha verde">
+                <span>Brinde</span>
+                <span>− {brl(desconto)}</span>
+              </div>
+            )}
+          </div>
+          {dados.loja.podePedirFrete ? (
+            <div class="fechamento">
+              <p class="a-pagar" aria-live="polite">
+                <span>{plural(escolhidas.length, 'peça a pagar', 'peças a pagar')}</span>
+                <strong>{brl(soma - desconto)}</strong>
+              </p>
+              <button class="botao" type="button" disabled={ocupado || !escolhidas.length} onClick={pedirFrete}>
+                {ocupado ? 'Preparando…' : escolhidas.length ? 'Solicitar meu frete' : 'Escolha uma peça'}
+              </button>
+            </div>
+          ) : (
+            <p class="aviso atencao">Por enquanto a loja manda o link do frete pelo WhatsApp.</p>
+          )}
+          {erro && (
+            <div class="aviso erro" role="alert">
+              {erro.texto}
+              {erro.link && (
+                <a class="botao" href={erro.link}>
+                  Continuar no pagamento aberto
+                </a>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {!aPagar.length && !abertos.length && (
+        <div class="vazio">
+          <strong>Nada esperando pagamento</strong>
+          Quando você comprar numa live, as peças aparecem aqui e você pede o frete por esta página.
+          {dados.fretes.some((f) => A_CAMINHO.includes(f.status)) && (
+            <p>
+              <button class="link" type="button" onClick={() => irPara('envios')}>
+                Ver o que está a caminho
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ── Envios ─────────────────────────────────────────────────── */
+function CartaoEnvio({ f, agora }) {
+  const s = situacao(f, agora);
+  const r = f.rastreio;
+  const urlRastreio = r && linkSeguro(r.url);
+  return (
+    <article class="cartao">
+      <span class={`selo-status ${s.cor}`}>{s.txt}</span>
+      <h3>{f.servico ? `${f.servico.empresa} ${f.servico.nome}` : 'Envio'}</h3>
+      <p class="meta">
+        {plural(f.pecas.length, 'peça', 'peças')}
+        {f.cidade ? ` para ${f.cidade}/${f.uf}` : ''}, pedido em {dataMs(f.criadoEm)}
+        {f.status === 'entregue' && r && r.entregueEm ? `, entregue em ${dataMs(r.entregueEm)}` : ''}
+      </p>
+      {f.status !== 'entregue' && <Trilha status={f.status} />}
+      {r && r.codigo && (
+        <div class="rastreio">
+          <span>
+            Rastreio <code>{r.codigo}</code>
+          </span>
+          {urlRastreio && (
+            <a href={urlRastreio} target="_blank" rel="noopener noreferrer">
+              Acompanhar
+            </a>
+          )}
+        </div>
+      )}
+      {f.pecas.length > 0 && (
+        <details class="historico">
+          <summary>O que vai na caixa</summary>
+          <ul class="lista-simples">
+            {f.pecas.map((p, i) => (
+              <li key={i}>
+                <span>{p.nome}</span>
+                <span>{brl(p.valorCentavos)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </article>
+  );
+}
+
+function Envios({ dados }) {
+  const agora = Date.now();
+  const caminho = dados.fretes.filter((f) => A_CAMINHO.includes(f.status));
+  const entregues = dados.fretes.filter((f) => f.status === 'entregue');
+  return (
+    <>
+      <h1 class="ola">Meus envios</h1>
+      <p class="lead">{caminho.length ? `${plural(caminho.length, 'pacote', 'pacotes')} a caminho.` : 'Nenhum pacote a caminho agora.'}</p>
+      {caminho.length > 0 && <h2 class="secao">Meus rastreamentos</h2>}
+      {caminho.map((f) => (
+        <CartaoEnvio key={f.id} f={f} agora={agora} />
+      ))}
+      {entregues.length > 0 && (
+        <>
+          <h2 class="secao">Histórico de envios</h2>
+          {entregues.map((f) => (
+            <CartaoEnvio key={f.id} f={f} agora={agora} />
+          ))}
+        </>
+      )}
+      {!caminho.length && !entregues.length && (
+        <div class="vazio">
+          <strong>Nenhum envio ainda</strong>
+          Depois que você paga o frete, o pacote aparece aqui com o código de rastreio.
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ── Pagamentos ─────────────────────────────────────────────── */
+function Pagamentos({ dados }) {
+  const agora = Date.now();
+  const comPagamento = dados.fretes.filter((f) => f.pagamento && f.status !== 'cancelado');
+  const pagas = dados.pecas.filter((p) => p.pago && !p.brinde);
+  const pagos = comPagamento.filter((f) => !ABERTOS.includes(f.status));
+  const totalPago = pagos.reduce((t, f) => t + (f.pagamento.valorCentavos || 0), 0);
+  return (
+    <>
+      <h1 class="ola">Meus pagamentos</h1>
+      <p class="lead">{pagos.length ? `Você já pagou ${brl(totalPago)} por aqui, em ${plural(pagos.length, 'pagamento', 'pagamentos')}.` : 'Os pagamentos feitos pela central aparecem aqui.'}</p>
+      {comPagamento.map((f) => {
+        const s = situacao(f, agora);
+        const aberto = ABERTOS.includes(f.status);
+        const link = linkSeguro(f.link);
+        return (
+          <article class={`cartao ${aberto ? 'destaque' : ''}`} key={f.id}>
+            <span class={`selo-status ${aberto ? s.cor : 'verde'}`}>{aberto ? s.txt : `Pago em ${dataMs(f.pagamento.pagoEm || f.atualizadoEm)}`}</span>
+            <h3>{brl(f.pagamento.valorCentavos)}</h3>
+            <p class="meta">
+              {f.pecas.length ? `${plural(f.pecas.length, 'peça', 'peças')} (${brl(f.pecasCentavos)})` : 'Só o frete'}
+              {f.servico ? ` + frete ${f.servico.empresa} ${f.servico.nome} (${brl(f.servico.precoCentavos)})` : ''}
+              {f.descontoCentavos ? `, com brinde de ${brl(f.descontoCentavos)}` : ''}
+            </p>
+            {aberto && link && (
+              <a class="botao" href={link}>
+                {s.acao}
+              </a>
+            )}
+          </article>
+        );
+      })}
+      {!comPagamento.length && (
+        <div class="vazio">
+          <strong>Nenhum pagamento ainda</strong>
+          Quando você pedir o frete e pagar, o recibo fica guardado aqui.
+        </div>
+      )}
+      {pagas.length > 0 && (
+        <details class="historico">
+          <summary>Peças já pagas ({pagas.length})</summary>
+          <ul class="lista-simples">
+            {pagas.map((p) => (
+              <li key={p.id}>
+                <span>
+                  {p.nome} <small class="pequeno">live de {dia(p.data)}</small>
+                </span>
+                <span>{brl(p.valorCentavos)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+/* ── Perfil ─────────────────────────────────────────────────── */
+function Perfil({ dados, aoSalvar, aoSair }) {
+  const c = dados.cliente;
+  const [f, setF] = useState(() => ({
+    whatsapp: mascaraTel(c.whatsapp),
+    cpf: '',
+    cep: mascaraCep(c.endereco.cep),
+    rua: c.endereco.rua,
+    numero: c.endereco.numero,
+    complemento: c.endereco.complemento,
+    bairro: c.endereco.bairro,
+    cidade: c.endereco.cidade,
+    uf: c.endereco.uf,
+  }));
+  const [msg, setMsg] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const mudar = (campo, mascara) => (e) => {
+    const v = mascara ? mascara(e.currentTarget.value) : e.currentTarget.value;
+    setF((x) => ({ ...x, [campo]: v }));
+    setMsg(null);
+  };
+
+  async function buscarCep(valor) {
+    const d = soDigitos(valor);
+    if (d.length !== 8) return;
+    try {
+      const r = await chamar('GET', `/cep/${d}`);
+      if (r.endereco) setF((x) => ({ ...x, rua: r.endereco.rua || x.rua, bairro: r.endereco.bairro || x.bairro, cidade: r.endereco.cidade, uf: r.endereco.uf }));
+    } catch (e) {
+      setMsg({ tipo: 'erro', texto: e.message });
+    }
+  }
+
+  async function salvar(ev) {
+    ev.preventDefault();
+    setOcupado(true);
+    setMsg(null);
+    try {
+      await chamar('POST', '/perfil', {
+        whatsapp: soDigitos(f.whatsapp),
+        cpf: soDigitos(f.cpf),
+        endereco: { cep: soDigitos(f.cep), rua: f.rua, numero: f.numero, complemento: f.complemento, bairro: f.bairro, cidade: f.cidade, uf: f.uf },
+      });
+      setMsg({ tipo: 'ok', texto: 'Dados salvos. Eles já vêm preenchidos no próximo frete.' });
+      setF((x) => ({ ...x, cpf: '' }));
+      aoSalvar();
+    } catch (e) {
+      setMsg({ tipo: 'erro', texto: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const whats = whatsDaLoja(dados.loja.whatsapp);
+  return (
+    <>
+      <h1 class="ola">Meu perfil</h1>
+      <p class="lead">{c.nome}. Seus dados de entrega preenchem sozinhos a página do frete.</p>
+      <form onSubmit={salvar} noValidate>
+        <label class="rotulo" for="p-email">
+          E-mail de entrada
+        </label>
+        <input id="p-email" class="campo" value={c.email} readOnly />
+        <p class="pequeno">Para trocar o e-mail, fale com a loja.</p>
+        <div class="duas">
+          <div>
+            <label class="rotulo" for="p-whats">
+              WhatsApp
+            </label>
+            <input id="p-whats" class="campo" type="tel" inputMode="tel" autoComplete="tel-national" value={f.whatsapp} onInput={mudar('whatsapp', mascaraTel)} />
+          </div>
+          <div>
+            <label class="rotulo" for="p-cpf">
+              {c.temCpf ? `CPF (${c.cpf})` : 'CPF'}
+            </label>
+            <input id="p-cpf" class="campo" inputMode="numeric" autoComplete="off" placeholder={c.temCpf ? 'Só se quiser trocar' : '000.000.000-00'} value={f.cpf} onInput={mudar('cpf', mascaraCpf)} />
+          </div>
+        </div>
+        <h2 class="secao">Endereço de entrega</h2>
+        <div class="duas">
+          <div>
+            <label class="rotulo" for="p-cep">
+              CEP
+            </label>
+            <input
+              id="p-cep"
+              class="campo"
+              inputMode="numeric"
+              autoComplete="postal-code"
+              value={f.cep}
+              onInput={(e) => {
+                const v = mascaraCep(e.currentTarget.value);
+                setF((x) => ({ ...x, cep: v }));
+                if (soDigitos(v).length === 8) buscarCep(v);
+              }}
+            />
+          </div>
+          <div>
+            <label class="rotulo" for="p-num">
+              Número
+            </label>
+            <input id="p-num" class="campo" autoComplete="address-line2" value={f.numero} onInput={mudar('numero')} />
+          </div>
+        </div>
+        <label class="rotulo" for="p-rua">
+          Rua
+        </label>
+        <input id="p-rua" class="campo" autoComplete="address-line1" value={f.rua} onInput={mudar('rua')} />
+        <label class="rotulo" for="p-comp">
+          Complemento
+        </label>
+        <input id="p-comp" class="campo" placeholder="Apto, bloco, referência" value={f.complemento} onInput={mudar('complemento')} />
+        <div class="tres">
+          <div>
+            <label class="rotulo" for="p-bairro">
+              Bairro
+            </label>
+            <input id="p-bairro" class="campo" value={f.bairro} onInput={mudar('bairro')} />
+          </div>
+          <div>
+            <label class="rotulo" for="p-cidade">
+              Cidade
+            </label>
+            <input id="p-cidade" class="campo" value={f.cidade} onInput={mudar('cidade')} />
+          </div>
+          <div>
+            <label class="rotulo" for="p-uf">
+              UF
+            </label>
+            <input id="p-uf" class="campo" maxLength={2} value={f.uf} onInput={(e) => setF((x) => ({ ...x, uf: e.currentTarget.value.toUpperCase().replace(/[^A-Z]/g, '') }))} />
+          </div>
+        </div>
+        <button class="botao" type="submit" disabled={ocupado}>
+          {ocupado ? 'Salvando…' : 'Salvar dados'}
+        </button>
+        {msg && (
+          <p class={`aviso ${msg.tipo}`} role={msg.tipo === 'erro' ? 'alert' : 'status'}>
+            {msg.texto}
+          </p>
+        )}
+      </form>
+      <h2 class="secao">Precisa de ajuda?</h2>
+      <p class="texto">Dúvida sobre uma peça, troca ou envio: fale direto com a loja.</p>
+      {whats && (
+        <a class="botao secundario" href={whats} target="_blank" rel="noopener noreferrer">
+          Falar com a loja no WhatsApp
+        </a>
+      )}
+      <button class="botao secundario" type="button" onClick={aoSair}>
+        Sair da central
+      </button>
+    </>
+  );
+}
+
+/* ── a central ──────────────────────────────────────────────── */
+const ABAS = [
+  ['sacolinha', 'Sacolinha', Icone.sacola],
+  ['envios', 'Envios', Icone.caixa],
+  ['pagamentos', 'Pagamentos', Icone.recibo],
+  ['perfil', 'Perfil', Icone.pessoa],
+];
+const abaDoEndereco = () => {
+  const a = location.hash.replace('#', '');
+  return ABAS.some(([id]) => id === a) ? a : 'sacolinha';
+};
+
+function Central({ dados, recarregar, sair }) {
+  const [aba, setAba] = useState(abaDoEndereco);
+  useEffect(() => {
+    const ouvir = () => setAba(abaDoEndereco());
+    window.addEventListener('hashchange', ouvir);
+    return () => window.removeEventListener('hashchange', ouvir);
+  }, []);
+  const irPara = (id) => {
+    if (location.hash !== `#${id}`) location.hash = id;
+    setAba(id);
+    window.scrollTo(0, 0);
+  };
+  const temAberto = dados.fretes.some((f) => ABERTOS.includes(f.status)) || dados.pecas.some((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
+  const temCaminho = dados.fretes.some((f) => A_CAMINHO.includes(f.status));
+
+  return (
+    <div class="moldura">
+      <header class="topo">
+        <p class="marca">
+          <FlorPequena />
+          Delas para Elas
+        </p>
+        <span class="quem">Minha central</span>
+      </header>
+      <nav class="abas" aria-label="Seções da central">
+        {ABAS.map(([id, nome, icone]) => (
+          <button key={id} type="button" aria-current={aba === id ? 'page' : undefined} onClick={() => irPara(id)}>
+            <span class={(id === 'sacolinha' && temAberto) || (id === 'envios' && temCaminho) ? 'bolinha' : ''}>
+              {icone()}
+            </span>
+            {nome}
+          </button>
+        ))}
+      </nav>
+      <main class="conteudo">
+        {aba === 'sacolinha' && <Sacolinha dados={dados} recarregar={recarregar} irPara={irPara} />}
+        {aba === 'envios' && <Envios dados={dados} />}
+        {aba === 'pagamentos' && <Pagamentos dados={dados} />}
+        {aba === 'perfil' && <Perfil dados={dados} aoSalvar={recarregar} aoSair={sair} />}
+      </main>
+    </div>
+  );
+}
+
+function Raiz() {
+  const [estado, setEstado] = useState({ tela: 'abrindo' });
+  const [erroDaVolta] = useState(() => {
+    const p = new URLSearchParams(location.search).get('erro');
+    if (p) history.replaceState(null, '', location.pathname + location.hash);
+    return p ? ERROS_DA_VOLTA[p] || 'Não deu para entrar. Tente de novo.' : '';
+  });
+
+  async function carregar() {
+    try {
+      const dados = await chamar('GET', '/painel');
+      setEstado({ tela: 'central', dados });
+    } catch (e) {
+      if (e.http === 401) setEstado({ tela: 'entrada' });
+      else setEstado({ tela: 'falha', msg: e.message });
+    }
+  }
+  useEffect(() => {
+    carregar();
+  }, []);
+
+  async function sair() {
+    await chamar('POST', '/sair', {}).catch(() => {});
+    setEstado({ tela: 'entrada' });
+  }
+
+  if (estado.tela === 'abrindo') return <p class="abrindo">Abrindo a sua central…</p>;
+  if (estado.tela === 'entrada') return <Entrada aoEntrar={carregar} erroInicial={erroDaVolta} />;
+  if (estado.tela === 'falha')
+    return (
+      <main class="entrada">
+        <p class="aviso erro" role="alert">
+          {estado.msg}
+        </p>
+        <button class="botao" type="button" onClick={carregar}>
+          Tentar de novo
+        </button>
+      </main>
+    );
+  return <Central dados={estado.dados} recarregar={carregar} sair={sair} />;
+}
+
+createRoot(document.getElementById('central')).render(<Raiz />);

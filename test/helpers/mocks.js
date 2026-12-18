@@ -57,6 +57,21 @@ class Mocks {
     this.viacepForaDoAr = false;
     this.cotacaoVazia = false;
     this.porta = 0;
+    // Resend (e-mail do código) e Google (troca do código de login)
+    this.resendChave = 're_teste_0123456789abcdefghij';
+    this.emails = [];
+    this.resendForaDoAr = false;
+    this.googleClientId = '123456789012-abcdefghijklmnop0123456789.apps.googleusercontent.com';
+    this.googleSegredo = 'GOCSPX-segredo-de-teste-0123456789';
+    this.googleProximo = null; // o que o "Google" põe no id_token da próxima troca (o teste preenche)
+    this.googlePedidos = [];
+  }
+
+  /** O código de 6 números do último e-mail mandado para `para`. */
+  ultimoCodigo(para) {
+    const e = [...this.emails].reverse().find((x) => x.to.includes(para));
+    const m = e && /(\d{6})/.exec(e.subject);
+    return m ? m[1] : null;
   }
 
   get base() {
@@ -64,7 +79,7 @@ class Mocks {
   }
 
   get urls() {
-    return { viacep: `${this.base}/viacep`, meSandbox: `${this.base}/me`, meProducao: `${this.base}/me`, mp: `${this.base}/mp`, asaasSandbox: `${this.base}/as`, asaasProducao: `${this.base}/as` };
+    return { viacep: `${this.base}/viacep`, meSandbox: `${this.base}/me`, meProducao: `${this.base}/me`, mp: `${this.base}/mp`, asaasSandbox: `${this.base}/as`, asaasProducao: `${this.base}/as`, resend: `${this.base}/resend`, googleToken: `${this.base}/google/token` };
   }
 
   async iniciar() {
@@ -255,7 +270,7 @@ class Mocks {
       }
       const url = new URL(req.url, this.base);
       const caminho = url.pathname;
-      const servico = caminho.startsWith('/viacep') ? 'viacep' : caminho.startsWith('/me') ? 'melhorenvio' : caminho.startsWith('/mp') ? 'mercadopago' : caminho.startsWith('/as') ? 'asaas' : 'outro';
+      const servico = caminho.startsWith('/viacep') ? 'viacep' : caminho.startsWith('/me') ? 'melhorenvio' : caminho.startsWith('/mp') ? 'mercadopago' : caminho.startsWith('/as') ? 'asaas' : caminho.startsWith('/resend') ? 'resend' : caminho.startsWith('/google') ? 'google' : 'outro';
       this.chamadas.push({ servico, metodo: req.method, caminho, headers: req.headers, corpo });
       const responder = (status, obj) => {
         res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -266,11 +281,38 @@ class Mocks {
         if (servico === 'melhorenvio') return this._me(req, caminho.slice(3), corpo, responder, url);
         if (servico === 'mercadopago') return this._mp(req, caminho.slice(3), corpo, responder);
         if (servico === 'asaas') return this._asaas(req, caminho.slice(3), url, corpo, responder);
+        if (servico === 'resend') return this._resend(req, caminho, corpo, responder);
+        if (servico === 'google') return this._google(req, caminho, bruto, responder);
         return responder(404, { message: 'rota desconhecida' });
       } catch (e) {
         return responder(500, { message: `erro no simulador: ${e.message}` });
       }
     });
+  }
+
+  _resend(req, caminho, corpo, responder) {
+    if (req.headers.authorization !== `Bearer ${this.resendChave}`) return responder(401, { name: 'validation_error', message: 'API key is invalid' });
+    if (this.resendForaDoAr) return responder(500, { name: 'internal_server_error', message: 'fora do ar' });
+    if (req.method !== 'POST' || caminho !== '/resend/emails') return responder(404, { message: 'rota desconhecida' });
+    if (!corpo || !corpo.from || !Array.isArray(corpo.to) || !corpo.subject || !(corpo.text || corpo.html)) return responder(422, { name: 'validation_error', message: 'campos faltando' });
+    this.emails.push(corpo);
+    return responder(200, { id: `email_${this.emails.length}` });
+  }
+
+  /** Troca do código no Google: confere o formulário e devolve um id_token montado com `googleProximo`. */
+  _google(req, caminho, bruto, responder) {
+    if (req.method !== 'POST' || caminho !== '/google/token') return responder(404, { error: 'not_found' });
+    if (!/application\/x-www-form-urlencoded/.test(String(req.headers['content-type']))) return responder(400, { error: 'invalid_request' });
+    const f = Object.fromEntries(new URLSearchParams(bruto));
+    this.googlePedidos.push(f);
+    if (f.client_id !== this.googleClientId || f.client_secret !== this.googleSegredo) return responder(401, { error: 'invalid_client' });
+    if (f.grant_type !== 'authorization_code' || !f.code || !f.code_verifier || !f.redirect_uri) return responder(400, { error: 'invalid_grant' });
+    const p = this.googleProximo;
+    if (!p) return responder(400, { error: 'invalid_grant' });
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const agora = Math.floor(Date.now() / 1000);
+    const payload = { iss: 'https://accounts.google.com', aud: this.googleClientId, sub: '1234567890', iat: agora, exp: agora + 3600, email_verified: true, ...p };
+    return responder(200, { access_token: 'ya29.teste', expires_in: 3599, token_type: 'Bearer', scope: 'openid email', id_token: `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64(payload)}.assinatura` });
   }
 
   _falhar(chave) {

@@ -22,26 +22,29 @@
 
   // app/estilos.js
   var t = {
-    bg: "#FAF5F3",
-    surface: "#FFFFFF",
-    ink: "#2B1C28",
-    inkSoft: "#7A6874",
-    inkFaint: "#A89AA3",
-    line: "#EBDFDA",
-    rose: "#BE1450",
-    roseSoft: "#FBE8EF",
-    green: "#12695A",
-    greenSoft: "#E2F0EC",
-    amber: "#9C5B08",
-    amberSoft: "#FAEEDB",
+    bg: "#FBF8F1",
+    surface: "#FFFEFB",
+    ink: "#452E10",
+    inkSoft: "#7B6448",
+    inkFaint: "#A8977F",
+    line: "#E9DFCC",
+    rose: "#946A24",
+    roseSoft: "#F5EAD5",
+    gold: "#BF8635",
+    red: "#A2402E",
+    redSoft: "#F8E6E1",
+    green: "#4C6B3C",
+    greenSoft: "#E8EFE0",
+    amber: "#8A5A12",
+    amberSoft: "#F7EBD3",
   };
   var sans = '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  var display = '"Fraunces", Georgia, serif';
+  var display = '"Cormorant Garamond", Garamond, Georgia, serif';
   function carregarFontes() {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href =
-      "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap";
+      "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap";
     document.head.appendChild(link);
   }
   var S = {
@@ -50,7 +53,14 @@
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
-    brand: { fontFamily: display, fontSize: 21, color: t.ink },
+    brand: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 17,
+      letterSpacing: "0.2em",
+      textTransform: "uppercase",
+      color: t.ink,
+    },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
     tabs: {
       display: "flex",
@@ -96,7 +106,7 @@
     },
     todayBtn: { background: "none", border: "none", color: t.rose, fontSize: 13, padding: "2px 0" },
     mesRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 4px" },
-    mesNome: { fontFamily: display, fontSize: 20, color: t.ink },
+    mesNome: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     mesSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
     calGrid: {
       display: "grid",
@@ -135,7 +145,14 @@
     calDetalhe: { padding: "18px 20px 0", borderTop: `1px solid ${t.line}`, marginTop: 14 },
     calDataSel: { fontSize: 14, color: t.inkSoft },
     resumo: { padding: "10px 20px 20px", borderBottom: `1px solid ${t.line}` },
-    totalNum: { fontFamily: display, fontSize: 42, lineHeight: 1.05, letterSpacing: "-0.5px", color: t.ink },
+    totalNum: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 48,
+      lineHeight: 1.05,
+      letterSpacing: "-0.5px",
+      color: t.ink,
+    },
     metaRow: { display: "flex", gap: 18, marginTop: 10, flexWrap: "wrap" },
     pendBar: {
       marginTop: 14,
@@ -147,7 +164,7 @@
     },
     list: { padding: "16px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
-    emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: "0 0 8px" },
+    emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
     emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
     card: {
       background: t.surface,
@@ -172,7 +189,7 @@
       whiteSpace: "nowrap",
     },
     cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
-    cliTotal: { fontFamily: display, fontSize: 19, color: t.ink },
+    cliTotal: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink },
     badgeNova: {
       display: "inline-block",
       marginTop: 4,
@@ -185,7 +202,7 @@
     badgeAntiga: {
       display: "inline-block",
       marginTop: 4,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 12,
       padding: "2px 8px",
@@ -290,7 +307,7 @@
       textAlign: "left",
     },
     hintNova: { fontSize: 13, color: t.rose, margin: "8px 2px 0" },
-    erro: { fontSize: 14, color: t.rose, margin: "14px 0 0", lineHeight: 1.4 },
+    erro: { fontSize: 14, color: t.red, margin: "14px 0 0", lineHeight: 1.4 },
     filaBox: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 9, overflow: "hidden" },
     filaItem: {
       display: "flex",
@@ -400,7 +417,7 @@
       textAlign: "center",
     },
     fotoTag: {
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 11,
       padding: "2px 6px",
@@ -444,7 +461,7 @@
       flexDirection: "column",
     },
     sheetHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px 10px" },
-    sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+    sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     cliRow: {
       width: "100%",
       display: "flex",
@@ -521,7 +538,7 @@
     pessoaPapel: {
       fontSize: 12,
       color: t.inkSoft,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       padding: "2px 8px",
       borderRadius: 20,
       flexShrink: 0,
@@ -669,7 +686,14 @@
     },
     header: { padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
-    brand: { fontFamily: display, fontSize: 21, color: t.ink },
+    brand: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 17,
+      letterSpacing: "0.2em",
+      textTransform: "uppercase",
+      color: t.ink,
+    },
     linkBtn: {
       background: "none",
       border: "none",
@@ -690,7 +714,7 @@
       textDecoration: "underline",
       textUnderlineOffset: 3,
     },
-    titulo: { fontFamily: display, fontSize: 28, lineHeight: 1.1, margin: "14px 0 2px", color: t.ink, fontWeight: 400 },
+    titulo: { fontFamily: display, fontWeight: 600, fontSize: 32, lineHeight: 1.1, margin: "14px 0 2px", color: t.ink },
     subtitulo: { fontSize: 14, color: t.inkSoft, margin: "0 0 4px" },
     chips: { display: "flex", gap: 8, overflowX: "auto", padding: "14px 20px 2px", scrollbarWidth: "none" },
     chip: {
@@ -707,7 +731,7 @@
     chipOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
     list: { padding: "14px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
-    emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: "0 0 8px", fontWeight: 400 },
+    emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
     emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
     card: {
       display: "block",
@@ -732,7 +756,7 @@
       whiteSpace: "nowrap",
     },
     cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 3, lineHeight: 1.4 },
-    preco: { fontFamily: display, fontSize: 19, color: t.ink, whiteSpace: "nowrap" },
+    preco: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, whiteSpace: "nowrap" },
     chipStatus: { display: "inline-block", marginTop: 8, fontSize: 12, padding: "3px 9px", borderRadius: 20 },
     alertaLinha: {
       marginTop: 10,
@@ -828,7 +852,7 @@
       boxSizing: "border-box",
     },
     ajuda: { fontSize: 13, color: t.inkSoft, lineHeight: 1.5, margin: "6px 2px 0" },
-    erro: { fontSize: 14, color: t.rose, margin: "14px 0 0", lineHeight: 1.4 },
+    erro: { fontSize: 14, color: t.red, margin: "14px 0 0", lineHeight: 1.4 },
     sugBox: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 9, marginTop: 6, overflow: "hidden" },
     sugItem: {
       display: "flex",
@@ -890,7 +914,7 @@
       flexDirection: "column",
     },
     sheetHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px 10px" },
-    sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+    sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     sheetBody: { padding: "4px 20px 24px", overflowY: "auto" },
     bloco: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 12, padding: 14, marginTop: 14 },
     blocoTitulo: { fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: t.inkFaint, margin: "0 0 8px" },
@@ -906,8 +930,8 @@
       marginTop: 14,
     },
     caixaErro: {
-      background: t.roseSoft,
-      color: t.rose,
+      background: t.redSoft,
+      color: t.red,
       fontSize: 14,
       lineHeight: 1.45,
       padding: "11px 13px",
@@ -928,7 +952,7 @@
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       borderRadius: 9,
       padding: "10px 12px",
       marginTop: 8,
@@ -1195,7 +1219,7 @@
       amber: { background: t.amberSoft, color: t.amber },
       green: { background: t.greenSoft, color: t.green },
       rose: { background: t.roseSoft, color: t.rose },
-      neutral: { background: "#F2EDEF", color: t.inkSoft },
+      neutral: { background: "#F1ECE2", color: t.inkSoft },
     };
     return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
   }
@@ -1345,9 +1369,20 @@
       conteudoPadrao: config.conteudoPadrao || "",
       remetente: { ...config.remetente },
       mensagemLink: config.mensagemLink || MENSAGEM_LINK_PADRAO,
+      central: {
+        ativa: !config.central || config.central.ativa !== false,
+        caixaId: (config.central && config.central.caixaId) || "",
+        pesoBaseKg: paraCampo(config.central ? config.central.pesoBaseKg : 0.2),
+        pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
+        emailDe: (config.central && config.central.emailDe) || "",
+      },
     }));
     const [erro, setErro] = useState("");
     const [salvando, setSalvando] = useState(false);
+    const mudarCentral = (campo, valor) => {
+      setD((x) => ({ ...x, central: { ...x.central, [campo]: valor } }));
+      setErro("");
+    };
     const mudar = (campo, valor) => {
       setD((x) => ({ ...x, [campo]: valor }));
       setErro("");
@@ -1425,6 +1460,23 @@
       const declarado = lerNumero(d.valorDeclaradoPadrao);
       if (!Number.isFinite(declarado) || declarado < 1 || declarado > 1e4)
         return setErro("O valor declarado padrão deve ficar entre R$ 1 e R$ 10.000.");
+      const pesoBase = lerNumero(d.central.pesoBaseKg);
+      const pesoPeca = lerNumero(d.central.pesoPorPecaKg);
+      if (!Number.isFinite(pesoBase) || pesoBase < 0 || pesoBase > 30)
+        return setErro("Área das clientes: o peso da caixa vazia vai de 0 a 30 kg.");
+      if (!Number.isFinite(pesoPeca) || pesoPeca < 0.01 || pesoPeca > 30)
+        return setErro("Área das clientes: o peso por peça vai de 0,01 a 30 kg.");
+      const emailDe = d.central.emailDe.trim();
+      if (
+        emailDe &&
+        !/^(?:[^<>@\r\n"]{1,60} <[^\s@<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}>|[^\s@<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})$/.test(
+          emailDe,
+        )
+      ) {
+        return setErro(
+          "Área das clientes: o remetente do e-mail fica assim: Delas pra Elas <acesso@seudominio.com.br>",
+        );
+      }
       const r = d.remetente;
       const uf = String(r.uf || "")
         .toUpperCase()
@@ -1458,6 +1510,13 @@
           uf,
         },
         mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
+        central: {
+          ativa: d.central.ativa,
+          caixaId: d.central.caixaId,
+          pesoBaseKg: pesoBase,
+          pesoPorPecaKg: pesoPeca,
+          emailDe,
+        },
       };
       setSalvando(true);
       try {
@@ -1840,6 +1899,68 @@
         }),
       ),
       h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Área das clientes (Minha central)"),
+        h(
+          "p",
+          { style: { ...S2.ajuda, margin: "0 0 4px" } },
+          "A cliente entra em ",
+          (d.siteUrl.trim().replace(/\/+$/, "") || window.location.origin) + "/minha-central",
+          " com o e-mail do cadastro, vê as peças das lives e pede o frete sozinha. O login (Google e e-mail) se liga em Conexões.",
+        ),
+        h(Interruptor, {
+          ligado: d.central.ativa,
+          onMudar: (v) => mudarCentral("ativa", v),
+          titulo: "A cliente pode pedir o frete pela central",
+          ajuda: "Desligado: ela só vê as compras e os envios; o link do frete continua saindo por você.",
+        }),
+        h("label", { style: S2.label }, "Caixa usada quando a cliente pede"),
+        h(
+          "select",
+          { style: S2.input, value: d.central.caixaId, onChange: (e) => mudarCentral("caixaId", e.target.value) },
+          h("option", { value: "" }, "A primeira da lista"),
+          d.caixas.map((c) => h("option", { key: c.id, value: c.id }, c.nome)),
+        ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 10 } },
+          h(
+            "div",
+            { style: { flex: 1 } },
+            h("label", { style: S2.label }, "Peso da caixa vazia (kg)"),
+            h("input", {
+              style: S2.input,
+              inputMode: "decimal",
+              value: d.central.pesoBaseKg,
+              onChange: (e) => mudarCentral("pesoBaseKg", e.target.value),
+            }),
+          ),
+          h(
+            "div",
+            { style: { flex: 1 } },
+            h("label", { style: S2.label }, "Peso por peça (kg)"),
+            h("input", {
+              style: S2.input,
+              inputMode: "decimal",
+              value: d.central.pesoPorPecaKg,
+              onChange: (e) => mudarCentral("pesoPorPecaKg", e.target.value),
+            }),
+          ),
+        ),
+        h("p", { style: S2.ajuda }, "O frete é cotado com caixa vazia + peso por peça × número de peças."),
+        h("label", { style: S2.label }, "Quem assina o e-mail do código de entrada"),
+        h("input", {
+          style: S2.input,
+          autoCapitalize: "none",
+          spellCheck: false,
+          placeholder: "Delas pra Elas <acesso@seudominio.com.br>",
+          value: d.central.emailDe,
+          onChange: (e) => mudarCentral("emailDe", e.target.value),
+        }),
+        h("p", { style: S2.ajuda }, "Precisa ser de um domínio verificado no Resend (Conexões)."),
+      ),
+      h(
         Campo,
         {
           rotulo: "Mensagem que acompanha o link",
@@ -1893,6 +2014,9 @@
     const [asChave, setAsChave] = useState("");
     const [asToken, setAsToken] = useState("");
     const [documento, setDocumento] = useState("");
+    const [gId, setGId] = useState("");
+    const [gSegredo, setGSegredo] = useState("");
+    const [resendChave, setResendChave] = useState("");
     const [ocupado, setOcupado] = useState("");
     const [teste, setTeste] = useState(null);
     const resultadoRef = useRef(null);
@@ -1916,6 +2040,9 @@
     const mp = status && status.mercadoPago;
     const as = status && status.asaas;
     const webhookAsaas = `${(config.siteUrl || window.location.origin).replace(/\/+$/, "")}/api/asaas/webhook`;
+    const origemDoSite = (config.siteUrl || window.location.origin).replace(/\/+$/, "");
+    const gg = status && status.google;
+    const rs = status && status.resend;
     const salvar = async () => {
       const entrada = { melhorEnvio: { ambiente }, mercadoPago: {}, asaas: {} };
       if (meToken.trim()) entrada.melhorEnvio.token = meToken;
@@ -1925,6 +2052,8 @@
       if (asChave.trim()) entrada.asaas.apiKey = asChave;
       if (asToken.trim()) entrada.asaas.webhookToken = asToken;
       if (documento.trim()) entrada.remetenteDocumento = documento;
+      if (gId.trim() || gSegredo.trim()) entrada.google = { clientId: gId.trim(), clientSecret: gSegredo.trim() };
+      if (resendChave.trim()) entrada.resend = { apiKey: resendChave.trim() };
       const novo = await chamar("salvarCredenciais", entrada);
       setMeToken("");
       setMpToken("");
@@ -1932,6 +2061,9 @@
       setAsChave("");
       setAsToken("");
       setDocumento("");
+      setGId("");
+      setGSegredo("");
+      setResendChave("");
       setStatus(novo);
       onCred(novo);
       return novo;
@@ -2228,6 +2360,104 @@
               onClick: () => remover("mercadoPagoWebhook", "Assinatura removida"),
             },
             "Remover a assinatura salva",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Entrada das clientes com Google"),
+        gg && h(Selo, { ok: gg.configurado }, gg.configurado ? `Ligado (segredo ${gg.segredoFinal})` : "Desligado"),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "No Google Cloud Console: APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web. Em “URIs de redirecionamento autorizados”, cole exatamente:",
+        ),
+        h(LinhaCopiavel, {
+          texto: `${origemDoSite}/api/cliente/google/retorno`,
+          onCopiado: (ok) => onFlash(ok ? "Endereço copiado" : "Não consegui copiar"),
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "Na “Tela de permissão OAuth”, deixe o app como Externo e publicado (em produção), só com o escopo de e-mail.",
+        ),
+        h(
+          "label",
+          { style: S2.label },
+          "ID do cliente ",
+          gg && gg.configurado ? `(atual: ${gg.clientId.slice(0, 14)}…)` : "",
+        ),
+        h("input", {
+          style: S2.input,
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: gId,
+          onChange: (e) => setGId(e.target.value),
+          placeholder: "….apps.googleusercontent.com",
+        }),
+        h("label", { style: S2.label }, "Chave secreta do cliente"),
+        h("input", {
+          style: S2.input,
+          type: "password",
+          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: gSegredo,
+          onChange: (e) => setGSegredo(e.target.value),
+          placeholder: "GOCSPX-…",
+        }),
+        gg &&
+          gg.configurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("google", "Entrada com Google desligada"),
+            },
+            "Desligar a entrada com Google",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Código de entrada por e-mail (Resend)"),
+        rs &&
+          h(
+            "div",
+            { style: { marginBottom: 6 } },
+            h(Selo, { ok: rs.configurado }, rs.configurado ? `Chave salva ${rs.final}` : "Sem chave"),
+            " ",
+            h(
+              Selo,
+              { ok: !!rs.remetente },
+              rs.remetente ? `assinado por ${rs.remetente}` : "falta o remetente (Ajustes)",
+            ),
+          ),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "Crie a conta em resend.com, adicione e verifique o seu domínio (Domains → Add domain; ele mostra os registros para colar no DNS da Cloudflare) e gere uma chave em API Keys com permissão “Sending access”.",
+        ),
+        h("label", { style: S2.label }, "Chave da API do Resend"),
+        h("input", {
+          style: S2.input,
+          type: "password",
+          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: resendChave,
+          onChange: (e) => setResendChave(e.target.value),
+          placeholder: "re_…",
+        }),
+        rs &&
+          rs.configurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("resendChave", "Chave do Resend removida"),
+            },
+            "Remover a chave salva",
           ),
       ),
       h(
@@ -2839,6 +3069,13 @@ Acompanhe aqui: ${link}`
               ? `${f.pecas.map((x) => x.nome).join(", ")} · ${brlCentavos(f.pecasCentavos)}`
               : "",
           ],
+          [
+            "Brinde",
+            f.descontoCentavos
+              ? `${(f.brindes || []).map((b) => b.nome).join(", ")} · desconto de ${brlCentavos(f.descontoCentavos)}`
+              : "",
+          ],
+          ["Pedido", f.pedidoPelaCliente ? "pela cliente, na Minha central" : ""],
           ["Total cobrado", f.pagamento && f.pagamento.valorCentavos ? brlCentavos(f.pagamento.valorCentavos) : ""],
           ["Pagamento", textoPagamento(f, agora)],
         ]),
@@ -3227,7 +3464,7 @@ Acompanhe aqui: ${link}`
           h(
             "div",
             { style: S2.brandRow },
-            h("span", { style: S2.brand }, "Delas pra Elas"),
+            h("span", { style: S2.brand }, "Delas para Elas"),
             h("a", { style: { ...S2.linkBtn, textDecoration: "none" }, href: "/" }, "‹ Voltar ao app"),
           ),
           h("h1", { style: S2.titulo }, "Fretes"),
@@ -3359,7 +3596,16 @@ Acompanhe aqui: ${link}`
         { style: { width: "100%", maxWidth: 340 } },
         h(
           "div",
-          { style: { fontFamily: display, fontSize: 30, lineHeight: 1.1, color: t.ink, marginBottom: 8 } },
+          {
+            style: {
+              fontFamily: display,
+              fontWeight: 600,
+              fontSize: 34,
+              lineHeight: 1.1,
+              color: t.ink,
+              marginBottom: 8,
+            },
+          },
           titulo,
         ),
         h(

@@ -16,7 +16,7 @@ class Barreira extends React.Component {
       return (
         <div style={{ ...S.screen, padding: 28 }}>
           <div style={{ maxWidth: 380, margin: '60px auto' }}>
-            <div style={{ fontFamily: display, fontSize: 24, color: t.ink, marginBottom: 10 }}>
+            <div style={{ fontFamily: display, fontWeight: 600, fontSize: 28, color: t.ink, marginBottom: 10 }}>
               Algo travou nesta tela
             </div>
             <p style={{ fontSize: 15, color: t.inkSoft, lineHeight: 1.5 }}>

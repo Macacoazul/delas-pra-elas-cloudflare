@@ -12,10 +12,17 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "402b51ae3b0ec323",
+    etag: "8891101190c30eba",
     parte: 4,
     de: 4,
-    corpo: `    const [confirmar, setConfirmar] = useState(false);
+    corpo: `    const [qtd, setQtd] = useState(() =>
+      Object.fromEntries(
+        TAMANHOS2.map((x) => [x, editando && estampa.qtd && estampa.qtd[x] ? String(estampa.qtd[x]) : ""]),
+      ),
+    );
+    const [erro, setErro] = useState("");
+    const [salvando, setSalvando] = useState(false);
+    const [confirmar, setConfirmar] = useState(false);
     const salvar = async () => {
       if (!nome.trim()) return setErro("Falta o nome da estampa.");
       if (parseMoney(valor) <= 0) return setErro("Falta o valor da estampa.");
@@ -1097,7 +1104,7 @@ export default {
           h(
             "div",
             { style: S.brandRow },
-            h("span", { style: S.brand }, "Delas pra Elas"),
+            h("span", { style: S.brand }, "Delas para Elas"),
             h("button", { style: S.linkBtn, onClick: () => setConta("menu") }, "Conta"),
           ),
           h(

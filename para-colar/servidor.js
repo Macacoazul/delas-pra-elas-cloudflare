@@ -5,13 +5,13 @@
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome servidor.js no editor do Cloudflare. Não precisa mudar nada nele.
  *
- * Dentro, nesta ordem: acoes.js, rotas-admin.js, rotas-app.js, rotas-conta.js, rotas-publicas.js, rotas.js, servidor.js.
+ * Dentro, nesta ordem: acoes.js, rotas-admin.js, rotas-app.js, rotas-conta.js, rotas-cliente.js, rotas-publicas.js, rotas.js, servidor.js.
  * Cada bloco é um arquivo de src/ (o mesmo código, com os comentários); o que um arquivo exporta, o bloco entrega
  * no "return" do fim; o que um arquivo importa, o bloco pega do bloco de origem no começo.
  */
 import { acesso_js, app_api_js, fretes_js } from './negocio.js';
 import { credenciais_js } from './servicos.js';
-import { perfis_js } from './clientes.js';
+import { central_js, login_cliente_js, perfis_js } from './clientes.js';
 import { banco_d1_js, config_js, cripto_js, dados_js, site_js, util_js } from './base.js';
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -47,9 +47,9 @@ async function listarFretes(ctx, _u, d) {
 }
 
 async function salvarAjustes(ctx, _u, d) {
-  // A tela de Ajustes não mexe nos pontos de postagem: eles ficam como estavam.
+  // A tela de Ajustes não mexe nos pontos de postagem: eles ficam como estavam. A área das clientes só muda se vier junto.
   const atual = await lerConfig(ctx);
-  const limpo = normalizarConfig({ ...(d || {}), agencias: atual.agencias });
+  const limpo = normalizarConfig({ ...(d || {}), agencias: atual.agencias, central: d && d.central !== undefined ? d.central : atual.central });
   await ctx.db.doc('ajustes/frete').set(limpo);
   return limpo;
 }
@@ -237,6 +237,40 @@ return { eu, entrar, primeiroAcesso, sair, trocarSenha, listarEquipe, adicionarP
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
+ * rotas_cliente_js  —  o arquivo src/rotas-cliente.js (o código abaixo é o do arquivo, sem alteração)
+ * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+export const rotas_cliente_js = (() => {
+/**
+ * Rotas da área da cliente (/api/cliente/...). Quem pode chamar cada uma está na tabela (rotas.js):
+ *   'publica'  entrar (pedir código, digitar código, Google) e sair
+ *   'cliente'  precisa da sessão da cliente; `p.cliente.clienteId` vem do cookie assinado, nunca do pedido
+ *
+ * Cada função devolve { http, corpo } — e, quando mexe no login, também `cookies` (servidor.js monta os Set-Cookie)
+ * ou `redirecionar` (as idas e voltas do Google são navegações, não chamadas da página).
+ */
+const Login = login_cliente_js;
+const Central = central_js;
+
+const objeto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const ok = (corpo) => ({ http: 200, corpo });
+
+const metodos = async (ctx) => ok(await Login.metodos(ctx));
+const pedirCodigo = async (ctx, p) => ok(await Login.pedirCodigo(ctx, { email: objeto(p.corpo).email, ip: p.ip }));
+const entrar = (ctx, p) => Login.entrarComCodigo(ctx, { email: objeto(p.corpo).email, codigo: objeto(p.corpo).codigo, ip: p.ip });
+const google = (ctx, p) => Login.iniciarGoogle(ctx, { origem: p.origem });
+const googleRetorno = (ctx, p) => Login.voltarDoGoogle(ctx, { consulta: p.consulta, cabecalhoCookie: p.cabecalhos.cookie, origem: p.origem, ip: p.ip });
+const sair = async () => Login.sair();
+
+const painel = async (ctx, p) => ok(await Central.painel(ctx, p.cliente.clienteId));
+const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const pedirFrete = async (ctx, p) => ok(await Central.pedirFrete(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const preencher = async (ctx, p) => ok(await Central.preencher(ctx, p.cliente.clienteId, p.params.token));
+const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
+
+return { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep };
+})();
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────────
  * rotas_publicas_js  —  o arquivo src/rotas-publicas.js (o código abaixo é o do arquivo, sem alteração)
  * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
 export const rotas_publicas_js = (() => {
@@ -306,6 +340,7 @@ export const rotas_js = (() => {
  *            'opcional'  qualquer pessoa; se houver sessão, o servidor a lê (a pergunta "quem sou eu?")
  *            'sessao'    precisa estar logada (equipe ou dona)
  *            'dono'      precisa estar logada como dona
+ *            'cliente'   precisa da sessão da CLIENTE (Minha central); é outro cookie, que não vale para a equipe
  *
  *   Por padrão, todo pedido que muda algo e usa o cookie de login só vale se vier do próprio site (conferência de
  *   Origin/Sec-Fetch-Site) e com corpo JSON. As rotas da cliente e do Mercado Pago (`externa`) não usam cookie.
@@ -315,6 +350,7 @@ export const rotas_js = (() => {
  */
 const Conta = rotas_conta_js;
 const App = rotas_app_js;
+const Cliente = rotas_cliente_js;
 const { tratarAdmin } = rotas_admin_js;
 const { tratar: tratarPublica } = rotas_publicas_js;
 
@@ -324,7 +360,7 @@ const CORPO_PADRAO = 64 * 1024;
 const publicaDaCliente = (ctx, p) => tratarPublica(ctx, { method: p.metodo, path: p.caminho, query: p.consulta, headers: p.cabecalhos, body: p.corpo });
 const admin = (ctx, p) => tratarAdmin(ctx, { method: p.metodo, path: p.caminho, body: p.corpo }, p.eu);
 
-const ACESSOS = ['publica', 'opcional', 'sessao', 'dono'];
+const ACESSOS = ['publica', 'opcional', 'sessao', 'dono', 'cliente'];
 
 function rota(metodo, caminho, acesso, fazer, { corpoMax = CORPO_PADRAO, externa = false } = {}) {
   // Um erro de digitação aqui (por exemplo 'sesao') deixaria a rota aberta sem ninguém perceber: por isso trava na partida.
@@ -358,6 +394,18 @@ const ROTAS = [
   rota('GET', '/api/app/foto/:id', 'sessao', App.foto),
 
   rota('POST', '/api/admin/:comando', 'dono', admin),
+
+  rota('GET', '/api/cliente/metodos', 'publica', Cliente.metodos),
+  rota('POST', '/api/cliente/codigo', 'publica', Cliente.pedirCodigo, { corpoMax: 2048 }),
+  rota('POST', '/api/cliente/entrar', 'publica', Cliente.entrar, { corpoMax: 2048 }),
+  rota('GET', '/api/cliente/google', 'publica', Cliente.google),
+  rota('GET', '/api/cliente/google/retorno', 'publica', Cliente.googleRetorno),
+  rota('POST', '/api/cliente/sair', 'publica', Cliente.sair),
+  rota('GET', '/api/cliente/painel', 'cliente', Cliente.painel),
+  rota('POST', '/api/cliente/perfil', 'cliente', Cliente.salvarPerfil, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/frete', 'cliente', Cliente.pedirFrete, { corpoMax: 8192 }),
+  rota('GET', '/api/cliente/preencher/:token', 'cliente', Cliente.preencher),
+  rota('GET', '/api/cliente/cep/:cep', 'cliente', Cliente.cep),
 
   rota('GET', '/api/frete/:token', 'publica', publicaDaCliente, { externa: true }),
   rota('GET', '/api/frete/:token/status', 'publica', publicaDaCliente, { externa: true }),
@@ -403,6 +451,7 @@ export const servidor_js = (() => {
  *   /                       o app da live (login da equipe, clientes, vendas, calendário)
  *   /fretes.html            a tela de Fretes (só a dona)
  *   /f/<código>             a página que a cliente abre para escolher o frete e pagar
+ *   /minha-central          a área da cliente (entra com código por e-mail ou Google; vê compras, fretes e rastreio)
  *   /api/...                a API (veja a tabela em rotas.js: cada rota diz quem pode chamar)
  *   a cada 30 minutos       rotina: confere os Pix pendentes e atualiza o rastreio
  *
@@ -413,6 +462,7 @@ const { lerConfiguracao } = config_js;
 const { criarSite } = site_js;
 const { BancoD1, prepararEsquema } = banco_d1_js;
 const { usuarioDaSessao, cookieDeSessao, cookieDeSaida, limparLimites } = acesso_js;
+const { clienteDaSessao } = login_cliente_js;
 const { achar } = rotas_js;
 const { rotina } = fretes_js;
 const { processarImportacao } = perfis_js;
@@ -443,10 +493,26 @@ const log = {
 };
 
 /* ── respostas ── */
-/** @param {{http:number,corpo?:object,texto?:string,sessao?:{token?:string,sair?:boolean}}} r */
+/** Set-Cookie de um cookie pedido por uma rota: sempre HttpOnly; Secure sempre que o site estiver em https. */
+function linhaDeCookie(c, seguro) {
+  const sameSite = c.sameSite === 'Lax' ? 'Lax' : 'Strict';
+  return `${c.nome}=${c.valor}; Path=${c.caminho || '/'}; HttpOnly; SameSite=${sameSite}; Max-Age=${Math.max(0, Math.floor(c.maxAge || 0))}${seguro ? '; Secure' : ''}`;
+}
+
+/**
+ * @param {{http:number,corpo?:object,texto?:string,sessao?:{token?:string,sair?:boolean},
+ *          cookies?:{nome:string,valor:string,maxAge:number,sameSite?:string,caminho?:string}[], redirecionar?:string}} r
+ */
 function resposta(r, seguro, extra = {}) {
   const cabecalhos = new Headers({ ...CABECALHOS_DA_API, ...extra });
   if (r.sessao) cabecalhos.append('Set-Cookie', r.sessao.sair ? cookieDeSaida(seguro) : cookieDeSessao(r.sessao.token, seguro));
+  for (const c of r.cookies || []) cabecalhos.append('Set-Cookie', linhaDeCookie(c, seguro));
+  if (r.redirecionar) {
+    // só para a própria página da central ou para o Google (os endereços são montados no servidor, nunca vêm do pedido)
+    cabecalhos.set('Location', r.redirecionar);
+    cabecalhos.set('Referrer-Policy', 'no-referrer');
+    return new Response(null, { status: r.http || 302, headers: cabecalhos });
+  }
   return new Response(r.texto !== undefined ? r.texto : JSON.stringify(r.corpo), { status: r.http, headers: cabecalhos });
 }
 const falha = (http, codigo, mensagem, extra) => resposta({ http, corpo: { erro: mensagem, codigo } }, true, extra);
@@ -466,7 +532,7 @@ function montarContexto(cfg, agora) {
     senhaDeInstalacao: cfg.senhaDeInstalacao,
     fetch: buscar,
     now: agora,
-    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, asaasSandbox: cfg.enderecos.asaasSandbox, asaasProducao: cfg.enderecos.asaasProducao, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao },
+    urls: { viacep: cfg.enderecos.viacep, mp: cfg.enderecos.mp, asaasSandbox: cfg.enderecos.asaasSandbox, asaasProducao: cfg.enderecos.asaasProducao, meSandbox: cfg.enderecos.meSandbox, meProducao: cfg.enderecos.meProducao, resend: cfg.enderecos.resend, googleToken: cfg.enderecos.googleToken },
     log,
     dormir: (ms) => new Promise((r) => setTimeout(r, ms)),
     limiteRotina: cfg.limiteDaRotina,
@@ -548,7 +614,11 @@ async function api(request, cfg, url, site, agora) {
   await prepararEsquema(cfg.d1);
 
   let eu = null;
-  if (rota.acesso !== 'publica') {
+  let cliente = null;
+  if (rota.acesso === 'cliente') {
+    cliente = await clienteDaSessao(ctx, request.headers.get('cookie'));
+    if (!cliente) return falha(401, 'cliente_nao_autenticada', 'Entre de novo na sua central.');
+  } else if (rota.acesso !== 'publica') {
     eu = await usuarioDaSessao(ctx, request.headers.get('cookie'));
     if (!eu && (rota.acesso === 'sessao' || rota.acesso === 'dono')) return falha(401, 'nao_autenticado', 'Entre com o seu e-mail e senha.');
     if (rota.acesso === 'dono' && eu.papel !== 'dono') return falha(403, 'sem_permissao', 'Só a dona pode fazer isso.');
@@ -565,12 +635,18 @@ async function api(request, cfg, url, site, agora) {
     corpo: lido.corpo,
     cabecalhos: Object.fromEntries(request.headers),
     ip: request.headers.get('cf-connecting-ip') || '',
+    origem: url.origin,
     eu,
+    cliente,
   };
   try {
     return resposta(await rota.fazer(ctx, pedido), seguro);
   } catch (e) {
-    if (e instanceof ErroNegocio) return resposta({ http: e.http || 400, corpo: { erro: e.message, codigo: e.codigo } }, seguro);
+    if (e instanceof ErroNegocio) {
+      const corpo = { erro: e.message, codigo: e.codigo };
+      if (e.extra && typeof e.extra === 'object') corpo.extra = e.extra;
+      return resposta({ http: e.http || 400, corpo }, seguro);
+    }
     throw e;
   }
 }
@@ -617,6 +693,7 @@ function criarServidor({ arquivos, agora = () => Date.now() } = {}) {
         const url = new URL(request.url);
         if (url.pathname.startsWith('/api/')) return await api(request, cfg, url, site, agora);
         if (ehLinkDeFrete(url.pathname)) return await site.servir(request, '/frete.html');
+        if (url.pathname === '/minha-central' || url.pathname === '/minha-central/') return await site.servir(request, '/central.html');
         return await site.servir(request, url.pathname);
       } catch (e) {
         log.error('Erro não tratado', { motivo: String((e && e.message) || e) });

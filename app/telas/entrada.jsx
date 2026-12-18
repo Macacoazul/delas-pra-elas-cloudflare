@@ -10,7 +10,7 @@ export const textoDoErro = (e) => (e instanceof SemRede ? 'Sem internet. Confira
 function Titulo({ children }) {
   return (
     <>
-      <div style={{ fontFamily: display, fontSize: 34, lineHeight: 1.1, color: t.ink, marginBottom: 6 }}>Delas pra Elas</div>
+      <div style={{ fontFamily: display, fontWeight: 600, fontSize: 39, lineHeight: 1.1, color: t.ink, marginBottom: 6 }}>Delas para Elas</div>
       <p style={{ fontFamily: sans, fontSize: 15, color: t.inkSoft, margin: '0 0 28px', lineHeight: 1.5 }}>{children}</p>
     </>
   );

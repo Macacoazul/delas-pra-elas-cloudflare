@@ -15,6 +15,9 @@ export function arquivosDeTeste() {
     '/frete.js': { tipo: JS, corpo: 'console.log("frete");\n' },
     '/frete.css': { tipo: 'text/css; charset=utf-8', corpo: 'body{margin:0}\n' },
     '/estilo.css': { tipo: 'text/css; charset=utf-8', corpo: 'body{margin:0}\n' },
+    '/central.html': { tipo: HTML, corpo: '<!doctype html><html><head><title>Minha central</title></head><body><script src="/central.js"></script></body></html>' },
+    '/central.js': { tipo: JS, corpo: 'console.log("central");\n' },
+    '/central.css': { tipo: 'text/css; charset=utf-8', corpo: 'body{margin:0}\n' },
     '/404.html': { tipo: HTML, corpo: '<!doctype html><html><head><title>Não encontrado</title></head><body>Não encontrado</body></html>' },
   };
 }

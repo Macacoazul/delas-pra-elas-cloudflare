@@ -21,10 +21,36 @@ export const normalizarEmail = (v) => String(v || '').trim().toLowerCase();
 export const emailValido = (v) => EMAIL.test(normalizarEmail(v)) && normalizarEmail(v).length <= 120;
 const normNome = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
 
-/** Chave do índice de login para um e-mail (HMAC com chave só para isso). */
-export async function chaveDoEmail(ctx, email) {
+/**
+ * Forma "canônica" do e-mail para achar a cliente: no Gmail, pontos e o "+alguma-coisa" não mudam a caixa de entrada
+ * (ana.paula+loja@gmail.com e anapaula@gmail.com são a mesma conta). Nos outros provedores, só minúsculas.
+ */
+export function emailCanonico(v) {
+  const e = normalizarEmail(v);
+  const i = e.lastIndexOf('@');
+  if (i < 1) return e;
+  let local = e.slice(0, i);
+  let dominio = e.slice(i + 1);
+  if (dominio === 'gmail.com' || dominio === 'googlemail.com') {
+    local = local.split('+')[0].replace(/\./g, '');
+    dominio = 'gmail.com';
+  }
+  return `${local}@${dominio}`;
+}
+
+async function chaveDe(ctx, texto) {
   const k = await chaveDerivada(ctx.segredo, 'indice-email-cliente');
-  return (await assinar(k, normalizarEmail(email))).slice(0, 43);
+  return (await assinar(k, texto)).slice(0, 43);
+}
+
+/** Chave do índice de login para um e-mail (HMAC com chave só para isso, sobre a forma canônica do e-mail). */
+export async function chaveDoEmail(ctx, email) {
+  return chaveDe(ctx, emailCanonico(email));
+}
+
+/** Chave da versão anterior (sem a forma canônica do Gmail): só para achar índices gravados antes da mudança. */
+async function chaveAntiga(ctx, email) {
+  return chaveDe(ctx, normalizarEmail(email));
 }
 
 /** Limpa e confere o perfil. Campos vazios ficam vazios; campos errados viram erro em português. */
@@ -81,24 +107,43 @@ export async function salvarPerfil(ctx, clienteId, dados, { exigirTudo = false }
   if (!ficha.exists) throw new ErroNegocio('nao_existe', 'Cliente não encontrada.', 404);
   const atual = await lerPerfil(ctx, clienteId);
   const chaveNova = novo.email ? await chaveDoEmail(ctx, novo.email) : null;
-  const chaveVelha = atual.email && atual.email !== novo.email ? await chaveDoEmail(ctx, atual.email) : null;
+  // Chaves que deixam de valer: as do e-mail antigo (forma nova e da versão anterior) e a da versão anterior do e-mail atual.
+  const velhas = new Set();
+  if (atual.email) {
+    velhas.add(await chaveDoEmail(ctx, atual.email));
+    velhas.add(await chaveAntiga(ctx, atual.email));
+  }
+  if (chaveNova) velhas.delete(chaveNova);
   await ctx.db.runTransaction(async (tx) => {
-    if (chaveNova) {
-      const s = await tx.get(ctx.db.doc(`clientes_login/${chaveNova}`));
-      if (s.exists && s.data().clienteId !== clienteId) throw new ErroNegocio('email_em_uso', 'Esse e-mail já está no cadastro de outra cliente.');
-      tx.set(ctx.db.doc(`clientes_login/${chaveNova}`), { clienteId });
-    }
-    if (chaveVelha) tx.delete(ctx.db.doc(`clientes_login/${chaveVelha}`));
+    // primeiro todas as leituras, depois as gravações (regra das transações do banco)
+    const nova = chaveNova ? await tx.get(ctx.db.doc(`clientes_login/${chaveNova}`)) : null;
+    const antigas = [];
+    for (const k of velhas) antigas.push([k, await tx.get(ctx.db.doc(`clientes_login/${k}`))]);
+    if (nova && nova.exists && nova.data().clienteId !== clienteId) throw new ErroNegocio('email_em_uso', 'Esse e-mail já está no cadastro de outra cliente.');
+    if (chaveNova) tx.set(ctx.db.doc(`clientes_login/${chaveNova}`), { clienteId });
+    for (const [k, s] of antigas) if (s.exists && s.data().clienteId === clienteId) tx.delete(ctx.db.doc(`clientes_login/${k}`));
     tx.set(ctx.db.doc(`clientes_privado/${clienteId}`), novo);
   });
   return novo;
 }
 
-/** Cliente dona deste e-mail (ou null). */
-export async function clientePorEmail(ctx, email) {
+/**
+ * Cliente dona deste e-mail: { clienteId, chave } (a chave do índice, que a sessão guarda) ou null.
+ * Procura pela forma canônica e, se não achar, pela chave da versão anterior.
+ */
+export async function acharLogin(ctx, email) {
   if (!emailValido(email)) return null;
-  const s = await ctx.db.doc(`clientes_login/${await chaveDoEmail(ctx, email)}`).get();
-  return s.exists ? s.data().clienteId : null;
+  for (const chave of [await chaveDoEmail(ctx, email), await chaveAntiga(ctx, email)]) {
+    const s = await ctx.db.doc(`clientes_login/${chave}`).get();
+    if (s.exists && s.data().clienteId) return { clienteId: s.data().clienteId, chave };
+  }
+  return null;
+}
+
+/** Id da cliente dona deste e-mail (ou null). */
+export async function clientePorEmail(ctx, email) {
+  const r = await acharLogin(ctx, email);
+  return r ? r.clienteId : null;
 }
 
 /* ───────────────────────────── importação da planilha ───────────────────────────── */

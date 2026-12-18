@@ -65,7 +65,7 @@ export function ChipStatus({ cor, children }) {
     amber: { background: t.amberSoft, color: t.amber },
     green: { background: t.greenSoft, color: t.green },
     rose: { background: t.roseSoft, color: t.rose },
-    neutral: { background: '#F2EDEF', color: t.inkSoft },
+    neutral: { background: '#F1ECE2', color: t.inkSoft },
   };
   return <span style={{ ...S.chipStatus, ...(cores[cor] || cores.neutral) }}>{children}</span>;
 }

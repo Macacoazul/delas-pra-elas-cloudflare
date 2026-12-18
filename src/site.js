@@ -52,7 +52,7 @@ function cabecalhosDe(caminho, arq) {
 }
 
 /** Sem estes arquivos o app não funciona; /api/saude avisa quando algum faltar (colagem incompleta). */
-export const ARQUIVOS_OBRIGATORIOS = ['/index.html', '/estilo.css', '/app.js', '/biblioteca.js', '/fretes.html', '/fretes.js', '/frete.html', '/frete.js', '/frete.css', '/404.html'];
+export const ARQUIVOS_OBRIGATORIOS = ['/index.html', '/estilo.css', '/app.js', '/biblioteca.js', '/fretes.html', '/fretes.js', '/frete.html', '/frete.js', '/frete.css', '/central.html', '/central.css', '/central.js', '/404.html'];
 
 /**
  * Junta os pacotes de páginas (os arquivos site-*.js) no formato que criarSite() espera.

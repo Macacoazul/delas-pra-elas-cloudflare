@@ -74,9 +74,20 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
     conteudoPadrao: config.conteudoPadrao || '',
     remetente: { ...config.remetente },
     mensagemLink: config.mensagemLink || MENSAGEM_LINK_PADRAO,
+    central: {
+      ativa: !config.central || config.central.ativa !== false,
+      caixaId: (config.central && config.central.caixaId) || '',
+      pesoBaseKg: paraCampo(config.central ? config.central.pesoBaseKg : 0.2),
+      pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
+      emailDe: (config.central && config.central.emailDe) || '',
+    },
   }));
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const mudarCentral = (campo, valor) => {
+    setD((x) => ({ ...x, central: { ...x.central, [campo]: valor } }));
+    setErro('');
+  };
 
   const mudar = (campo, valor) => {
     setD((x) => ({ ...x, [campo]: valor }));
@@ -137,6 +148,15 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
     const declarado = lerNumero(d.valorDeclaradoPadrao);
     if (!Number.isFinite(declarado) || declarado < 1 || declarado > 10000) return setErro('O valor declarado padrão deve ficar entre R$ 1 e R$ 10.000.');
 
+    const pesoBase = lerNumero(d.central.pesoBaseKg);
+    const pesoPeca = lerNumero(d.central.pesoPorPecaKg);
+    if (!Number.isFinite(pesoBase) || pesoBase < 0 || pesoBase > 30) return setErro('Área das clientes: o peso da caixa vazia vai de 0 a 30 kg.');
+    if (!Number.isFinite(pesoPeca) || pesoPeca < 0.01 || pesoPeca > 30) return setErro('Área das clientes: o peso por peça vai de 0,01 a 30 kg.');
+    const emailDe = d.central.emailDe.trim();
+    if (emailDe && !/^(?:[^<>@\r\n"]{1,60} <[^\s@<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}>|[^\s@<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})$/.test(emailDe)) {
+      return setErro('Área das clientes: o remetente do e-mail fica assim: Delas pra Elas <acesso@seudominio.com.br>');
+    }
+
     const r = d.remetente;
     const uf = String(r.uf || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2);
     const payload = {
@@ -167,6 +187,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
         uf,
       },
       mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
+      central: { ativa: d.central.ativa, caixaId: d.central.caixaId, pesoBaseKg: pesoBase, pesoPorPecaKg: pesoPeca, emailDe },
     };
 
     setSalvando(true);
@@ -336,6 +357,40 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
         <Interruptor ligado={d.etiquetaPublica} onMudar={(v) => mudar('etiquetaPublica', v)} titulo="Link da etiqueta abre sem entrar no Melhor Envio" ajuda="Facilita imprimir pelo celular. Quem tiver o link consegue ver a etiqueta, então não compartilhe." />
       </div>
 
+      <div style={S.bloco}>
+        <p style={S.blocoTitulo}>Área das clientes (Minha central)</p>
+        <p style={{ ...S.ajuda, margin: '0 0 4px' }}>
+          A cliente entra em {(d.siteUrl.trim().replace(/\/+$/, '') || window.location.origin) + '/minha-central'} com o e-mail do cadastro, vê as peças das lives e pede o frete sozinha. O login (Google e e-mail) se liga em Conexões.
+        </p>
+        <Interruptor
+          ligado={d.central.ativa}
+          onMudar={(v) => mudarCentral('ativa', v)}
+          titulo="A cliente pode pedir o frete pela central"
+          ajuda="Desligado: ela só vê as compras e os envios; o link do frete continua saindo por você."
+        />
+        <label style={S.label}>Caixa usada quando a cliente pede</label>
+        <select style={S.input} value={d.central.caixaId} onChange={(e) => mudarCentral('caixaId', e.target.value)}>
+          <option value="">A primeira da lista</option>
+          {d.caixas.map((c) => (
+            <option key={c.id} value={c.id}>{c.nome}</option>
+          ))}
+        </select>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ flex: 1 }}>
+            <label style={S.label}>Peso da caixa vazia (kg)</label>
+            <input style={S.input} inputMode="decimal" value={d.central.pesoBaseKg} onChange={(e) => mudarCentral('pesoBaseKg', e.target.value)} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <label style={S.label}>Peso por peça (kg)</label>
+            <input style={S.input} inputMode="decimal" value={d.central.pesoPorPecaKg} onChange={(e) => mudarCentral('pesoPorPecaKg', e.target.value)} />
+          </div>
+        </div>
+        <p style={S.ajuda}>O frete é cotado com caixa vazia + peso por peça × número de peças.</p>
+        <label style={S.label}>Quem assina o e-mail do código de entrada</label>
+        <input style={S.input} autoCapitalize="none" spellCheck={false} placeholder="Delas pra Elas <acesso@seudominio.com.br>" value={d.central.emailDe} onChange={(e) => mudarCentral('emailDe', e.target.value)} />
+        <p style={S.ajuda}>Precisa ser de um domínio verificado no Resend (Conexões).</p>
+      </div>
+
       <Campo rotulo="Mensagem que acompanha o link" ajuda="Use {nome} para o nome da cliente e {link} para o endereço do link.">
         <textarea style={{ ...S.textarea, height: 110 }} value={d.mensagemLink} onChange={(e) => mudar('mensagemLink', e.target.value)} />
       </Campo>
@@ -369,6 +424,9 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
   const [asChave, setAsChave] = useState('');
   const [asToken, setAsToken] = useState('');
   const [documento, setDocumento] = useState('');
+  const [gId, setGId] = useState('');
+  const [gSegredo, setGSegredo] = useState('');
+  const [resendChave, setResendChave] = useState('');
   const [ocupado, setOcupado] = useState('');
   const [teste, setTeste] = useState(null);
   const resultadoRef = useRef(null);
@@ -395,6 +453,9 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
   const mp = status && status.mercadoPago;
   const as = status && status.asaas;
   const webhookAsaas = `${(config.siteUrl || window.location.origin).replace(/\/+$/, '')}/api/asaas/webhook`;
+  const origemDoSite = (config.siteUrl || window.location.origin).replace(/\/+$/, '');
+  const gg = status && status.google;
+  const rs = status && status.resend;
 
   const salvar = async () => {
     const entrada = { melhorEnvio: { ambiente }, mercadoPago: {}, asaas: {} };
@@ -405,6 +466,8 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
     if (asChave.trim()) entrada.asaas.apiKey = asChave;
     if (asToken.trim()) entrada.asaas.webhookToken = asToken;
     if (documento.trim()) entrada.remetenteDocumento = documento;
+    if (gId.trim() || gSegredo.trim()) entrada.google = { clientId: gId.trim(), clientSecret: gSegredo.trim() };
+    if (resendChave.trim()) entrada.resend = { apiKey: resendChave.trim() };
     const novo = await chamar('salvarCredenciais', entrada);
     // Os segredos digitados saem da tela assim que o servidor guarda.
     setMeToken('');
@@ -413,6 +476,9 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
     setAsChave('');
     setAsToken('');
     setDocumento('');
+    setGId('');
+    setGSegredo('');
+    setResendChave('');
     setStatus(novo);
     onCred(novo);
     return novo;
@@ -581,6 +647,45 @@ export function SheetConexoes({ config, cred, onClose, onCred, onFlash }) {
         {mp && mp.webhookConfigurado && (
           <button style={{ ...S.linkBtn, paddingLeft: 0, color: t.rose }} onClick={() => remover('mercadoPagoWebhook', 'Assinatura removida')}>
             Remover a assinatura salva
+          </button>
+        )}
+      </div>
+
+      <div style={S.bloco}>
+        <p style={S.blocoTitulo}>Entrada das clientes com Google</p>
+        {gg && <Selo ok={gg.configurado}>{gg.configurado ? `Ligado (segredo ${gg.segredoFinal})` : 'Desligado'}</Selo>}
+        <p style={S.ajuda}>
+          No Google Cloud Console: APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web. Em “URIs de redirecionamento autorizados”, cole exatamente:
+        </p>
+        <LinhaCopiavel texto={`${origemDoSite}/api/cliente/google/retorno`} onCopiado={(ok) => onFlash(ok ? 'Endereço copiado' : 'Não consegui copiar')} />
+        <p style={S.ajuda}>Na “Tela de permissão OAuth”, deixe o app como Externo e publicado (em produção), só com o escopo de e-mail.</p>
+        <label style={S.label}>ID do cliente {gg && gg.configurado ? `(atual: ${gg.clientId.slice(0, 14)}…)` : ''}</label>
+        <input style={S.input} autoCapitalize="none" spellCheck={false} value={gId} onChange={(e) => setGId(e.target.value)} placeholder="….apps.googleusercontent.com" />
+        <label style={S.label}>Chave secreta do cliente</label>
+        <input style={S.input} type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} value={gSegredo} onChange={(e) => setGSegredo(e.target.value)} placeholder="GOCSPX-…" />
+        {gg && gg.configurado && (
+          <button style={{ ...S.linkBtn, paddingLeft: 0, color: t.rose }} onClick={() => remover('google', 'Entrada com Google desligada')}>
+            Desligar a entrada com Google
+          </button>
+        )}
+      </div>
+
+      <div style={S.bloco}>
+        <p style={S.blocoTitulo}>Código de entrada por e-mail (Resend)</p>
+        {rs && (
+          <div style={{ marginBottom: 6 }}>
+            <Selo ok={rs.configurado}>{rs.configurado ? `Chave salva ${rs.final}` : 'Sem chave'}</Selo>{' '}
+            <Selo ok={!!rs.remetente}>{rs.remetente ? `assinado por ${rs.remetente}` : 'falta o remetente (Ajustes)'}</Selo>
+          </div>
+        )}
+        <p style={S.ajuda}>
+          Crie a conta em resend.com, adicione e verifique o seu domínio (Domains → Add domain; ele mostra os registros para colar no DNS da Cloudflare) e gere uma chave em API Keys com permissão “Sending access”.
+        </p>
+        <label style={S.label}>Chave da API do Resend</label>
+        <input style={S.input} type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} value={resendChave} onChange={(e) => setResendChave(e.target.value)} placeholder="re_…" />
+        {rs && rs.configurado && (
+          <button style={{ ...S.linkBtn, paddingLeft: 0, color: t.rose }} onClick={() => remover('resendChave', 'Chave do Resend removida')}>
+            Remover a chave salva
           </button>
         )}
       </div>

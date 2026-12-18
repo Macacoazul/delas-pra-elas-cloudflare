@@ -229,4 +229,5 @@ async function limparLimites(ctx) {
   await ctx.d1.prepare('DELETE FROM limites WHERE ate < ?').bind(ctx.now() - JANELA_MS).run();
 }
 
+export { estaBloqueado, registrarFalha, zerarFalhas };
 export { entrar, primeiroAcesso, usuarioDaSessao, cookieDeSessao, cookieDeSaida, trocarSenha, listarEquipe, adicionarPessoa, removerPessoa, redefinirSenha, limparLimites, quantasPessoas, criarSessao, valorDoCookie };

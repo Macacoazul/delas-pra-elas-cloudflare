@@ -256,7 +256,7 @@ test('sessão perto de vencer é renovada pelo "quem sou eu"', async () => {
 
 /* ── permissões de TODAS as rotas, lendo a tabela ─────────────── */
 function caminhoDeExemplo(rota) {
-  return rota.caminho.replace(':id', 'x1').replace(':token', TOKEN_QUALQUER).replace(':comando', 'statusCredenciais');
+  return rota.caminho.replace(':id', 'x1').replace(':token', TOKEN_QUALQUER).replace(':comando', 'statusCredenciais').replace(':cep', '01310100');
 }
 
 test('permissões: o nível de acesso de cada rota é exatamente este (mexer na tabela exige mexer aqui, de propósito)', () => {
@@ -276,6 +276,17 @@ test('permissões: o nível de acesso de cada rota é exatamente este (mexer na 
       ['POST', '/api/app/gravar', 'sessao'],
       ['GET', '/api/app/foto/:id', 'sessao'],
       ['POST', '/api/admin/:comando', 'dono'],
+      ['GET', '/api/cliente/metodos', 'publica'],
+      ['POST', '/api/cliente/codigo', 'publica'],
+      ['POST', '/api/cliente/entrar', 'publica'],
+      ['GET', '/api/cliente/google', 'publica'],
+      ['GET', '/api/cliente/google/retorno', 'publica'],
+      ['POST', '/api/cliente/sair', 'publica'],
+      ['GET', '/api/cliente/painel', 'cliente'],
+      ['POST', '/api/cliente/perfil', 'cliente'],
+      ['POST', '/api/cliente/frete', 'cliente'],
+      ['GET', '/api/cliente/preencher/:token', 'cliente'],
+      ['GET', '/api/cliente/cep/:cep', 'cliente'],
       ['GET', '/api/frete/:token', 'publica'],
       ['GET', '/api/frete/:token/status', 'publica'],
       ['POST', '/api/frete/:token/cotar', 'publica'],
@@ -302,9 +313,20 @@ test('permissões: a tabela só usa níveis de acesso conhecidos e toda rota pro
     const rotulo = `${r.metodo} ${caminho} (${r.acesso})`;
 
     // Cada rota pode responder 401/403 por outros motivos (senha errada, por exemplo): o que se confere é o CÓDIGO de acesso.
-    const barrada = (resp) => resp.json && (resp.json.codigo === 'nao_autenticado' || resp.json.codigo === 'sem_permissao');
+    const barrada = (resp) => Boolean(resp.json && (resp.json.codigo === 'nao_autenticado' || resp.json.codigo === 'sem_permissao'));
 
     const semLogin = await visitante().pedir(r.metodo, caminho, { ...opcoes, headers: ipNovo() });
+    if (r.acesso === 'cliente') {
+      // a área da cliente só abre com a sessão DA CLIENTE: sem login, e também com o login da equipe ou da dona, é 401
+      assert.equal(semLogin.status, 401, rotulo);
+      assert.equal(semLogin.json.codigo, 'cliente_nao_autenticada', rotulo);
+      for (const quem of [equipe, dona]) {
+        const r2 = await quem.clone().pedir(r.metodo, caminho, opcoes);
+        assert.equal(r2.status, 401, rotulo);
+        assert.equal(r2.json.codigo, 'cliente_nao_autenticada', rotulo);
+      }
+      continue;
+    }
     if (r.acesso === 'sessao' || r.acesso === 'dono') {
       assert.equal(semLogin.status, 401, rotulo);
       assert.equal(semLogin.json.codigo, 'nao_autenticado', rotulo);

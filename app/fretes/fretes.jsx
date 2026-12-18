@@ -442,6 +442,8 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
         ['Prazo', f.servico && f.servico.prazoDias ? `até ${f.servico.prazoDias} dias úteis` : ''],
         ['Valor do frete', f.servico ? brlCentavos(f.servico.precoCentavos) : ''],
         ['Peças', Array.isArray(f.pecas) && f.pecas.length ? `${f.pecas.map((x) => x.nome).join(', ')} · ${brlCentavos(f.pecasCentavos)}` : ''],
+        ['Brinde', f.descontoCentavos ? `${(f.brindes || []).map((b) => b.nome).join(', ')} · desconto de ${brlCentavos(f.descontoCentavos)}` : ''],
+        ['Pedido', f.pedidoPelaCliente ? 'pela cliente, na Minha central' : ''],
         ['Total cobrado', f.pagamento && f.pagamento.valorCentavos ? brlCentavos(f.pagamento.valorCentavos) : ''],
         ['Pagamento', textoPagamento(f, agora)],
       ])}
@@ -765,7 +767,7 @@ function Fretes({ aoPerderLogin }) {
       <div style={S.frame}>
         <div style={S.header}>
           <div style={S.brandRow}>
-            <span style={S.brand}>Delas pra Elas</span>
+            <span style={S.brand}>Delas para Elas</span>
             <a style={{ ...S.linkBtn, textDecoration: 'none' }} href="/">
               ‹ Voltar ao app
             </a>
@@ -861,7 +863,7 @@ function TelaAviso({ titulo, children, acao }) {
   return (
     <div style={{ ...S.screen, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <div style={{ width: '100%', maxWidth: 340 }}>
-        <div style={{ fontFamily: display, fontSize: 30, lineHeight: 1.1, color: t.ink, marginBottom: 8 }}>{titulo}</div>
+        <div style={{ fontFamily: display, fontWeight: 600, fontSize: 34, lineHeight: 1.1, color: t.ink, marginBottom: 8 }}>{titulo}</div>
         <p style={{ fontFamily: sans, fontSize: 15, color: t.inkSoft, lineHeight: 1.5, margin: '0 0 24px' }}>{children}</p>
         {acao || (
           <a style={S.cta} href="/">

@@ -774,26 +774,29 @@
 
   // app/estilos.js
   var t = {
-    bg: "#FAF5F3",
-    surface: "#FFFFFF",
-    ink: "#2B1C28",
-    inkSoft: "#7A6874",
-    inkFaint: "#A89AA3",
-    line: "#EBDFDA",
-    rose: "#BE1450",
-    roseSoft: "#FBE8EF",
-    green: "#12695A",
-    greenSoft: "#E2F0EC",
-    amber: "#9C5B08",
-    amberSoft: "#FAEEDB",
+    bg: "#FBF8F1",
+    surface: "#FFFEFB",
+    ink: "#452E10",
+    inkSoft: "#7B6448",
+    inkFaint: "#A8977F",
+    line: "#E9DFCC",
+    rose: "#946A24",
+    roseSoft: "#F5EAD5",
+    gold: "#BF8635",
+    red: "#A2402E",
+    redSoft: "#F8E6E1",
+    green: "#4C6B3C",
+    greenSoft: "#E8EFE0",
+    amber: "#8A5A12",
+    amberSoft: "#F7EBD3",
   };
   var sans = '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  var display = '"Fraunces", Georgia, serif';
+  var display = '"Cormorant Garamond", Garamond, Georgia, serif';
   function carregarFontes() {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href =
-      "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap";
+      "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap";
     document.head.appendChild(link);
   }
   var S = {
@@ -802,7 +805,14 @@
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
-    brand: { fontFamily: display, fontSize: 21, color: t.ink },
+    brand: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 17,
+      letterSpacing: "0.2em",
+      textTransform: "uppercase",
+      color: t.ink,
+    },
     linkBtn: { background: "none", border: "none", color: t.inkSoft, fontSize: 14, padding: 6 },
     tabs: {
       display: "flex",
@@ -848,7 +858,7 @@
     },
     todayBtn: { background: "none", border: "none", color: t.rose, fontSize: 13, padding: "2px 0" },
     mesRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 12px 4px" },
-    mesNome: { fontFamily: display, fontSize: 20, color: t.ink },
+    mesNome: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     mesSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
     calGrid: {
       display: "grid",
@@ -887,7 +897,14 @@
     calDetalhe: { padding: "18px 20px 0", borderTop: `1px solid ${t.line}`, marginTop: 14 },
     calDataSel: { fontSize: 14, color: t.inkSoft },
     resumo: { padding: "10px 20px 20px", borderBottom: `1px solid ${t.line}` },
-    totalNum: { fontFamily: display, fontSize: 42, lineHeight: 1.05, letterSpacing: "-0.5px", color: t.ink },
+    totalNum: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 48,
+      lineHeight: 1.05,
+      letterSpacing: "-0.5px",
+      color: t.ink,
+    },
     metaRow: { display: "flex", gap: 18, marginTop: 10, flexWrap: "wrap" },
     pendBar: {
       marginTop: 14,
@@ -899,7 +916,7 @@
     },
     list: { padding: "16px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
-    emptyTitle: { fontFamily: display, fontSize: 19, color: t.ink, margin: "0 0 8px" },
+    emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
     emptyTxt: { fontSize: 15, color: t.inkSoft, margin: 0, lineHeight: 1.5 },
     card: {
       background: t.surface,
@@ -924,7 +941,7 @@
       whiteSpace: "nowrap",
     },
     cliSub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
-    cliTotal: { fontFamily: display, fontSize: 19, color: t.ink },
+    cliTotal: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink },
     badgeNova: {
       display: "inline-block",
       marginTop: 4,
@@ -937,7 +954,7 @@
     badgeAntiga: {
       display: "inline-block",
       marginTop: 4,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 12,
       padding: "2px 8px",
@@ -1042,7 +1059,7 @@
       textAlign: "left",
     },
     hintNova: { fontSize: 13, color: t.rose, margin: "8px 2px 0" },
-    erro: { fontSize: 14, color: t.rose, margin: "14px 0 0", lineHeight: 1.4 },
+    erro: { fontSize: 14, color: t.red, margin: "14px 0 0", lineHeight: 1.4 },
     filaBox: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 9, overflow: "hidden" },
     filaItem: {
       display: "flex",
@@ -1152,7 +1169,7 @@
       textAlign: "center",
     },
     fotoTag: {
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       color: t.inkSoft,
       fontSize: 11,
       padding: "2px 6px",
@@ -1196,7 +1213,7 @@
       flexDirection: "column",
     },
     sheetHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px 10px" },
-    sheetTitle: { fontFamily: display, fontSize: 20, color: t.ink },
+    sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },
     cliRow: {
       width: "100%",
       display: "flex",
@@ -1273,7 +1290,7 @@
     pessoaPapel: {
       fontSize: 12,
       color: t.inkSoft,
-      background: "#F2EDEF",
+      background: "#F1ECE2",
       padding: "2px 8px",
       borderRadius: 20,
       flexShrink: 0,
@@ -1354,7 +1371,8 @@ Beijo 🍀♥️😘`;
     return {
       total: doDia.reduce((s, v) => s + v.valor, 0),
       // o brinde (valor negativo) desconta do que falta receber e não conta como peça
-      pendente: doDia.filter((v) => v.brinde || !v.pago).reduce((s, v) => s + v.valor, 0),
+      // (o brinde já descontado num frete pago não desconta de novo)
+      pendente: doDia.filter((v) => (v.brinde ? !v.usadoNoFrete : !v.pago)).reduce((s, v) => s + v.valor, 0),
       pecas: doDia.filter((v) => !v.brinde).length,
       clientes: ids.length,
       novas: ids.filter((id) => {
@@ -1375,7 +1393,8 @@ Beijo 🍀♥️😘`;
     v.brinde
       ? `• ${v.peca} — desconto de ${brl(Math.abs(v.valor))}`
       : `• ${v.peca}${comCodigo && v.codigo ? ` (${v.codigo})` : ""} — ${brl(v.valor)}`;
-  var somaPaga = (vendas) => vendas.filter((v) => v.pago && !v.brinde).reduce((s, v) => s + v.valor, 0);
+  var somaPaga = (vendas) =>
+    vendas.filter((v) => (v.brinde ? !!v.usadoNoFrete : v.pago)).reduce((s, v) => s + v.valor, 0);
   function csvVendas(vendas, clientes) {
     const mapa = {};
     clientes.forEach((c) => (mapa[c.id] = c));
@@ -1809,7 +1828,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             { style: { maxWidth: 380, margin: "60px auto" } },
             h(
               "div",
-              { style: { fontFamily: display, fontSize: 24, color: t.ink, marginBottom: 10 } },
+              { style: { fontFamily: display, fontWeight: 600, fontSize: 28, color: t.ink, marginBottom: 10 } },
               "Algo travou nesta tela",
             ),
             h(
@@ -1844,8 +1863,10 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       null,
       h(
         "div",
-        { style: { fontFamily: display, fontSize: 34, lineHeight: 1.1, color: t.ink, marginBottom: 6 } },
-        "Delas pra Elas",
+        {
+          style: { fontFamily: display, fontWeight: 600, fontSize: 39, lineHeight: 1.1, color: t.ink, marginBottom: 6 },
+        },
+        "Delas para Elas",
       ),
       h(
         "p",
@@ -2010,7 +2031,8 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
         {
           style: {
             fontFamily: display,
-            fontSize: 22,
+            fontWeight: 600,
+            fontSize: 25,
             color: destaque && n > 0 ? t.rose : t.ink,
           },
         },
@@ -2361,7 +2383,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
           ),
           h("label", { style: { ...S.label, marginTop: 16 } }, "Valor"),
           h("input", {
-            style: { ...S.input, fontFamily: display, fontSize: 20 },
+            style: { ...S.input, fontFamily: display, fontWeight: 600, fontSize: 23 },
             value: valor,
             inputMode: "decimal",
             placeholder: "0,00",
@@ -2884,7 +2906,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             h(
               "div",
               { style: S.histBox },
-              h("div", { style: { fontFamily: display, fontSize: 26, color: t.ink } }, brl(c.total)),
+              h("div", { style: { fontFamily: display, fontWeight: 600, fontSize: 30, color: t.ink } }, brl(c.total)),
               h(
                 "div",
                 { style: { fontSize: 13, color: t.inkSoft, marginTop: 4, lineHeight: 1.5 } },
@@ -3467,7 +3489,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       padding: "10px 8px",
       textAlign: "center",
     },
-    valor: { fontFamily: display, fontSize: 18, color: t.ink },
+    valor: { fontFamily: display, fontWeight: 600, fontSize: 21, color: t.ink },
     rotulo: { fontSize: 12, color: t.inkSoft, marginTop: 2 },
     titulo: { fontSize: 13, color: t.inkSoft, textTransform: "uppercase", letterSpacing: 0.6, margin: "6px 0 8px" },
     cliente: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 12, padding: 12, marginBottom: 10 },
@@ -3665,7 +3687,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
   // app/telas/farm.jsx
   var st2 = {
     topo: { display: "flex", alignItems: "baseline", gap: 10, padding: "14px 20px 0" },
-    topoNum: { fontFamily: display, fontSize: 32, lineHeight: 1, color: t.ink },
+    topoNum: { fontFamily: display, fontWeight: 600, fontSize: 37, lineHeight: 1, color: t.ink },
     topoTxt: { fontSize: 14, color: t.inkSoft },
     busca: { margin: "12px 20px 0" },
     tamRow: { display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8, padding: "12px 14px 4px" },
@@ -3683,10 +3705,10 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
     },
     chipVazio: { borderColor: t.line, background: t.bg, color: t.inkFaint },
     chipTam: { fontSize: 13, fontWeight: 600, letterSpacing: 0.4 },
-    chipNum: { fontFamily: display, fontSize: 24, lineHeight: 1.1, color: t.rose },
+    chipNum: { fontFamily: display, fontWeight: 600, fontSize: 28, lineHeight: 1.1, color: t.rose },
     chipDe: { fontSize: 11, color: t.inkFaint },
     barra: { height: 4, borderRadius: 2, background: t.line, margin: "6px 14px 0", overflow: "hidden" },
-    valor: { fontFamily: display, fontSize: 28, color: t.ink, margin: "6px 0 2px" },
+    valor: { fontFamily: display, fontWeight: 600, fontSize: 32, color: t.ink, margin: "6px 0 2px" },
     cod: { fontSize: 13, color: t.inkSoft, marginLeft: 8, fontFamily: "inherit" },
     grade: { display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 },
     qtdIn: { ...S.input, textAlign: "center", padding: "12px 4px", fontSize: 17 },
@@ -5043,7 +5065,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
           h(
             "div",
             { style: S.brandRow },
-            h("span", { style: S.brand }, "Delas pra Elas"),
+            h("span", { style: S.brand }, "Delas para Elas"),
             h("button", { style: S.linkBtn, onClick: () => setConta("menu") }, "Conta"),
           ),
           h(

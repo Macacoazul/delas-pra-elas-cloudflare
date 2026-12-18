@@ -187,6 +187,7 @@
     opcaoId: '',
     campos: { cep: '', nome: '', telefone: '', email: '', cpf: '', numero: '', complemento: '', rua: '', bairro: '', cidade: '', uf: '' },
     avisoInicial: '',
+    salvo: null, // dados da cliente logada na Minha central (só quando o frete é dela)
   };
   var relogios = { poll: null, contagem: null };
 
@@ -227,9 +228,8 @@
   /* ------------------------------------------------------------ desenho */
 
   function cabecalho() {
-    var v = estado.view;
     return [
-      h('h1', { class: 'marca' }, v ? v.loja : 'Delas pra Elas'),
+      h('h1', { class: 'marca' }, 'Delas para Elas'),
       h('p', { class: 'sub' }, usaCheckout() ? 'Sua compra' : 'Frete da sua compra'),
     ];
   }
@@ -243,7 +243,12 @@
     var linhas = pecas.map(function (p) {
       return h('div', { class: 'linha' }, h('span', null, p.nome), h('span', null, brl(p.valorCentavos)));
     });
-    if (pecas.length > 1) linhas.push(h('div', { class: 'linha' }, h('span', null, 'Peças'), h('strong', null, brl(v.pecasCentavos))));
+    // Brinde da loja: desconta do valor das peças (o servidor já tirou do total; aqui só mostra).
+    ((v && v.brindes) || []).forEach(function (b) {
+      var rotulo = /^brinde\b/i.test(b.nome) ? b.nome : 'Brinde: ' + b.nome;
+      linhas.push(h('div', { class: 'linha brinde' }, h('span', null, rotulo), h('span', null, '− ' + brl(b.valorCentavos))));
+    });
+    if (pecas.length > 1 || (v && v.descontoCentavos)) linhas.push(h('div', { class: 'linha' }, h('span', null, 'Peças'), h('strong', null, brl(v.pecasCentavos))));
     if (freteCentavos !== undefined && freteCentavos !== null) {
       linhas.push(h('div', { class: 'linha' }, h('span', null, rotuloFrete || 'Frete'), h('span', null, brl(freteCentavos))));
       linhas.push(h('div', { class: 'linha total' }, h('span', null, 'Total'), h('strong', null, brl((v.pecasCentavos || 0) + freteCentavos))));
@@ -262,7 +267,32 @@
   }
 
   function rodape() {
-    return h('p', { class: 'rodape' }, 'Delas pra Elas · este link é só seu, não compartilhe.');
+    return h('p', { class: 'rodape' },
+      'Delas para Elas · este link é só seu, não compartilhe.',
+      estado.salvo ? [h('br'), h('a', { href: '/minha-central' }, 'Voltar para a minha central')] : null);
+  }
+
+  /**
+   * A cliente está logada na Minha central e o frete é dela? Então os dados de entrega já vêm preenchidos.
+   * Pedido separado, com o cookie da central (só ele: o link do frete continua funcionando sem login nenhum).
+   */
+  function buscarDadosSalvos() {
+    if (typeof fetch !== 'function') return Promise.resolve();
+    return fetch(API + '/cliente/preencher/' + TOKEN, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var d = j && j.dados;
+        if (!d) return;
+        estado.salvo = d;
+        var f = estado.campos;
+        if (!f.nome) f.nome = d.nome || '';
+        if (!f.telefone) f.telefone = mascaraTel(d.telefone);
+        if (!f.email) f.email = d.email || '';
+        if (!f.cpf) f.cpf = mascaraCpf(d.cpf);
+        if (!f.cep && d.cep) f.cep = mascaraCep(d.cep);
+        if (estado.etapa === 'cep') desenhar();
+      })
+      .catch(function () {});
   }
 
   function desenhar() {
@@ -337,8 +367,16 @@
           estado.cotacao = c;
           estado.opcaoId = '';
           estado.campos.cep = mascaraCep(c.cep);
-          // Cidade/estado/rua/bairro do CEP entram sozinhos; a cliente só completa o que faltar.
-          if (c.endereco) {
+          var salvo = estado.salvo;
+          // Mesmo CEP do endereço salvo na central: rua, número e complemento dela vêm junto.
+          if (salvo && salvo.cep === c.cep) {
+            estado.campos.rua = salvo.rua || (c.endereco && c.endereco.rua) || '';
+            estado.campos.bairro = salvo.bairro || (c.endereco && c.endereco.bairro) || '';
+            estado.campos.cidade = (c.endereco && c.endereco.cidade) || salvo.cidade || '';
+            estado.campos.uf = (c.endereco && c.endereco.uf) || salvo.uf || '';
+            if (!estado.campos.numero) estado.campos.numero = salvo.numero || '';
+            if (!estado.campos.complemento) estado.campos.complemento = salvo.complemento || '';
+          } else if (c.endereco) {
             estado.campos.rua = c.endereco.rua || '';
             estado.campos.bairro = c.endereco.bairro || '';
             estado.campos.cidade = c.endereco.cidade || '';
@@ -817,6 +855,6 @@
   if (!TOKEN) {
     mostrarInvalido('Falta o código no endereço. Abra o link completo que a loja enviou pelo WhatsApp.');
   } else {
-    recarregar(true);
+    recarregar(true).then(buscarDadosSalvos);
   }
 })();

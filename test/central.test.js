@@ -1,0 +1,359 @@
+/**
+ * Minha central (área da cliente), pelo caminho HTTP de verdade (src/servidor.js + banco D1 de teste + simuladores):
+ * entrada com código por e-mail e com Google, sessão própria da cliente, o que ela vê, pedir o frete, brinde
+ * descontando no pagamento, preenchimento da página do frete e as proteções (uma cliente nunca vê nada de outra).
+ * O Google e o Resend são SIMULADORES: provam o nosso lado da conversa, não o serviço de verdade.
+ */
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+import { criarServidor } from '../src/servidor.js';
+import * as Perfis from '../src/perfis.js';
+import { lerIdToken, sortearCodigo } from '../src/login-cliente.js';
+import { criarEcossistema, criarNavegador } from './helpers/ecossistema.js';
+import { arquivosDeTeste } from './helpers/site-de-teste.js';
+import { CONFIG_BASE, CPF_CLIENTE, CPF_LOJA, SEGREDO_DE_TESTE, dadosCliente } from './helpers/ambiente.js';
+
+const servidor = criarServidor({ arquivos: arquivosDeTeste() });
+let eco;
+let dona;
+let ipSeq = 0;
+
+/** Contexto mínimo para preparar dados com as mesmas funções do servidor (perfil cifrado + índice de login). */
+const ctxDeTeste = () => ({ db: eco.banco.banco, segredo: SEGREDO_DE_TESTE, now: () => Date.now() });
+
+before(async () => {
+  eco = await criarEcossistema();
+  eco.banco.gravar('ajustes/frete', { ...CONFIG_BASE, central: { ativa: true, caixaId: 'm', pesoBaseKg: 0.2, pesoPorPecaKg: 0.3, emailDe: 'Delas pra Elas <acesso@loja.exemplo>' } });
+  eco.banco.gravar('privado/credenciais', {
+    melhorEnvio: { token: eco.mocks.meToken, ambiente: 'sandbox', emailContato: 'contato@exemplo.com' },
+    mercadoPago: { accessToken: eco.mocks.mpToken, webhookSecret: eco.mocks.mpSecret },
+    google: { clientId: eco.mocks.googleClientId, clientSecret: eco.mocks.googleSegredo },
+    resend: { apiKey: eco.mocks.resendChave },
+    remetenteDocumento: CPF_LOJA,
+  });
+  dona = criarNavegador(servidor, eco.env);
+  await dona.criarDona();
+});
+after(async () => {
+  await eco.parar();
+});
+
+/** Uma cliente com ficha, perfil (e-mail, CPF, endereço) e peças. */
+async function novaCliente(id, email, vendas = []) {
+  eco.banco.gravar(`clientes/${id}`, { nome: `Cliente ${id} Souza`, whatsapp: '47999990000', preExistente: true, criadaEm: '2026-12-01' });
+  await Perfis.salvarPerfil(ctxDeTeste(), id, { email, cpf: CPF_CLIENTE, endereco: { cep: '01310100', rua: 'Avenida Paulista', numero: '1000', complemento: 'Ap 5', bairro: 'Bela Vista', cidade: 'São Paulo', uf: 'SP' } });
+  for (const [vid, v] of vendas) eco.banco.gravar(`vendas/${vid}`, { data: '2026-12-10', clienteId: id, criadaEm: 1, pago: false, ...v });
+}
+
+/** Um navegador com endereço de internet próprio (os limites de tentativas são por endereço). */
+function navegador() {
+  ipSeq += 1;
+  const ip = `10.9.0.${ipSeq}`;
+  const n = criarNavegador(servidor, eco.env);
+  const pedir = (metodo, caminho, opcoes = {}) => n.pedir(metodo, caminho, { ...opcoes, headers: { 'cf-connecting-ip': ip, ...(opcoes.headers || {}) } });
+  return { ...n, pedir, ip };
+}
+
+async function entrarComCodigo(email) {
+  const n = navegador();
+  const r = await n.pedir('POST', '/api/cliente/codigo', { corpo: { email } });
+  assert.equal(r.status, 200, r.texto);
+  const codigo = eco.mocks.ultimoCodigo(Perfis.normalizarEmail(email));
+  assert.ok(codigo, 'chegou o e-mail com o código');
+  const e = await n.pedir('POST', '/api/cliente/entrar', { corpo: { email, codigo } });
+  assert.equal(e.status, 200, e.texto);
+  return n;
+}
+
+test('código: 6 números sem viés e id_token lido sem quebrar com lixo', () => {
+  for (let i = 0; i < 200; i += 1) assert.match(sortearCodigo(), /^\d{6}$/);
+  assert.equal(lerIdToken('nada'), null);
+  assert.equal(lerIdToken('a.###.c'), null);
+  assert.deepEqual(lerIdToken(`x.${Buffer.from('{"email":"a@b.com"}').toString('base64url')}.y`), { email: 'a@b.com' });
+});
+
+test('entrada por e-mail: mesma resposta exista o e-mail ou não; só quem está no cadastro recebe código', async () => {
+  await novaCliente('ce1', 'ana.paula@gmail.com');
+  const n = navegador();
+  const antes = eco.mocks.emails.length;
+  const fora = await n.pedir('POST', '/api/cliente/codigo', { corpo: { email: 'ninguem@exemplo.com' } });
+  const dentro = await n.pedir('POST', '/api/cliente/codigo', { corpo: { email: 'AnaPaula+live@gmail.com' } }); // Gmail: pontos e +x não mudam a conta
+  assert.equal(fora.status, 200);
+  assert.equal(dentro.status, 200);
+  assert.deepEqual(fora.json, dentro.json, 'a resposta não revela quem é cliente');
+  assert.equal(eco.mocks.emails.length, antes + 1, 'só um e-mail saiu');
+  const email = eco.mocks.emails.at(-1);
+  assert.deepEqual(email.to, ['anapaula+live@gmail.com']);
+  assert.equal(email.from, 'Delas pra Elas <acesso@loja.exemplo>');
+  assert.match(email.subject, /^\d{6} é o seu código/);
+  assert.ok(!JSON.stringify(eco.banco.listar('codigos_cliente')).includes(eco.mocks.ultimoCodigo('anapaula+live@gmail.com')), 'o banco não guarda o código em claro');
+});
+
+test('entrada por e-mail: código errado conta tentativas, 5 erros invalidam, o certo vale uma vez só e abre a sessão', async () => {
+  await novaCliente('ce2', 'bia@exemplo.com');
+  const n = navegador();
+  await n.pedir('POST', '/api/cliente/codigo', { corpo: { email: 'bia@exemplo.com' } });
+  const certo = eco.mocks.ultimoCodigo('bia@exemplo.com');
+  const errado = certo === '000000' ? '111111' : '000000';
+  const r1 = await n.pedir('POST', '/api/cliente/entrar', { corpo: { email: 'bia@exemplo.com', codigo: errado } });
+  assert.equal(r1.status, 401);
+  assert.equal(r1.json.codigo, 'codigo_errado');
+  assert.equal(r1.json.extra.restantes, 4);
+  for (let i = 0; i < 4; i += 1) await n.pedir('POST', '/api/cliente/entrar', { corpo: { email: 'bia@exemplo.com', codigo: errado } });
+  const depois = await n.pedir('POST', '/api/cliente/entrar', { corpo: { email: 'bia@exemplo.com', codigo: certo } });
+  assert.equal(depois.status, 401, 'depois de 5 erros nem o código certo vale');
+
+  await n.pedir('POST', '/api/cliente/codigo', { corpo: { email: 'bia@exemplo.com' } });
+  const novo = eco.mocks.ultimoCodigo('bia@exemplo.com');
+  const ok = await n.pedir('POST', '/api/cliente/entrar', { corpo: { email: 'bia@exemplo.com', codigo: novo } });
+  assert.equal(ok.status, 200, ok.texto);
+  const cookie = ok.headers.getSetCookie().find((c) => c.startsWith('dpe_cliente='));
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Strict/);
+  assert.match(cookie, /Secure/);
+  const denovo = await navegador().pedir('POST', '/api/cliente/entrar', { corpo: { email: 'bia@exemplo.com', codigo: novo } });
+  assert.equal(denovo.status, 401, 'código já usado não abre outra sessão');
+  const painel = await n.pedir('GET', '/api/cliente/painel');
+  assert.equal(painel.status, 200);
+  assert.equal(painel.json.cliente.primeiroNome, 'Cliente');
+});
+
+test('entrada por e-mail: limite de códigos por e-mail', async () => {
+  await novaCliente('ce3', 'carla@exemplo.com');
+  const n = navegador();
+  const status = [];
+  for (let i = 0; i < 5; i += 1) status.push((await n.pedir('POST', '/api/cliente/codigo', { corpo: { email: 'carla@exemplo.com' } })).status);
+  assert.deepEqual(status, [200, 200, 200, 200, 429]);
+});
+
+test('entrada por e-mail: pedido vindo de outro site é recusado (Origin)', async () => {
+  const n = navegador();
+  const r = await n.pedir('POST', '/api/cliente/codigo', { corpo: { email: 'carla@exemplo.com' }, headers: { Origin: 'https://golpe.exemplo', 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(r.status, 403);
+  assert.equal(r.json.codigo, 'origem_invalida');
+});
+
+test('painel: ela vê só o que é dela, com CPF mascarado; a sessão da equipe não abre a central', async () => {
+  await novaCliente('cp1', 'dani@exemplo.com', [
+    ['vp1', { peca: 'Vestido floral', valor: 80 }],
+    ['vp2', { peca: 'Blusa', valor: 40, pago: true }],
+    ['vp3', { peca: 'Brinde: lenço', valor: -10, brinde: true, pago: true }],
+  ]);
+  await novaCliente('cp2', 'eva@exemplo.com', [['vp9', { peca: 'Calça da outra', valor: 99 }]]);
+  const n = await entrarComCodigo('dani@exemplo.com');
+  const r = await n.pedir('GET', '/api/cliente/painel');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.pecas.map((p) => p.id).sort(), ['vp1', 'vp2', 'vp3']);
+  assert.ok(!r.texto.includes('Calça da outra'));
+  assert.ok(!r.texto.includes(CPF_CLIENTE), 'CPF inteiro nunca vai para a tela');
+  assert.equal(r.json.cliente.cpf, '***.444.777-**');
+  assert.equal(r.json.cliente.endereco.rua, 'Avenida Paulista');
+  assert.equal(r.json.loja.podePedirFrete, true);
+  const comoDona = await dona.pedir('GET', '/api/cliente/painel');
+  assert.equal(comoDona.status, 401);
+});
+
+test('pedir frete: cria o link com as peças em aberto, caixa e peso dos ajustes, brinde descontado; reaproveita e protege', async () => {
+  await novaCliente('cf1', 'fabi@exemplo.com', [
+    ['vf1', { peca: 'Vestido', valor: 60 }],
+    ['vf2', { peca: 'Saia', valor: 40 }],
+    ['vf3', { peca: 'Brinde: meia', valor: -15, brinde: true, pago: true }],
+  ]);
+  await novaCliente('cf2', 'gabi@exemplo.com', [['vf9', { peca: 'Da Gabi', valor: 50 }]]);
+  const n = await entrarComCodigo('fabi@exemplo.com');
+
+  const alheia = await n.pedir('POST', '/api/cliente/frete', { corpo: { vendaIds: ['vf9'] } });
+  assert.equal(alheia.status, 409);
+  assert.equal(alheia.json.codigo, 'peca_invalida');
+
+  const r = await n.pedir('POST', '/api/cliente/frete', { corpo: { vendaIds: [] } });
+  assert.equal(r.status, 200, r.texto);
+  assert.match(r.json.link, /^\/f\/[A-Za-z0-9_-]{32}$/);
+  const token = r.json.link.slice(3);
+  const frete = eco.banco.listar('fretes').find((f) => f.data.token === token).data;
+  assert.equal(frete.clienteId, 'cf1');
+  assert.equal(frete.pedidoPelaCliente, true);
+  assert.equal(frete.caixa.id, 'm');
+  assert.equal(frete.pesoKg, 0.8); // 0,2 + 2 × 0,3
+  assert.deepEqual(frete.pecas.map((p) => p.id).sort(), ['vf1', 'vf2']);
+  assert.equal(frete.descontoCentavos, 1500);
+  assert.equal(frete.pecasCentavos, 8500, 'o que ela paga pelas peças já sai com o brinde descontado');
+
+  const vis = await n.pedir('GET', `/api/frete/${token}`);
+  assert.deepEqual(vis.json.brindes, [{ nome: 'Brinde: meia', valorCentavos: 1500 }]);
+
+  const denovo = await n.pedir('POST', '/api/cliente/frete', { corpo: {} });
+  assert.equal(denovo.json.link, r.json.link, 'mesmas peças: o mesmo link');
+
+  // só uma peça agora: o link antigo (sem pagamento começado) é cancelado e um novo é feito
+  const so1 = await n.pedir('POST', '/api/cliente/frete', { corpo: { vendaIds: ['vf1'] } });
+  assert.notEqual(so1.json.link, r.json.link);
+  assert.equal(eco.banco.listar('fretes').find((f) => f.data.token === token).data.status, 'cancelado');
+
+  // com pagamento em andamento, não se cria outro com as mesmas peças
+  const t2 = so1.json.link.slice(3);
+  const cot = await n.pedir('POST', `/api/frete/${t2}/cotar`, { corpo: { cep: '01310100' } });
+  assert.equal(cot.status, 200, cot.texto);
+  const pag = await n.pedir('POST', `/api/frete/${t2}/pagar`, { corpo: { opcaoId: cot.json.opcoes[0].id, ...dadosCliente() } });
+  assert.equal(pag.status, 200, pag.texto);
+  const bloqueado = await n.pedir('POST', '/api/cliente/frete', { corpo: { vendaIds: ['vf1', 'vf2'] } });
+  assert.equal(bloqueado.status, 409);
+  assert.equal(bloqueado.json.codigo, 'pagamento_aberto');
+  assert.equal(bloqueado.json.extra.link, so1.json.link);
+});
+
+test('brinde: depois do pagamento aprovado, as peças ficam pagas e o brinde fica marcado como usado (não desconta de novo)', async () => {
+  await novaCliente('cb1', 'helo@exemplo.com', [
+    ['vb1', { peca: 'Casaco', valor: 100 }],
+    ['vb2', { peca: 'Brinde: bolsa', valor: -20, brinde: true, pago: true }],
+  ]);
+  const n = await entrarComCodigo('helo@exemplo.com');
+  const r = await n.pedir('POST', '/api/cliente/frete', { corpo: {} });
+  const token = r.json.link.slice(3);
+  const cot = await n.pedir('POST', `/api/frete/${token}/cotar`, { corpo: { cep: '01310100' } });
+  const op = cot.json.opcoes[0];
+  await n.pedir('POST', `/api/frete/${token}/pagar`, { corpo: { opcaoId: op.id, ...dadosCliente() } });
+  const pref = eco.mocks.ultimaPreferencia();
+  const total = pref.items.reduce((t, i) => t + Math.round(i.unit_price * 100) * i.quantity, 0);
+  assert.equal(total, 8000 + op.precoCentavos, 'cobrança = peças com o brinde descontado + frete');
+  const pago = eco.mocks.pagarNaPagina(pref);
+  const w = await n.pedir('POST', `/api/mp/webhook?data.id=${pago.id}`, { corpo: { type: 'payment', data: { id: String(pago.id) } }, headers: eco.mocks.assinar(String(pago.id)) });
+  assert.equal(w.status, 200, w.texto);
+  assert.equal(eco.banco.ler('vendas/vb1').pago, true);
+  const freteId = eco.banco.listar('fretes').find((f) => f.data.token === token).id;
+  assert.equal(eco.banco.ler('vendas/vb2').usadoNoFrete, freteId);
+
+  // a próxima compra não leva o mesmo brinde
+  eco.banco.gravar('vendas/vb3', { data: '2026-12-12', clienteId: 'cb1', criadaEm: 2, pago: false, peca: 'Blusa nova', valor: 30 });
+  const r2 = await n.pedir('POST', '/api/cliente/frete', { corpo: {} });
+  const f2 = eco.banco.listar('fretes').find((f) => f.data.token === r2.json.link.slice(3)).data;
+  assert.equal(f2.descontoCentavos, 0);
+  assert.equal(f2.pecasCentavos, 3000);
+});
+
+test('preencher a página do frete: só para um frete dela; e o perfil que ela salva', async () => {
+  await novaCliente('cr1', 'iris@exemplo.com', [['vr1', { peca: 'Top', valor: 25 }]]);
+  await novaCliente('cr2', 'julia@exemplo.com', [['vr2', { peca: 'Short', valor: 35 }]]);
+  const iris = await entrarComCodigo('iris@exemplo.com');
+  const julia = await entrarComCodigo('julia@exemplo.com');
+  const linkJulia = (await julia.pedir('POST', '/api/cliente/frete', { corpo: {} })).json.link;
+  const linkIris = (await iris.pedir('POST', '/api/cliente/frete', { corpo: {} })).json.link;
+
+  const deIris = await iris.pedir('GET', `/api/cliente/preencher/${linkIris.slice(3)}`);
+  assert.equal(deIris.json.dados.cpf, CPF_CLIENTE);
+  assert.equal(deIris.json.dados.cep, '01310100');
+  const daOutra = await iris.pedir('GET', `/api/cliente/preencher/${linkJulia.slice(3)}`);
+  assert.equal(daOutra.json.dados, null, 'frete de outra cliente: nada');
+
+  const salvo = await iris.pedir('POST', '/api/cliente/perfil', { corpo: { whatsapp: '(48) 98888-7777', cpf: '', endereco: { cep: '30140071', rua: 'Avenida Afonso Pena', numero: '10', complemento: '', bairro: 'Centro', cidade: 'Belo Horizonte', uf: 'MG' } } });
+  assert.equal(salvo.status, 200, salvo.texto);
+  assert.equal(eco.banco.ler('clientes/cr1').whatsapp, '48988887777');
+  const perfil = await Perfis.lerPerfil(ctxDeTeste(), 'cr1');
+  assert.equal(perfil.cpf, CPF_CLIENTE, 'CPF em branco mantém o que estava');
+  assert.equal(perfil.email, 'iris@exemplo.com', 'o e-mail (login) ela não troca');
+  const ruim = await iris.pedir('POST', '/api/cliente/perfil', { corpo: { cpf: '12345678900', endereco: {} } });
+  assert.equal(ruim.status, 400);
+  assert.equal(ruim.json.codigo, 'cpf_invalido');
+});
+
+test('sessão: se a loja troca o e-mail da cliente, a sessão antiga cai; sair apaga o cookie', async () => {
+  await novaCliente('clienteS1', 'karen@exemplo.com');
+  const n = await entrarComCodigo('karen@exemplo.com');
+  assert.equal((await n.pedir('GET', '/api/cliente/painel')).status, 200);
+  const r = await dona.admin('salvarPerfilCliente', { clienteId: 'clienteS1', perfil: { email: 'karen.nova@exemplo.com', cpf: CPF_CLIENTE } });
+  assert.equal(r.status, 200, r.texto);
+  assert.equal((await n.pedir('GET', '/api/cliente/painel')).status, 401);
+
+  const m = await entrarComCodigo('karen.nova@exemplo.com');
+  const s = await m.pedir('POST', '/api/cliente/sair', { corpo: {} });
+  assert.match(s.headers.getSetCookie().join(), /dpe_cliente=; .*Max-Age=0/);
+  assert.equal((await m.pedir('GET', '/api/cliente/painel')).status, 401);
+});
+
+test('sessão: cookie adulterado ou de outra cliente forjado não entra', async () => {
+  await novaCliente('cs2', 'lara@exemplo.com');
+  const n = await entrarComCodigo('lara@exemplo.com');
+  const valor = n.cookies.get('dpe_cliente');
+  const [pre, corpo, assin] = valor.split('.');
+  const p = JSON.parse(Buffer.from(corpo, 'base64url').toString());
+  const forjado = `${pre}.${Buffer.from(JSON.stringify({ ...p, c: 'cp2' })).toString('base64url')}.${assin}`;
+  const r = await navegador().pedir('GET', '/api/cliente/painel', { headers: { Cookie: `dpe_cliente=${forjado}` } });
+  assert.equal(r.status, 401);
+});
+
+/* ── Google ─────────────────────────────────────────────── */
+async function irAoGoogle(n) {
+  const r = await n.pedir('GET', '/api/cliente/google');
+  assert.equal(r.status, 302);
+  const destino = new URL(r.headers.get('location'));
+  return { destino, q: destino.searchParams, cookie: r.headers.getSetCookie().find((c) => c.startsWith('dpe_google=')) };
+}
+
+test('Google: a ida leva PKCE (S256), state e nonce; o cookie da volta é curto, HttpOnly e só do caminho do Google', async () => {
+  const n = navegador();
+  const { destino, q, cookie } = await irAoGoogle(n);
+  assert.equal(destino.origin + destino.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+  assert.equal(q.get('client_id'), eco.mocks.googleClientId);
+  assert.equal(q.get('redirect_uri'), 'https://loja.exemplo/api/cliente/google/retorno');
+  assert.equal(q.get('response_type'), 'code');
+  assert.equal(q.get('scope'), 'openid email');
+  assert.equal(q.get('code_challenge_method'), 'S256');
+  assert.match(q.get('state'), /^[A-Za-z0-9_-]{32}$/);
+  assert.match(q.get('nonce'), /^[A-Za-z0-9_-]{32}$/);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Lax/);
+  assert.match(cookie, /Path=\/api\/cliente\/google/);
+  assert.match(cookie, /Max-Age=600/);
+});
+
+test('Google: volta certa abre a sessão; o servidor manda o verificador do PKCE e confere o nonce', async () => {
+  await novaCliente('cg1', 'marina.costa@gmail.com');
+  const n = navegador();
+  const { q } = await irAoGoogle(n);
+  eco.mocks.googleProximo = { email: 'Marina.Costa@gmail.com', nonce: q.get('nonce') };
+  const r = await n.pedir('GET', `/api/cliente/google/retorno?state=${q.get('state')}&code=4/codigo-de-teste-123`);
+  assert.equal(r.status, 302, r.texto);
+  assert.equal(r.headers.get('location'), '/minha-central');
+  const pedido = eco.mocks.googlePedidos.at(-1);
+  const desafio = crypto.createHash('sha256').update(pedido.code_verifier).digest('base64url');
+  assert.equal(desafio, q.get('code_challenge'), 'o verificador bate com o desafio enviado na ida');
+  assert.equal(pedido.redirect_uri, 'https://loja.exemplo/api/cliente/google/retorno');
+  assert.equal((await n.pedir('GET', '/api/cliente/painel')).status, 200);
+});
+
+test('Google: state errado, nonce errado, e-mail não verificado, ID de outro app ou e-mail fora do cadastro não entram', async () => {
+  await novaCliente('cg2', 'nina@exemplo.com');
+  const casos = [
+    ['state errado', (q) => ({ state: 'x'.repeat(32), prox: { email: 'nina@exemplo.com', nonce: q.get('nonce') } }), 'google_expirou'],
+    ['nonce errado', () => ({ prox: { email: 'nina@exemplo.com', nonce: 'y'.repeat(32) } }), 'google_falhou'],
+    ['e-mail não verificado', (q) => ({ prox: { email: 'nina@exemplo.com', nonce: q.get('nonce'), email_verified: false } }), 'google_falhou'],
+    ['token de outro app', (q) => ({ prox: { email: 'nina@exemplo.com', nonce: q.get('nonce'), aud: 'outro.apps.googleusercontent.com' } }), 'google_falhou'],
+    ['token vencido', (q) => ({ prox: { email: 'nina@exemplo.com', nonce: q.get('nonce'), exp: Math.floor(Date.now() / 1000) - 10 } }), 'google_falhou'],
+    ['fora do cadastro', (q) => ({ prox: { email: 'estranha@exemplo.com', nonce: q.get('nonce') } }), 'sem_cadastro'],
+  ];
+  for (const [nome, montar, erro] of casos) {
+    const n = navegador();
+    const { q } = await irAoGoogle(n);
+    const c = montar(q);
+    eco.mocks.googleProximo = c.prox;
+    const r = await n.pedir('GET', `/api/cliente/google/retorno?state=${c.state || q.get('state')}&code=4/codigo-de-teste-123`);
+    assert.equal(r.status, 302, nome);
+    assert.equal(r.headers.get('location'), `/minha-central?erro=${erro}`, nome);
+    assert.equal(n.cookies.has('dpe_cliente'), false, nome);
+  }
+  // sem o cookie da ida (outro navegador): não entra
+  const n = navegador();
+  const { q } = await irAoGoogle(n);
+  const r = await navegador().pedir('GET', `/api/cliente/google/retorno?state=${q.get('state')}&code=4/codigo`);
+  assert.equal(r.headers.get('location'), '/minha-central?erro=google_expirou');
+});
+
+test('página: /minha-central entrega a central; métodos dizem só o que está ligado', async () => {
+  const p = await navegador().pedir('GET', '/minha-central');
+  assert.equal(p.status, 200);
+  assert.match(p.texto, /central\.js/);
+  const m = await navegador().pedir('GET', '/api/cliente/metodos');
+  assert.deepEqual(m.json, { google: true, email: true });
+});

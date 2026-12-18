@@ -12,68 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "be76e85849cd379f",
+    etag: "9b0bf064118eed69",
     parte: 2,
     de: 3,
-    corpo: `          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": titulo,
-        },
-        h(
-          "div",
-          { style: S2.sheetHead },
-          h("span", { style: S2.sheetTitle }, titulo),
-          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h("div", { style: S2.sheetBody }, children),
-      ),
-    );
-  }
-  async function copiarTexto(texto) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(texto);
-        return true;
-      }
-    } catch {}
-    try {
-      const a = document.createElement("textarea");
-      a.value = texto;
-      a.setAttribute("readonly", "");
-      a.style.position = "fixed";
-      a.style.opacity = "0";
-      document.body.appendChild(a);
-      a.select();
-      const ok = document.execCommand("copy");
-      a.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-  function LinhaCopiavel({ texto, rotulo = "Copiar", onCopiado }) {
-    return h(
-      "div",
-      { style: S2.codigoLinha },
-      h("span", { style: S2.codigoTxt }, texto),
-      h(
-        "button",
-        {
-          style: S2.linkRose,
-          onClick: async () => onCopiado(await copiarTexto(texto)),
-        },
-        rotulo,
-      ),
-    );
-  }
-  function ChipStatus({ cor, children }) {
-    const cores = {
-      amber: { background: t.amberSoft, color: t.amber },
-      green: { background: t.greenSoft, color: t.green },
-      rose: { background: t.roseSoft, color: t.rose },
-      neutral: { background: "#F2EDEF", color: t.inkSoft },
-    };
+    corpo: `    };
     return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
   }
   function BotaoAcao({ estilo = S2.cta, ocupado, rotulo, rotuloOcupado, onClick, desabilitado }) {
@@ -222,9 +164,20 @@ export default {
       conteudoPadrao: config.conteudoPadrao || "",
       remetente: { ...config.remetente },
       mensagemLink: config.mensagemLink || MENSAGEM_LINK_PADRAO,
+      central: {
+        ativa: !config.central || config.central.ativa !== false,
+        caixaId: (config.central && config.central.caixaId) || "",
+        pesoBaseKg: paraCampo(config.central ? config.central.pesoBaseKg : 0.2),
+        pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
+        emailDe: (config.central && config.central.emailDe) || "",
+      },
     }));
     const [erro, setErro] = useState("");
     const [salvando, setSalvando] = useState(false);
+    const mudarCentral = (campo, valor) => {
+      setD((x) => ({ ...x, central: { ...x.central, [campo]: valor } }));
+      setErro("");
+    };
     const mudar = (campo, valor) => {
       setD((x) => ({ ...x, [campo]: valor }));
       setErro("");
@@ -302,6 +255,23 @@ export default {
       const declarado = lerNumero(d.valorDeclaradoPadrao);
       if (!Number.isFinite(declarado) || declarado < 1 || declarado > 1e4)
         return setErro("O valor declarado padrão deve ficar entre R$ 1 e R$ 10.000.");
+      const pesoBase = lerNumero(d.central.pesoBaseKg);
+      const pesoPeca = lerNumero(d.central.pesoPorPecaKg);
+      if (!Number.isFinite(pesoBase) || pesoBase < 0 || pesoBase > 30)
+        return setErro("Área das clientes: o peso da caixa vazia vai de 0 a 30 kg.");
+      if (!Number.isFinite(pesoPeca) || pesoPeca < 0.01 || pesoPeca > 30)
+        return setErro("Área das clientes: o peso por peça vai de 0,01 a 30 kg.");
+      const emailDe = d.central.emailDe.trim();
+      if (
+        emailDe &&
+        !/^(?:[^<>@\\r\\n"]{1,60} <[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}>|[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})$/.test(
+          emailDe,
+        )
+      ) {
+        return setErro(
+          "Área das clientes: o remetente do e-mail fica assim: Delas pra Elas <acesso@seudominio.com.br>",
+        );
+      }
       const r = d.remetente;
       const uf = String(r.uf || "")
         .toUpperCase()
@@ -335,6 +305,13 @@ export default {
           uf,
         },
         mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
+        central: {
+          ativa: d.central.ativa,
+          caixaId: d.central.caixaId,
+          pesoBaseKg: pesoBase,
+          pesoPorPecaKg: pesoPeca,
+          emailDe,
+        },
       };
       setSalvando(true);
       try {
@@ -717,6 +694,68 @@ export default {
         }),
       ),
       h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Área das clientes (Minha central)"),
+        h(
+          "p",
+          { style: { ...S2.ajuda, margin: "0 0 4px" } },
+          "A cliente entra em ",
+          (d.siteUrl.trim().replace(/\\/+$/, "") || window.location.origin) + "/minha-central",
+          " com o e-mail do cadastro, vê as peças das lives e pede o frete sozinha. O login (Google e e-mail) se liga em Conexões.",
+        ),
+        h(Interruptor, {
+          ligado: d.central.ativa,
+          onMudar: (v) => mudarCentral("ativa", v),
+          titulo: "A cliente pode pedir o frete pela central",
+          ajuda: "Desligado: ela só vê as compras e os envios; o link do frete continua saindo por você.",
+        }),
+        h("label", { style: S2.label }, "Caixa usada quando a cliente pede"),
+        h(
+          "select",
+          { style: S2.input, value: d.central.caixaId, onChange: (e) => mudarCentral("caixaId", e.target.value) },
+          h("option", { value: "" }, "A primeira da lista"),
+          d.caixas.map((c) => h("option", { key: c.id, value: c.id }, c.nome)),
+        ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 10 } },
+          h(
+            "div",
+            { style: { flex: 1 } },
+            h("label", { style: S2.label }, "Peso da caixa vazia (kg)"),
+            h("input", {
+              style: S2.input,
+              inputMode: "decimal",
+              value: d.central.pesoBaseKg,
+              onChange: (e) => mudarCentral("pesoBaseKg", e.target.value),
+            }),
+          ),
+          h(
+            "div",
+            { style: { flex: 1 } },
+            h("label", { style: S2.label }, "Peso por peça (kg)"),
+            h("input", {
+              style: S2.input,
+              inputMode: "decimal",
+              value: d.central.pesoPorPecaKg,
+              onChange: (e) => mudarCentral("pesoPorPecaKg", e.target.value),
+            }),
+          ),
+        ),
+        h("p", { style: S2.ajuda }, "O frete é cotado com caixa vazia + peso por peça × número de peças."),
+        h("label", { style: S2.label }, "Quem assina o e-mail do código de entrada"),
+        h("input", {
+          style: S2.input,
+          autoCapitalize: "none",
+          spellCheck: false,
+          placeholder: "Delas pra Elas <acesso@seudominio.com.br>",
+          value: d.central.emailDe,
+          onChange: (e) => mudarCentral("emailDe", e.target.value),
+        }),
+        h("p", { style: S2.ajuda }, "Precisa ser de um domínio verificado no Resend (Conexões)."),
+      ),
+      h(
         Campo,
         {
           rotulo: "Mensagem que acompanha o link",
@@ -770,6 +809,9 @@ export default {
     const [asChave, setAsChave] = useState("");
     const [asToken, setAsToken] = useState("");
     const [documento, setDocumento] = useState("");
+    const [gId, setGId] = useState("");
+    const [gSegredo, setGSegredo] = useState("");
+    const [resendChave, setResendChave] = useState("");
     const [ocupado, setOcupado] = useState("");
     const [teste, setTeste] = useState(null);
     const resultadoRef = useRef(null);
@@ -793,6 +835,9 @@ export default {
     const mp = status && status.mercadoPago;
     const as = status && status.asaas;
     const webhookAsaas = \`\${(config.siteUrl || window.location.origin).replace(/\\/+$/, "")}/api/asaas/webhook\`;
+    const origemDoSite = (config.siteUrl || window.location.origin).replace(/\\/+$/, "");
+    const gg = status && status.google;
+    const rs = status && status.resend;
     const salvar = async () => {
       const entrada = { melhorEnvio: { ambiente }, mercadoPago: {}, asaas: {} };
       if (meToken.trim()) entrada.melhorEnvio.token = meToken;
@@ -802,6 +847,8 @@ export default {
       if (asChave.trim()) entrada.asaas.apiKey = asChave;
       if (asToken.trim()) entrada.asaas.webhookToken = asToken;
       if (documento.trim()) entrada.remetenteDocumento = documento;
+      if (gId.trim() || gSegredo.trim()) entrada.google = { clientId: gId.trim(), clientSecret: gSegredo.trim() };
+      if (resendChave.trim()) entrada.resend = { apiKey: resendChave.trim() };
       const novo = await chamar("salvarCredenciais", entrada);
       setMeToken("");
       setMpToken("");
@@ -809,6 +856,9 @@ export default {
       setAsChave("");
       setAsToken("");
       setDocumento("");
+      setGId("");
+      setGSegredo("");
+      setResendChave("");
       setStatus(novo);
       onCred(novo);
       return novo;
@@ -1110,51 +1160,83 @@ export default {
       h(
         "div",
         { style: S2.bloco },
-        h("p", { style: S2.blocoTitulo }, "Quem envia"),
-        status &&
-          h(
-            Selo,
-            { ok: status.remetenteDocumentoConfigurado },
-            status.remetenteDocumentoConfigurado ? "CPF/CNPJ salvo" : "Falta o CPF/CNPJ",
-          ),
-        h("label", { style: { ...S2.label, marginTop: 10 } }, "CPF ou CNPJ de quem envia"),
-        h("input", {
-          style: S2.input,
-          inputMode: "numeric",
-          autoComplete: "off",
-          value: documento,
-          onChange: (e) => setDocumento(e.target.value),
-          placeholder:
-            status && status.remetenteDocumentoConfigurado ? "Já salvo — digite só para trocar" : "Somente números",
+        h("p", { style: S2.blocoTitulo }, "Entrada das clientes com Google"),
+        gg && h(Selo, { ok: gg.configurado }, gg.configurado ? \`Ligado (segredo \${gg.segredoFinal})\` : "Desligado"),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "No Google Cloud Console: APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web. Em “URIs de redirecionamento autorizados”, cole exatamente:",
+        ),
+        h(LinhaCopiavel, {
+          texto: \`\${origemDoSite}/api/cliente/google/retorno\`,
+          onCopiado: (ok) => onFlash(ok ? "Endereço copiado" : "Não consegui copiar"),
         }),
         h(
           "p",
           { style: S2.ajuda },
-          "A etiqueta exige o documento de quem envia. Os demais dados (endereço, telefone) ficam em Ajustes.",
+          "Na “Tela de permissão OAuth”, deixe o app como Externo e publicado (em produção), só com o escopo de e-mail.",
         ),
-      ),
-      teste &&
         h(
-          "div",
-          { style: { marginTop: 14 }, ref: resultadoRef },
-          [
-            ["Melhor Envio", teste.melhorEnvio],
-            ["Asaas", teste.asaas],
-            ["Mercado Pago", teste.mercadoPago],
-          ]
-            .filter(([, r]) => r)
-            .map(([nome, r]) =>
-              h(
-                "div",
-                { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
-                h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
-                " ",
-                r.mensagem,
-              ),
-            ),
+          "label",
+          { style: S2.label },
+          "ID do cliente ",
+          gg && gg.configurado ? \`(atual: \${gg.clientId.slice(0, 14)}…)\` : "",
         ),
-      erro && h("p", { style: S2.erro, role: "alert" }, erro),
-      h(BotaoAcao, {
+        h("input", {
+          style: S2.input,
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: gId,
+          onChange: (e) => setGId(e.target.value),
+          placeholder: "….apps.googleusercontent.com",
+        }),
+        h("label", { style: S2.label }, "Chave secreta do cliente"),
+        h("input", {
+          style: S2.input,
+          type: "password",
+          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: gSegredo,
+          onChange: (e) => setGSegredo(e.target.value),
+          placeholder: "GOCSPX-…",
+        }),
+        gg &&
+          gg.configurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("google", "Entrada com Google desligada"),
+            },
+            "Desligar a entrada com Google",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Código de entrada por e-mail (Resend)"),
+        rs &&
+          h(
+            "div",
+            { style: { marginBottom: 6 } },
+            h(Selo, { ok: rs.configurado }, rs.configurado ? \`Chave salva \${rs.final}\` : "Sem chave"),
+            " ",
+            h(
+              Selo,
+              { ok: !!rs.remetente },
+              rs.remetente ? \`assinado por \${rs.remetente}\` : "falta o remetente (Ajustes)",
+            ),
+          ),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "Crie a conta em resend.com, adicione e verifique o seu domínio (Domains → Add domain; ele mostra os registros para colar no DNS da Cloudflare) e gere uma chave em API Keys com permissão “Sending access”.",
+        ),
+        h("label", { style: S2.label }, "Chave da API do Resend"),
+        h("input", {
+          style: S2.input,
+          type: "password",
 `,
   },
 };

@@ -293,7 +293,7 @@ function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar 
         <div style={{ padding: '4px 20px 20px', overflowY: 'auto' }}>
           {editando && (c.pecas > 0 || c.fila > 0) && (
             <div style={S.histBox}>
-              <div style={{ fontFamily: display, fontSize: 26, color: t.ink }}>{brl(c.total)}</div>
+              <div style={{ fontFamily: display, fontWeight: 600, fontSize: 30, color: t.ink }}>{brl(c.total)}</div>
               <div style={{ fontSize: 13, color: t.inkSoft, marginTop: 4, lineHeight: 1.5 }}>
                 {c.pecas} {c.pecas === 1 ? 'peça' : 'peças'} desde sempre
                 {c.ultima ? ` · última em ${dataCurta(c.ultima)}` : ''}

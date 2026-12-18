@@ -58,12 +58,12 @@ export const CAMADAS = [
   {
     arquivo: 'clientes.js',
     resumo: 'As clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da cliente.',
-    modulos: ['perfis'],
+    modulos: ['perfis', 'login-cliente', 'central'],
   },
   {
     arquivo: 'servidor.js',
     resumo: 'As rotas da API e o servidor em si (os pedidos e a rotina agendada).',
-    modulos: ['acoes', 'rotas-admin', 'rotas-app', 'rotas-conta', 'rotas-publicas', 'rotas', 'servidor'],
+    modulos: ['acoes', 'rotas-admin', 'rotas-app', 'rotas-conta', 'rotas-cliente', 'rotas-publicas', 'rotas', 'servidor'],
   },
 ];
 
@@ -77,6 +77,7 @@ export const GRUPOS_DO_SITE = [
   { nome: 'biblioteca', resumo: 'a biblioteca que desenha as telas (Preact 10, licença MIT; código de terceiros, minificado como é distribuído)', arquivos: ['/biblioteca.js'] },
   { nome: 'live', resumo: 'o código do app da live', arquivos: ['/app.js'] },
   { nome: 'fretes', resumo: 'o código da tela de Fretes', arquivos: ['/fretes.js'] },
+  { nome: 'central', resumo: 'a Minha central, a área da cliente (central.html, central.css e central.js)', arquivos: ['/central.html', '/central.css', '/central.js'] },
 ];
 
 /** Cada parte de um arquivo grande do site passa disto (em bytes do texto já pronto e em linhas), para colar sem o editor engasgar. */

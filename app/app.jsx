@@ -456,7 +456,7 @@ function App({ cliente }) {
       <div style={S.frame}>
         <header style={S.header}>
           <div style={S.brandRow}>
-            <span style={S.brand}>Delas pra Elas</span>
+            <span style={S.brand}>Delas para Elas</span>
             <button style={S.linkBtn} onClick={() => setConta('menu')}>
               Conta
             </button>

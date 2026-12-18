@@ -14,13 +14,13 @@
 export default {
   "/index.html": {
     tipo: "text/html; charset=utf-8",
-    etag: "9ed8cc66ce2701b2",
+    etag: "e0a83534e428e5e2",
     corpo: `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#FAF5F3" />
+<meta name="theme-color" content="#FBF8F1" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -40,24 +40,24 @@ export default {
   },
   "/estilo.css": {
     tipo: "text/css; charset=utf-8",
-    etag: "28d2ba1eab6bda9c",
+    etag: "f70ea3073bc94a75",
     corpo: `/* Regras básicas das telas do app e da tela de Fretes (as cores e o resto do visual ficam dentro das próprias telas). */
-html, body { margin: 0; padding: 0; background: #FAF5F3; }
+html, body { margin: 0; padding: 0; background: #FBF8F1; font-variant-numeric: lining-nums; }
 #app { min-height: 100vh; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; font-family: inherit; }
 input, textarea, select { font-family: inherit; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #BE1450; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #946A24; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* "Abrindo…" enquanto o JavaScript carrega */
-.abrindo { margin: 0; padding: 40px 24px; text-align: center; color: #7A6874; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.abrindo { margin: 0; padding: 40px 24px; text-align: center; color: #7B6448; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 
 /* página "não encontrada" */
-.erro-pagina { min-height: 100vh; display: flex; align-items: center; justify-content: center; color: #2B1C28; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.erro-pagina { min-height: 100vh; display: flex; align-items: center; justify-content: center; color: #452E10; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 .erro-pagina main { max-width: 360px; padding: 24px; text-align: center; }
 .erro-pagina h1 { font-family: Georgia, serif; font-weight: 400; font-size: 24px; margin: 0 0 8px; }
-.erro-pagina p { color: #7A6874; line-height: 1.5; margin: 0; }
+.erro-pagina p { color: #7B6448; line-height: 1.5; margin: 0; }
 `,
   },
   "/404.html": {
@@ -83,13 +83,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   },
   "/fretes.html": {
     tipo: "text/html; charset=utf-8",
-    etag: "ce01cdd198aba1fb",
+    etag: "a552396353d1d18c",
     corpo: `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#FAF5F3" />
+<meta name="theme-color" content="#FBF8F1" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -109,13 +109,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   },
   "/frete.html": {
     tipo: "text/html; charset=utf-8",
-    etag: "5847b73825f37430",
+    etag: "06cd1883143107e4",
     corpo: `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#FAF5F3" />
+<meta name="theme-color" content="#FBF8F1" />
 <meta name="robots" content="noindex, nofollow" />
 <!-- O endereço deste link contém um código secreto: nunca repassar para outros sites. -->
 <meta name="referrer" content="no-referrer" />
@@ -135,28 +135,34 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   },
   "/frete.css": {
     tipo: "text/css; charset=utf-8",
-    etag: "06f91182280fd670",
-    corpo: `@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap');
+    etag: "b68e0a5b77443bac",
+    corpo: `@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap');
+
+/* Estilo da logo: marfim, dourado e marrom, serifa clássica (o mesmo da Minha central). */
 
 :root {
-  --bg: #FAF5F3;
-  --surface: #FFFFFF;
-  --ink: #2B1C28;
-  --ink-soft: #7A6874;
-  --ink-faint: #A89AA3;
-  --line: #EBDFDA;
-  --rose: #BE1450;
-  --rose-soft: #FBE8EF;
-  --green: #12695A;
-  --green-soft: #E2F0EC;
-  --amber: #9C5B08;
-  --amber-soft: #FAEEDB;
+  --bg: #FBF8F1;
+  --surface: #FFFEFB;
+  --ink: #452E10;
+  --ink-soft: #7B6448;
+  --ink-faint: #A8977F;
+  --line: #E9DFCC;
+  --rose: #946A24;      /* bronze: botões e links (contraste bom com texto branco) */
+  --rose-soft: #F5EAD5;
+  --gold: #BF8635;      /* dourado da logo: enfeites e seleção */
+  --green: #4C6B3C;
+  --green-soft: #E8EFE0;
+  --amber: #8A5A12;
+  --amber-soft: #F5EAD5;
+  --red: #A2402E;
+  --red-soft: #F8E6E1;
   --sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --display: "Fraunces", Georgia, serif;
+  --display: "Cormorant Garamond", Garamond, Georgia, serif;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+.preco, .valor, .cep, .resumo strong, .pedido .linha, .opcao .preco { font-variant-numeric: lining-nums tabular-nums; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-variant-numeric: lining-nums; }
 button, input, textarea { font-family: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
@@ -165,17 +171,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .moldura { max-width: 480px; margin: 0 auto; min-height: 100vh; padding: 22px 20px 48px; }
 .carregando { text-align: center; color: var(--ink-soft); padding: 60px 0; }
 
-.marca { font-family: var(--display); font-size: 28px; line-height: 1.1; margin: 0; }
+.marca { font-family: var(--display); font-weight: 600; font-size: 21px; letter-spacing: .2em; text-transform: uppercase; line-height: 1.2; margin: 0; }
+.marca::after { content: ""; display: block; width: 46px; height: 1.5px; background: var(--gold); margin-top: 10px; }
 .sub { color: var(--ink-soft); font-size: 15px; margin: 6px 0 0; }
 
-.ola { font-family: var(--display); font-size: 24px; margin: 26px 0 6px; line-height: 1.2; }
+.ola { font-family: var(--display); font-weight: 500; font-size: 34px; margin: 26px 0 6px; line-height: 1.1; }
 .texto { font-size: 15px; color: var(--ink-soft); line-height: 1.55; margin: 0 0 14px; }
 .pequeno { font-size: 13px; color: var(--ink-soft); line-height: 1.5; margin: 10px 0 0; }
 
 .cartao { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 14px; }
-.cartao h2 { font-family: var(--display); font-size: 19px; font-weight: 400; margin: 0 0 10px; }
+.cartao h2 { font-family: var(--display); font-size: 25px; font-weight: 600; margin: 0 0 10px; }
 
-.pacote { display: inline-block; background: #F2EDEF; color: var(--ink-soft); font-size: 13px; padding: 5px 10px; border-radius: 20px; margin-bottom: 4px; }
+.pacote { display: inline-block; background: #F1ECE2; color: var(--ink-soft); font-size: 13px; padding: 5px 10px; border-radius: 20px; margin-bottom: 4px; }
 
 label { display: block; font-size: 13px; color: var(--ink-soft); margin: 14px 0 6px; }
 label:first-child { margin-top: 0; }
@@ -183,7 +190,7 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
   width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 9px;
   padding: 13px; font-size: 16px; color: var(--ink);
 }
-.cep { font-family: var(--display); font-size: 22px; letter-spacing: 1px; }
+.cep { font-family: var(--display); font-weight: 600; font-size: 26px; letter-spacing: 1px; }
 .dupla { display: flex; gap: 10px; }
 .dupla > div { flex: 1; min-width: 0; }
 .dupla > .estreito { flex: 0 0 38%; }
@@ -196,7 +203,7 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
 .botao.claro { background: none; color: var(--ink-soft); border: 1px solid var(--line); font-weight: 400; margin-top: 10px; padding: 13px 16px; font-size: 15px; }
 .link { background: none; border: none; color: var(--rose); font-size: 14px; padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; }
 
-.erro { background: var(--rose-soft); color: var(--rose); font-size: 14px; line-height: 1.45; padding: 11px 13px; border-radius: 9px; margin-top: 14px; }
+.erro { background: var(--red-soft); color: var(--red); font-size: 14px; line-height: 1.45; padding: 11px 13px; border-radius: 9px; margin-top: 14px; }
 .aviso { background: var(--amber-soft); color: var(--amber); font-size: 14px; line-height: 1.45; padding: 11px 13px; border-radius: 9px; margin-top: 14px; }
 .ok { background: var(--green-soft); color: var(--green); font-size: 15px; line-height: 1.45; padding: 12px 14px; border-radius: 9px; margin-top: 14px; font-weight: 500; }
 
@@ -205,17 +212,17 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
   display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left;
   background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; color: var(--ink);
 }
-.opcao[aria-pressed=true] { border-color: var(--rose); background: var(--rose-soft); }
+.opcao[aria-pressed=true] { border-color: var(--gold); background: var(--rose-soft); }
 .opcao .nome { font-size: 16px; font-weight: 500; }
 .opcao .prazo { font-size: 13px; color: var(--ink-soft); margin-top: 2px; }
-.opcao .preco { font-family: var(--display); font-size: 20px; white-space: nowrap; }
+.opcao .preco { font-family: var(--display); font-weight: 600; font-size: 24px; white-space: nowrap; }
 
 .resumo { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 15px; padding: 6px 0; }
-.resumo strong { font-family: var(--display); font-size: 22px; font-weight: 400; }
+.resumo strong { font-family: var(--display); font-size: 26px; font-weight: 600; }
 
 .pix { text-align: center; }
 .pix img { width: 220px; height: 220px; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fff; }
-.pix .valor { font-family: var(--display); font-size: 30px; margin: 10px 0 2px; }
+.pix .valor { font-family: var(--display); font-weight: 600; font-size: 34px; margin: 10px 0 2px; }
 .codigo {
   width: 100%; height: 92px; resize: none; border: 1px solid var(--line); border-radius: 9px; padding: 10px;
   font-size: 12px; color: var(--ink-soft); background: #fff; word-break: break-all; margin-top: 10px;
@@ -230,7 +237,7 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
 .passos li.agora .bola { border-color: var(--rose); background: var(--rose-soft); }
 .passos small { display: block; font-weight: 400; color: var(--ink-soft); font-size: 13px; margin-top: 1px; }
 
-.rastreio { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #F2EDEF; border-radius: 9px; padding: 11px 12px; margin-top: 12px; }
+.rastreio { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #F1ECE2; border-radius: 9px; padding: 11px 12px; margin-top: 12px; }
 .rastreio code { font-size: 15px; letter-spacing: .5px; word-break: break-all; }
 .rastreio button { background: none; border: none; color: var(--rose); font-size: 14px; padding: 4px 2px; flex: 0 0 auto; }
 
@@ -243,15 +250,17 @@ a.botao { display: block; text-align: center; text-decoration: none; }
 .pedido .linha { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 15px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
 .pedido .linha:last-child { border-bottom: 0; }
 .pedido .linha.total { font-size: 17px; padding-top: 10px; }
-.pedido .linha.total strong { font-family: var(--display); font-size: 22px; font-weight: 400; }
+.pedido .linha.total strong { font-family: var(--display); font-size: 26px; font-weight: 600; }
 .formas { list-style: none; margin: 8px 0 14px; padding: 0; text-align: left; font-size: 15px; }
 .formas li { padding: 6px 0 6px 26px; position: relative; }
 .formas li::before { content: "✓"; position: absolute; left: 4px; color: var(--ok, #2f7d4f); font-weight: 700; }
+.pedido .linha.brinde { color: var(--green); }
+.rodape a { color: var(--rose); }
 `,
   },
   "/frete.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "5b534634c6e0653a",
+    etag: "8c393bb29e64aa2f",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Página do frete (a que a cliente abre pelo link).
 
@@ -441,6 +450,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
     opcaoId: '',
     campos: { cep: '', nome: '', telefone: '', email: '', cpf: '', numero: '', complemento: '', rua: '', bairro: '', cidade: '', uf: '' },
     avisoInicial: '',
+    salvo: null, // dados da cliente logada na Minha central (só quando o frete é dela)
   };
   var relogios = { poll: null, contagem: null };
 
@@ -481,9 +491,8 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   /* ------------------------------------------------------------ desenho */
 
   function cabecalho() {
-    var v = estado.view;
     return [
-      h('h1', { class: 'marca' }, v ? v.loja : 'Delas pra Elas'),
+      h('h1', { class: 'marca' }, 'Delas para Elas'),
       h('p', { class: 'sub' }, usaCheckout() ? 'Sua compra' : 'Frete da sua compra'),
     ];
   }
@@ -497,7 +506,12 @@ a.botao { display: block; text-align: center; text-decoration: none; }
     var linhas = pecas.map(function (p) {
       return h('div', { class: 'linha' }, h('span', null, p.nome), h('span', null, brl(p.valorCentavos)));
     });
-    if (pecas.length > 1) linhas.push(h('div', { class: 'linha' }, h('span', null, 'Peças'), h('strong', null, brl(v.pecasCentavos))));
+    // Brinde da loja: desconta do valor das peças (o servidor já tirou do total; aqui só mostra).
+    ((v && v.brindes) || []).forEach(function (b) {
+      var rotulo = /^brinde\\b/i.test(b.nome) ? b.nome : 'Brinde: ' + b.nome;
+      linhas.push(h('div', { class: 'linha brinde' }, h('span', null, rotulo), h('span', null, '− ' + brl(b.valorCentavos))));
+    });
+    if (pecas.length > 1 || (v && v.descontoCentavos)) linhas.push(h('div', { class: 'linha' }, h('span', null, 'Peças'), h('strong', null, brl(v.pecasCentavos))));
     if (freteCentavos !== undefined && freteCentavos !== null) {
       linhas.push(h('div', { class: 'linha' }, h('span', null, rotuloFrete || 'Frete'), h('span', null, brl(freteCentavos))));
       linhas.push(h('div', { class: 'linha total' }, h('span', null, 'Total'), h('strong', null, brl((v.pecasCentavos || 0) + freteCentavos))));
@@ -516,7 +530,32 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   }
 
   function rodape() {
-    return h('p', { class: 'rodape' }, 'Delas pra Elas · este link é só seu, não compartilhe.');
+    return h('p', { class: 'rodape' },
+      'Delas para Elas · este link é só seu, não compartilhe.',
+      estado.salvo ? [h('br'), h('a', { href: '/minha-central' }, 'Voltar para a minha central')] : null);
+  }
+
+  /**
+   * A cliente está logada na Minha central e o frete é dela? Então os dados de entrega já vêm preenchidos.
+   * Pedido separado, com o cookie da central (só ele: o link do frete continua funcionando sem login nenhum).
+   */
+  function buscarDadosSalvos() {
+    if (typeof fetch !== 'function') return Promise.resolve();
+    return fetch(API + '/cliente/preencher/' + TOKEN, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var d = j && j.dados;
+        if (!d) return;
+        estado.salvo = d;
+        var f = estado.campos;
+        if (!f.nome) f.nome = d.nome || '';
+        if (!f.telefone) f.telefone = mascaraTel(d.telefone);
+        if (!f.email) f.email = d.email || '';
+        if (!f.cpf) f.cpf = mascaraCpf(d.cpf);
+        if (!f.cep && d.cep) f.cep = mascaraCep(d.cep);
+        if (estado.etapa === 'cep') desenhar();
+      })
+      .catch(function () {});
   }
 
   function desenhar() {
@@ -591,8 +630,16 @@ a.botao { display: block; text-align: center; text-decoration: none; }
           estado.cotacao = c;
           estado.opcaoId = '';
           estado.campos.cep = mascaraCep(c.cep);
-          // Cidade/estado/rua/bairro do CEP entram sozinhos; a cliente só completa o que faltar.
-          if (c.endereco) {
+          var salvo = estado.salvo;
+          // Mesmo CEP do endereço salvo na central: rua, número e complemento dela vêm junto.
+          if (salvo && salvo.cep === c.cep) {
+            estado.campos.rua = salvo.rua || (c.endereco && c.endereco.rua) || '';
+            estado.campos.bairro = salvo.bairro || (c.endereco && c.endereco.bairro) || '';
+            estado.campos.cidade = (c.endereco && c.endereco.cidade) || salvo.cidade || '';
+            estado.campos.uf = (c.endereco && c.endereco.uf) || salvo.uf || '';
+            if (!estado.campos.numero) estado.campos.numero = salvo.numero || '';
+            if (!estado.campos.complemento) estado.campos.complemento = salvo.complemento || '';
+          } else if (c.endereco) {
             estado.campos.rua = c.endereco.rua || '';
             estado.campos.bairro = c.endereco.bairro || '';
             estado.campos.cidade = c.endereco.cidade || '';
@@ -1071,7 +1118,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   if (!TOKEN) {
     mostrarInvalido('Falta o código no endereço. Abra o link completo que a loja enviou pelo WhatsApp.');
   } else {
-    recarregar(true);
+    recarregar(true).then(buscarDadosSalvos);
   }
 })();
 `,

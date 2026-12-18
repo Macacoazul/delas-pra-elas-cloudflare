@@ -68,6 +68,8 @@ const CAMPOS = {
     },
     pago: (v) => exigirBool(v, 'pago'),
     brinde: (v) => exigirBool(v, 'brinde'),
+    // gravado pelo servidor quando o brinde já descontou num frete pago (o app só devolve o que recebeu)
+    usadoNoFrete: (v) => exigirId(v, 'usadoNoFrete'),
     estampaId: (v) => exigirId(v, 'estampaId'),
     tamanho: (v) => {
       if (!TAMANHOS.includes(v)) throw invalido('Tamanho inválido.');
@@ -158,6 +160,7 @@ function completar(col, dados) {
     if (completo.valor < 0 && completo.brinde !== true) throw invalido('Valor inválido.');
     if (completo.brinde === true && completo.valor > 0) throw invalido('O brinde desconta: o valor dele fica negativo.');
     if (!!completo.estampaId !== !!completo.tamanho) throw invalido('Venda de estampa precisa de estampa e tamanho.');
+    if (completo.usadoNoFrete && completo.brinde !== true) throw invalido('Só o brinde é marcado como usado num frete.');
   }
   return completo;
 }

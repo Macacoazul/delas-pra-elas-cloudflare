@@ -39,6 +39,7 @@ const ESQUEMA = [
   "CREATE INDEX IF NOT EXISTS fretes_token ON documentos (json_extract(dados, '$.token')) WHERE colecao = 'fretes'",
   "CREATE INDEX IF NOT EXISTS fretes_status ON documentos (json_extract(dados, '$.status')) WHERE colecao = 'fretes'",
   "CREATE INDEX IF NOT EXISTS vendas_cliente ON documentos (json_extract(dados, '$.clienteId')) WHERE colecao = 'vendas'",
+  "CREATE INDEX IF NOT EXISTS fretes_cliente ON documentos (json_extract(dados, '$.clienteId')) WHERE colecao = 'fretes'",
   // Trava das transações: inserir NULL aqui derruba o lote inteiro (ver gravarComTrava).
   'CREATE TABLE IF NOT EXISTS guarda (ok INTEGER NOT NULL CHECK (ok = 1))',
   `CREATE TABLE IF NOT EXISTS usuarios (

@@ -11,7 +11,7 @@ import { TAMANHOS, estoqueDoFarm } from '../farm.js';
 
 const st = {
   topo: { display: 'flex', alignItems: 'baseline', gap: 10, padding: '14px 20px 0' },
-  topoNum: { fontFamily: display, fontSize: 32, lineHeight: 1, color: t.ink },
+  topoNum: { fontFamily: display, fontWeight: 600, fontSize: 37, lineHeight: 1, color: t.ink },
   topoTxt: { fontSize: 14, color: t.inkSoft },
   busca: { margin: '12px 20px 0' },
   tamRow: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8, padding: '12px 14px 4px' },
@@ -21,10 +21,10 @@ const st = {
   },
   chipVazio: { borderColor: t.line, background: t.bg, color: t.inkFaint },
   chipTam: { fontSize: 13, fontWeight: 600, letterSpacing: 0.4 },
-  chipNum: { fontFamily: display, fontSize: 24, lineHeight: 1.1, color: t.rose },
+  chipNum: { fontFamily: display, fontWeight: 600, fontSize: 28, lineHeight: 1.1, color: t.rose },
   chipDe: { fontSize: 11, color: t.inkFaint },
   barra: { height: 4, borderRadius: 2, background: t.line, margin: '6px 14px 0', overflow: 'hidden' },
-  valor: { fontFamily: display, fontSize: 28, color: t.ink, margin: '6px 0 2px' },
+  valor: { fontFamily: display, fontWeight: 600, fontSize: 32, color: t.ink, margin: '6px 0 2px' },
   cod: { fontSize: 13, color: t.inkSoft, marginLeft: 8, fontFamily: 'inherit' },
   grade: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 },
   qtdIn: { ...S.input, textAlign: 'center', padding: '12px 4px', fontSize: 17 },

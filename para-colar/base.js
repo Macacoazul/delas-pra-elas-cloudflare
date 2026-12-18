@@ -279,7 +279,7 @@ export const config_js = (() => {
  *   ROTINA_LIMITE            quantos fretes a rotina confere por execução (1 a 40; padrão 20).
  *   ENDERECOS_DE_TESTE       só para testes automáticos; só aceita endereços da própria máquina (loopback).
  */
-const CHAVES_DE_TESTE = ['viacep', 'mp', 'asaasSandbox', 'asaasProducao', 'meSandbox', 'meProducao'];
+const CHAVES_DE_TESTE = ['viacep', 'mp', 'asaasSandbox', 'asaasProducao', 'meSandbox', 'meProducao', 'resend', 'googleToken'];
 const SEGREDO_MINIMO = 20;
 
 /** Só http://127.0.0.1, localhost e [::1]: um endereço de teste jamais pode apontar para a internet. */
@@ -333,7 +333,7 @@ return { enderecoLocal, lerConfiguracao };
  * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
 export const http_js = (() => {
 /**
- * Cliente HTTP único para os serviços externos (Melhor Envio, Mercado Pago, ViaCEP).
+ * Cliente HTTP único para os serviços externos (Melhor Envio, Mercado Pago, Asaas, ViaCEP, Google e o envio de e-mail).
  *
  * - Os endereços base ficam fixos no código (nunca vêm de dados do usuário): sem risco de SSRF.
  * - Sem redirecionamento automático, tempo limite curto e resposta limitada.
@@ -346,7 +346,7 @@ const LIMITE_RESPOSTA = 2 * 1024 * 1024;
 /**
  * @returns {Promise<{ok:boolean,status:number,body:any,erro:string,rede:boolean}>}
  */
-async function requisitar(ctx, servico, metodo, url, { headers = {}, json, timeoutMs = 20000 } = {}) {
+async function requisitar(ctx, servico, metodo, url, { headers = {}, json, form, timeoutMs = 20000 } = {}) {
   const caminho = (() => {
     try {
       return new URL(url).pathname;
@@ -364,6 +364,10 @@ async function requisitar(ctx, servico, metodo, url, { headers = {}, json, timeo
   if (json !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(json);
+  } else if (form !== undefined) {
+    // formulário (o jeito que o Google pede na troca do código de login)
+    init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    init.body = new URLSearchParams(form).toString();
   }
 
   let resp;
@@ -433,7 +437,7 @@ export const dados_js = (() => {
  *  - fretes/{id}            -> visível para a dona logada (tela de Fretes); ESCRITA só pelo servidor
  *  - fretes_privado/{id}    -> endereço completo, CPF, Pix, cotação: NINGUÉM lê pelo navegador
  *  - privado/credenciais    -> tokens do Melhor Envio e do Mercado Pago: NINGUÉM lê pelo navegador
- *  - ajustes/frete           -> ajustes da loja (caixas, CEP de origem...), editáveis pela equipe
+ *  - ajustes/frete           -> ajustes da loja (caixas, CEP de origem, área das clientes...), editáveis pela dona
  */
 const { limparCep, texto, ufValida, limparTelefone, digitos } = util_js;
 
@@ -456,6 +460,22 @@ const CAIXAS_PADRAO = [
   { id: 'm', nome: 'Média', altura: 10, largura: 25, comprimento: 32 },
   { id: 'g', nome: 'Grande', altura: 15, largura: 30, comprimento: 40 },
 ];
+
+/** Remetente dos e-mails de acesso: "ana@loja.com" ou "Delas pra Elas <acesso@loja.com>". */
+const EMAIL_DE = /^(?:[^<>@\r\n"]{1,60} <[^\s@<>]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24}>|[^\s@<>]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24})$/;
+
+/** Área das clientes: se elas podem pedir o frete sozinhas, com que caixa e peso, e quem assina o e-mail do código de acesso. */
+function normalizarCentral(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const de = texto(c.emailDe, 120);
+  return {
+    ativa: c.ativa !== false,
+    caixaId: texto(c.caixaId, 20).replace(/[^A-Za-z0-9_-]/g, ''),
+    pesoBaseKg: numeroEntre(c.pesoBaseKg, 0, 30, 0.2),
+    pesoPorPecaKg: numeroEntre(c.pesoPorPecaKg, 0.01, 30, 0.3),
+    emailDe: EMAIL_DE.test(de) ? de : '',
+  };
+}
 
 const MENSAGEM_LINK_PADRAO =
   'Oi {nome}! Seu pedido está separado. Abra o link, digite o seu CEP, escolha o frete e pague tudo de uma vez (Pix, cartão de crédito ou débito): {link}';
@@ -527,6 +547,7 @@ function normalizarConfig(raw) {
     remetente: normalizarRemetente(c.remetente),
     mensagemLink: texto(c.mensagemLink, 600) || MENSAGEM_LINK_PADRAO,
     agencias: normalizarAgencias(c.agencias),
+    central: normalizarCentral(c.central),
   };
 }
 
@@ -555,6 +576,9 @@ async function lerCredenciais(ctx) {
   const me = d.melhorEnvio || {};
   const mp = d.mercadoPago || {};
   const asaas = d.asaas || {};
+  const google = d.google || {};
+  const resend = d.resend || {};
+  const textoOuNada = (v) => (typeof v === 'string' ? v : '');
   return {
     me: {
       token: typeof me.token === 'string' ? me.token : '',
@@ -570,6 +594,8 @@ async function lerCredenciais(ctx) {
       ambiente: asaas.ambiente === 'producao' ? 'producao' : 'sandbox',
       webhookToken: typeof asaas.webhookToken === 'string' ? asaas.webhookToken : '',
     },
+    google: { clientId: textoOuNada(google.clientId), clientSecret: textoOuNada(google.clientSecret) },
+    resend: { apiKey: textoOuNada(resend.apiKey) },
     remetenteDocumento: digitos(d.remetenteDocumento),
   };
 }
@@ -633,6 +659,7 @@ const ESQUEMA = [
   "CREATE INDEX IF NOT EXISTS fretes_token ON documentos (json_extract(dados, '$.token')) WHERE colecao = 'fretes'",
   "CREATE INDEX IF NOT EXISTS fretes_status ON documentos (json_extract(dados, '$.status')) WHERE colecao = 'fretes'",
   "CREATE INDEX IF NOT EXISTS vendas_cliente ON documentos (json_extract(dados, '$.clienteId')) WHERE colecao = 'vendas'",
+  "CREATE INDEX IF NOT EXISTS fretes_cliente ON documentos (json_extract(dados, '$.clienteId')) WHERE colecao = 'fretes'",
   // Trava das transações: inserir NULL aqui derruba o lote inteiro (ver gravarComTrava).
   'CREATE TABLE IF NOT EXISTS guarda (ok INTEGER NOT NULL CHECK (ok = 1))',
   `CREATE TABLE IF NOT EXISTS usuarios (
@@ -1121,7 +1148,7 @@ function cabecalhosDe(caminho, arq) {
 }
 
 /** Sem estes arquivos o app não funciona; /api/saude avisa quando algum faltar (colagem incompleta). */
-const ARQUIVOS_OBRIGATORIOS = ['/index.html', '/estilo.css', '/app.js', '/biblioteca.js', '/fretes.html', '/fretes.js', '/frete.html', '/frete.js', '/frete.css', '/404.html'];
+const ARQUIVOS_OBRIGATORIOS = ['/index.html', '/estilo.css', '/app.js', '/biblioteca.js', '/fretes.html', '/fretes.js', '/frete.html', '/frete.js', '/frete.css', '/central.html', '/central.css', '/central.js', '/404.html'];
 
 /**
  * Junta os pacotes de páginas (os arquivos site-*.js) no formato que criarSite() espera.

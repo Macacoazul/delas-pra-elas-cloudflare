@@ -255,3 +255,10 @@ test('brinde: só ele pode ter valor negativo, e brinde não pode ter valor posi
   await assert.rejects(() => AppApi.gravar(ctx, { ops: [set('vendas', 'b2', venda({ valor: 15, brinde: true }))] }), invalido('desconta'));
   await assert.rejects(() => AppApi.gravar(ctx, { ops: [{ col: 'vendas', id: 'b1', op: 'mesclar', dados: { brinde: false } }] }), invalido('Valor'), 'tirar a marca de brinde de um valor negativo é recusado');
 });
+
+test('brinde usado num frete pago: o app devolve a marca do servidor sem erro; peça comum não pode ter a marca', async () => {
+  const { ctx } = await preparar();
+  await AppApi.gravar(ctx, { ops: [set('clientes', 'c1', cliente()), set('vendas', 'b1', venda({ peca: 'Brinde', valor: -10, brinde: true, pago: true, usadoNoFrete: 'frete123' }))] });
+  await assert.rejects(AppApi.gravar(ctx, { ops: [set('vendas', 'v9', venda({ usadoNoFrete: 'frete123' }))] }), invalido('brinde'));
+  await assert.rejects(AppApi.gravar(ctx, { ops: [set('vendas', 'b2', venda({ peca: 'Brinde', valor: -10, brinde: true, pago: true, usadoNoFrete: '../x' }))] }), invalido('usadoNoFrete'));
+});

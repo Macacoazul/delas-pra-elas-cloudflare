@@ -1,24 +1,30 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap');
+
+/* Estilo da logo: marfim, dourado e marrom, serifa clássica (o mesmo da Minha central). */
 
 :root {
-  --bg: #FAF5F3;
-  --surface: #FFFFFF;
-  --ink: #2B1C28;
-  --ink-soft: #7A6874;
-  --ink-faint: #A89AA3;
-  --line: #EBDFDA;
-  --rose: #BE1450;
-  --rose-soft: #FBE8EF;
-  --green: #12695A;
-  --green-soft: #E2F0EC;
-  --amber: #9C5B08;
-  --amber-soft: #FAEEDB;
+  --bg: #FBF8F1;
+  --surface: #FFFEFB;
+  --ink: #452E10;
+  --ink-soft: #7B6448;
+  --ink-faint: #A8977F;
+  --line: #E9DFCC;
+  --rose: #946A24;      /* bronze: botões e links (contraste bom com texto branco) */
+  --rose-soft: #F5EAD5;
+  --gold: #BF8635;      /* dourado da logo: enfeites e seleção */
+  --green: #4C6B3C;
+  --green-soft: #E8EFE0;
+  --amber: #8A5A12;
+  --amber-soft: #F5EAD5;
+  --red: #A2402E;
+  --red-soft: #F8E6E1;
   --sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --display: "Fraunces", Georgia, serif;
+  --display: "Cormorant Garamond", Garamond, Georgia, serif;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+.preco, .valor, .cep, .resumo strong, .pedido .linha, .opcao .preco { font-variant-numeric: lining-nums tabular-nums; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-variant-numeric: lining-nums; }
 button, input, textarea { font-family: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
@@ -27,17 +33,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .moldura { max-width: 480px; margin: 0 auto; min-height: 100vh; padding: 22px 20px 48px; }
 .carregando { text-align: center; color: var(--ink-soft); padding: 60px 0; }
 
-.marca { font-family: var(--display); font-size: 28px; line-height: 1.1; margin: 0; }
+.marca { font-family: var(--display); font-weight: 600; font-size: 21px; letter-spacing: .2em; text-transform: uppercase; line-height: 1.2; margin: 0; }
+.marca::after { content: ""; display: block; width: 46px; height: 1.5px; background: var(--gold); margin-top: 10px; }
 .sub { color: var(--ink-soft); font-size: 15px; margin: 6px 0 0; }
 
-.ola { font-family: var(--display); font-size: 24px; margin: 26px 0 6px; line-height: 1.2; }
+.ola { font-family: var(--display); font-weight: 500; font-size: 34px; margin: 26px 0 6px; line-height: 1.1; }
 .texto { font-size: 15px; color: var(--ink-soft); line-height: 1.55; margin: 0 0 14px; }
 .pequeno { font-size: 13px; color: var(--ink-soft); line-height: 1.5; margin: 10px 0 0; }
 
 .cartao { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 14px; }
-.cartao h2 { font-family: var(--display); font-size: 19px; font-weight: 400; margin: 0 0 10px; }
+.cartao h2 { font-family: var(--display); font-size: 25px; font-weight: 600; margin: 0 0 10px; }
 
-.pacote { display: inline-block; background: #F2EDEF; color: var(--ink-soft); font-size: 13px; padding: 5px 10px; border-radius: 20px; margin-bottom: 4px; }
+.pacote { display: inline-block; background: #F1ECE2; color: var(--ink-soft); font-size: 13px; padding: 5px 10px; border-radius: 20px; margin-bottom: 4px; }
 
 label { display: block; font-size: 13px; color: var(--ink-soft); margin: 14px 0 6px; }
 label:first-child { margin-top: 0; }
@@ -45,7 +52,7 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
   width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 9px;
   padding: 13px; font-size: 16px; color: var(--ink);
 }
-.cep { font-family: var(--display); font-size: 22px; letter-spacing: 1px; }
+.cep { font-family: var(--display); font-weight: 600; font-size: 26px; letter-spacing: 1px; }
 .dupla { display: flex; gap: 10px; }
 .dupla > div { flex: 1; min-width: 0; }
 .dupla > .estreito { flex: 0 0 38%; }
@@ -58,7 +65,7 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
 .botao.claro { background: none; color: var(--ink-soft); border: 1px solid var(--line); font-weight: 400; margin-top: 10px; padding: 13px 16px; font-size: 15px; }
 .link { background: none; border: none; color: var(--rose); font-size: 14px; padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; }
 
-.erro { background: var(--rose-soft); color: var(--rose); font-size: 14px; line-height: 1.45; padding: 11px 13px; border-radius: 9px; margin-top: 14px; }
+.erro { background: var(--red-soft); color: var(--red); font-size: 14px; line-height: 1.45; padding: 11px 13px; border-radius: 9px; margin-top: 14px; }
 .aviso { background: var(--amber-soft); color: var(--amber); font-size: 14px; line-height: 1.45; padding: 11px 13px; border-radius: 9px; margin-top: 14px; }
 .ok { background: var(--green-soft); color: var(--green); font-size: 15px; line-height: 1.45; padding: 12px 14px; border-radius: 9px; margin-top: 14px; font-weight: 500; }
 
@@ -67,17 +74,17 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
   display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left;
   background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; color: var(--ink);
 }
-.opcao[aria-pressed=true] { border-color: var(--rose); background: var(--rose-soft); }
+.opcao[aria-pressed=true] { border-color: var(--gold); background: var(--rose-soft); }
 .opcao .nome { font-size: 16px; font-weight: 500; }
 .opcao .prazo { font-size: 13px; color: var(--ink-soft); margin-top: 2px; }
-.opcao .preco { font-family: var(--display); font-size: 20px; white-space: nowrap; }
+.opcao .preco { font-family: var(--display); font-weight: 600; font-size: 24px; white-space: nowrap; }
 
 .resumo { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 15px; padding: 6px 0; }
-.resumo strong { font-family: var(--display); font-size: 22px; font-weight: 400; }
+.resumo strong { font-family: var(--display); font-size: 26px; font-weight: 600; }
 
 .pix { text-align: center; }
 .pix img { width: 220px; height: 220px; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fff; }
-.pix .valor { font-family: var(--display); font-size: 30px; margin: 10px 0 2px; }
+.pix .valor { font-family: var(--display); font-weight: 600; font-size: 34px; margin: 10px 0 2px; }
 .codigo {
   width: 100%; height: 92px; resize: none; border: 1px solid var(--line); border-radius: 9px; padding: 10px;
   font-size: 12px; color: var(--ink-soft); background: #fff; word-break: break-all; margin-top: 10px;
@@ -92,7 +99,7 @@ input[type=text], input[type=tel], input[type=email], input[type=search], input:
 .passos li.agora .bola { border-color: var(--rose); background: var(--rose-soft); }
 .passos small { display: block; font-weight: 400; color: var(--ink-soft); font-size: 13px; margin-top: 1px; }
 
-.rastreio { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #F2EDEF; border-radius: 9px; padding: 11px 12px; margin-top: 12px; }
+.rastreio { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #F1ECE2; border-radius: 9px; padding: 11px 12px; margin-top: 12px; }
 .rastreio code { font-size: 15px; letter-spacing: .5px; word-break: break-all; }
 .rastreio button { background: none; border: none; color: var(--rose); font-size: 14px; padding: 4px 2px; flex: 0 0 auto; }
 
@@ -105,7 +112,9 @@ a.botao { display: block; text-align: center; text-decoration: none; }
 .pedido .linha { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 15px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
 .pedido .linha:last-child { border-bottom: 0; }
 .pedido .linha.total { font-size: 17px; padding-top: 10px; }
-.pedido .linha.total strong { font-family: var(--display); font-size: 22px; font-weight: 400; }
+.pedido .linha.total strong { font-family: var(--display); font-size: 26px; font-weight: 600; }
 .formas { list-style: none; margin: 8px 0 14px; padding: 0; text-align: left; font-size: 15px; }
 .formas li { padding: 6px 0 6px 26px; position: relative; }
 .formas li::before { content: "✓"; position: absolute; left: 4px; color: var(--ok, #2f7d4f); font-weight: 700; }
+.pedido .linha.brinde { color: var(--green); }
+.rodape a { color: var(--rose); }

@@ -258,7 +258,7 @@ test('colagem errada: arquivo do site que falta → o Worker nem sobe e diz qual
     copiarKit(copia);
     const alvo = path.join(copia, 'worker.js');
     const w = fs.readFileSync(alvo, 'utf8');
-    fs.writeFileSync(alvo, w.replace(', siteFretes3]', ']').replace("import siteFretes3 from './site-fretes-3.js';\n", ''));
+    fs.writeFileSync(alvo, w.replace(/, siteFretes3([,\]])/, '$1').replace("import siteFretes3 from './site-fretes-3.js';\n", ''));
     await assert.rejects(import(`${pathToFileURL(alvo).href}?v=${Date.now()}`), /faltam as partes 3 de "\/fretes\.js"/);
   } finally {
     fs.rmSync(copia, { recursive: true, force: true });

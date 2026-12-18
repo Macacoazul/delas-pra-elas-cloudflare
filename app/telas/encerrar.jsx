@@ -7,7 +7,7 @@ import { fechamentoDaLive, mensagemDaLive, numeroDoWhatsapp, linkDoWhatsapp } fr
 const st = {
   numeros: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, margin: '4px 0 18px' },
   caixa: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 10, padding: '10px 8px', textAlign: 'center' },
-  valor: { fontFamily: display, fontSize: 18, color: t.ink },
+  valor: { fontFamily: display, fontWeight: 600, fontSize: 21, color: t.ink },
   rotulo: { fontSize: 12, color: t.inkSoft, marginTop: 2 },
   titulo: { fontSize: 13, color: t.inkSoft, textTransform: 'uppercase', letterSpacing: 0.6, margin: '6px 0 8px' },
   cliente: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 12, padding: 12, marginBottom: 10 },

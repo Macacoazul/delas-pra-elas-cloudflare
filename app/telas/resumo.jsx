@@ -28,7 +28,8 @@ function Meta({ n, l, destaque }) {
       <span
         style={{
           fontFamily: display,
-          fontSize: 22,
+          fontWeight: 600,
+          fontSize: 25,
           color: destaque && n > 0 ? t.rose : t.ink,
         }}
       >
