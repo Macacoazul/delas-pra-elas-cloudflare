@@ -12,12 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8d81d0278324b906",
+    etag: "d801629521b2ee4d",
     parte: 3,
     de: 4,
-    corpo: `                  null,
-                  h(
-                    "p",
+    corpo: `                    "p",
                     { style: { fontSize: 15, color: t.ink, lineHeight: 1.55, margin: "4px 0 0" } },
                     "Tudo que está em ",
                     h("strong", null, c.nome),
@@ -194,6 +192,9 @@ export default {
         setEstado("fechado");
       }
     };
+    useEffect(() => {
+      abrir2();
+    }, [clienteId]);
     const mudar = (campo2, v) => setP({ ...p, [campo2]: v });
     const mudarEnd = (campo2, v) => setP({ ...p, endereco: { ...p.endereco, [campo2]: v } });
     const salvar = async () => {

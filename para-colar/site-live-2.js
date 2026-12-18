@@ -12,11 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8d81d0278324b906",
+    etag: "d801629521b2ee4d",
     parte: 2,
     de: 4,
-    corpo: `    [...vendas]
-      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
+    corpo: `      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
       .forEach((v) => {
         const c = mapa[v.clienteId] || {};
         linhas.push(
@@ -1427,6 +1426,8 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
             alvo
               ? h(
                   Fragment,
+                  null,
+                  h(
 `,
   },
 };

@@ -3001,6 +3001,9 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
         setEstado("fechado");
       }
     };
+    useEffect(() => {
+      abrir2();
+    }, [clienteId]);
     const mudar = (campo2, v) => setP({ ...p, [campo2]: v });
     const mudarEnd = (campo2, v) => setP({ ...p, endereco: { ...p.endereco, [campo2]: v } });
     const salvar = async () => {

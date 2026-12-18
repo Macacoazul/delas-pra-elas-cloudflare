@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8d81d0278324b906",
+    etag: "d801629521b2ee4d",
     parte: 4,
     de: 4,
     corpo: `          h(

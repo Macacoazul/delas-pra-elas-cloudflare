@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8d81d0278324b906",
+    etag: "d801629521b2ee4d",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -1427,6 +1427,7 @@ Beijo 🍀♥️😘\`;
     clientes.forEach((c) => (mapa[c.id] = c));
     const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
     const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
+    [...vendas]
 `,
   },
 };

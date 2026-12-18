@@ -368,6 +368,10 @@ function DadosDeEntrega({ clienteId, perfis, onFlash }) {
       setEstado('fechado');
     }
   };
+  // abre sozinho: os dados da planilha já aparecem preenchidos ao abrir a cliente
+  useEffect(() => {
+    abrir();
+  }, [clienteId]);
   const mudar = (campo, v) => setP({ ...p, [campo]: v });
   const mudarEnd = (campo, v) => setP({ ...p, endereco: { ...p.endereco, [campo]: v } });
   const salvar = async () => {
