@@ -1,17 +1,273 @@
 /**
  * Delas pra Elas — clientes.js
- * As clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da cliente.
+ * O login da equipe e as clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da
+ * cliente.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome clientes.js no editor do Cloudflare. Não precisa mudar nada nele.
  *
- * Dentro, nesta ordem: perfis.js, login-cliente.js, central.js, live.js.
+ * Dentro, nesta ordem: acesso.js, perfis.js, login-cliente.js, central.js, live.js.
  * Cada bloco é um arquivo de src/ (o mesmo código, com os comentários); o que um arquivo exporta, o bloco entrega
  * no "return" do fim; o que um arquivo importa, o bloco pega do bloco de origem no começo.
  */
-import { cripto_js, dados_js, http_js, util_js } from './base.js';
-import { acesso_js, fretes_js } from './negocio.js';
+import { cripto_js, dados_js, http_js, listas_js, util_js } from './base.js';
+import { fretes_js } from './negocio.js';
 import { viacep_js } from './servicos.js';
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────────
+ * acesso_js  —  o arquivo src/acesso.js (o código abaixo é o do arquivo, sem alteração)
+ * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+export const acesso_js = (() => {
+/**
+ * Quem pode entrar: contas (e-mail + senha), sessão por cookie e proteção contra tentativa de adivinhar senha.
+ *
+ *  - Senhas NUNCA são guardadas: o banco guarda uma assinatura HMAC-SHA256 da senha, feita com uma chave que só existe no
+ *    SEGREDO do Worker (fora do banco) e com um "sal" próprio de cada conta. Quem copiar o banco não consegue testar senhas.
+ *  - A sessão é um cookie assinado com outra chave do mesmo SEGREDO: HttpOnly (o JavaScript da página não lê),
+ *    Secure (só por https) e SameSite=Strict (outros sites não conseguem usá-lo).
+ *  - Trocar a senha ou remover a pessoa invalida na hora todas as sessões dela (campo `sv` da conta).
+ *  - Errou a senha demais? Fica bloqueado por 15 minutos (por e-mail e por endereço de internet).
+ *
+ * Papéis: "dono" (tudo, inclusive Fretes e cadastro da equipe) e "equipe" (o app da live).
+ */
+const { assinar, assinaturaConfere, bytesAleatorios, chaveDerivada, paraBase64Url, deBase64UrlEstrito, sha256Hex, textosIguais } = cripto_js;
+const { ErroNegocio } = dados_js;
+const { emailValido } = util_js;
+
+const COOKIE_DA_SESSAO = 'dpe_sessao';
+const DURACAO_DA_SESSAO_S = 14 * 24 * 3600;
+const JANELA_MS = 15 * 60 * 1000;
+const MAX_FALHAS_POR_EMAIL = 6;
+const MAX_FALHAS_POR_IP = 40;
+const SENHA_MIN = 8;
+const SENHA_MAX = 200;
+const MAX_PESSOAS = 20;
+const SAL_FALSO = 'AAAAAAAAAAAAAAAAAAAAAA';
+
+/** Versão inicial de uma conta nova: sorteada, para que uma sessão antiga nunca "volte a valer" se alguém for removida e recriada. */
+const novaVersao = () => 1 + (bytesAleatorios(4).reduce((total, byte) => total * 256 + byte, 0) % 1_000_000_000);
+
+const SEM_ACESSO = () => new ErroNegocio('credenciais_invalidas', 'E-mail ou senha não confere.', 401);
+
+/** E-mail limpo e em minúsculas. Só aceita texto: lista, objeto ou número viram '' (e-mail inválido). */
+const normalizarEmail = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+
+function exigirSenhaBoa(senha, email) {
+  if (typeof senha !== 'string' || senha.length < SENHA_MIN) throw new ErroNegocio('senha_curta', `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`, 400);
+  if (senha.length > SENHA_MAX) throw new ErroNegocio('senha_longa', 'A senha é grande demais.', 400);
+  if (email && senha.toLowerCase() === email) throw new ErroNegocio('senha_fraca', 'A senha não pode ser igual ao e-mail.', 400);
+}
+
+function exigirEmail(v) {
+  const e = normalizarEmail(v);
+  if (!emailValido(e)) throw new ErroNegocio('email_invalido', 'Esse e-mail não parece válido.', 400);
+  return e;
+}
+
+async function assinaturaDaSenha(ctx, sal, senha) {
+  return assinar(await chaveDerivada(ctx.segredo, 'senha-v1'), `${sal}\u0000${senha}`);
+}
+
+/* ── limite de tentativas ─────────────────────────────────── */
+async function estaBloqueado(ctx, chave, maximo) {
+  const l = await ctx.d1.prepare('SELECT n, ate FROM limites WHERE chave = ?').bind(chave).first();
+  return Boolean(l && l.ate > ctx.now() && l.n >= maximo);
+}
+
+async function registrarFalha(ctx, chave) {
+  const agora = ctx.now();
+  await ctx.d1
+    .prepare(
+      `INSERT INTO limites (chave, n, ate) VALUES (?1, 1, ?2 + ?3)
+       ON CONFLICT (chave) DO UPDATE SET
+         n = CASE WHEN limites.ate <= ?2 THEN 1 ELSE limites.n + 1 END,
+         ate = CASE WHEN limites.ate <= ?2 THEN ?2 + ?3 ELSE limites.ate END`,
+    )
+    .bind(chave, agora, JANELA_MS)
+    .run();
+}
+
+async function zerarFalhas(ctx, chave) {
+  await ctx.d1.prepare('DELETE FROM limites WHERE chave = ?').bind(chave).run();
+}
+
+async function chavesDeLimite(email, ip) {
+  return { porEmail: `login:e:${(await sha256Hex(email)).slice(0, 32)}`, porIp: `login:i:${String(ip || 'sem-ip').slice(0, 64)}` };
+}
+
+async function exigirSemBloqueio(ctx, chaves) {
+  if ((await estaBloqueado(ctx, chaves.porEmail, MAX_FALHAS_POR_EMAIL)) || (await estaBloqueado(ctx, chaves.porIp, MAX_FALHAS_POR_IP))) {
+    throw new ErroNegocio('muitas_tentativas', 'Muitas tentativas. Espere uns 15 minutos e tente de novo.', 429);
+  }
+}
+
+/* ── sessão ───────────────────────────────────────────────── */
+async function criarSessao(ctx, usuario) {
+  const corpo = paraBase64Url(new TextEncoder().encode(JSON.stringify({ e: usuario.email, x: Math.floor(ctx.now() / 1000) + DURACAO_DA_SESSAO_S, v: usuario.sv })));
+  const sessao = `v1.${corpo}`;
+  return `${sessao}.${await assinar(await chaveDerivada(ctx.segredo, 'sessao-v1'), sessao)}`;
+}
+
+function valorDoCookie(cabecalho, nome) {
+  for (const parte of String(cabecalho || '').split(';')) {
+    const i = parte.indexOf('=');
+    if (i > 0 && parte.slice(0, i).trim() === nome) return parte.slice(i + 1).trim();
+  }
+  return '';
+}
+
+/** Quem está logado neste pedido (ou null). Confere assinatura, validade e se a conta ainda existe com a mesma versão.
+ *  Devolve também `sv` (versão da conta) e `expira` (segundos desde 1970), usados para renovar a sessão. */
+async function usuarioDaSessao(ctx, cabecalhoCookie) {
+  const m = /^(v1\.[A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{40,50})$/.exec(valorDoCookie(cabecalhoCookie, COOKIE_DA_SESSAO));
+  if (!m) return null;
+  if (!(await assinaturaConfere(await chaveDerivada(ctx.segredo, 'sessao-v1'), m[1], m[2]))) return null;
+  let p;
+  try {
+    p = JSON.parse(new TextDecoder().decode(deBase64UrlEstrito(m[1].slice(3))));
+  } catch {
+    return null;
+  }
+  if (!p || typeof p.e !== 'string' || !Number.isFinite(p.x) || p.x * 1000 < ctx.now()) return null;
+  const u = await ctx.d1.prepare('SELECT email, papel, sv FROM usuarios WHERE email = ?').bind(p.e).first();
+  if (!u || u.sv !== p.v) return null;
+  return { email: u.email, papel: u.papel, sv: u.sv, expira: p.x };
+}
+
+/** Cabeçalho Set-Cookie. `seguro`: só false em teste local (http). */
+function cookieDeSessao(token, seguro) {
+  return `${COOKIE_DA_SESSAO}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${DURACAO_DA_SESSAO_S}${seguro ? '; Secure' : ''}`;
+}
+function cookieDeSaida(seguro) {
+  return `${COOKIE_DA_SESSAO}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${seguro ? '; Secure' : ''}`;
+}
+
+/* ── entrar / primeiro acesso ─────────────────────────────── */
+async function quantasPessoas(ctx) {
+  const r = await ctx.d1.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
+  return Number(r && r.n) || 0;
+}
+
+async function entrar(ctx, { email, senha, ip }) {
+  const e = normalizarEmail(email);
+  if (!emailValido(e) || typeof senha !== 'string' || !senha || senha.length > SENHA_MAX) throw SEM_ACESSO();
+  const chaves = await chavesDeLimite(e, ip);
+  await exigirSemBloqueio(ctx, chaves);
+
+  const u = await ctx.d1.prepare('SELECT email, papel, sal, hash, sv FROM usuarios WHERE email = ?').bind(e).first();
+  const calculada = await assinaturaDaSenha(ctx, u ? u.sal : SAL_FALSO, senha);
+  // Conta que não existe leva o mesmo trabalho que conta que existe (não dá para descobrir quem tem cadastro pelo tempo de resposta).
+  const confere = await textosIguais(calculada, u ? u.hash : `${calculada}x`);
+  if (!u || !confere) {
+    await registrarFalha(ctx, chaves.porEmail);
+    await registrarFalha(ctx, chaves.porIp);
+    throw SEM_ACESSO();
+  }
+  await zerarFalhas(ctx, chaves.porEmail);
+  return { usuario: { email: u.email, papel: u.papel }, token: await criarSessao(ctx, u) };
+}
+
+async function primeiroAcesso(ctx, { email, senha, chave, ip }) {
+  if (!ctx.senhaDeInstalacao) throw new ErroNegocio('sem_senha_de_instalacao', 'O servidor ainda não tem a senha de instalação. Siga o passo do guia sobre os segredos.', 503);
+  const chaves = await chavesDeLimite('primeiro-acesso', ip);
+  await exigirSemBloqueio(ctx, chaves);
+  if ((await quantasPessoas(ctx)) > 0) throw new ErroNegocio('ja_configurado', 'Este app já tem uma conta. Entre com o seu e-mail e senha.', 409);
+  if (typeof chave !== 'string' || !(await textosIguais(chave, ctx.senhaDeInstalacao))) {
+    await registrarFalha(ctx, chaves.porEmail);
+    await registrarFalha(ctx, chaves.porIp);
+    throw new ErroNegocio('chave_errada', 'A senha de instalação não confere.', 403);
+  }
+  const e = exigirEmail(email);
+  exigirSenhaBoa(senha, e);
+  const sal = paraBase64Url(bytesAleatorios(16));
+  const sv = novaVersao();
+  const r = await ctx.d1
+    .prepare("INSERT INTO usuarios (email, papel, sal, hash, sv, criado) SELECT ?, 'dono', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM usuarios)")
+    .bind(e, sal, await assinaturaDaSenha(ctx, sal, senha), sv, ctx.now())
+    .run();
+  if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('ja_configurado', 'Este app já tem uma conta. Entre com o seu e-mail e senha.', 409);
+  await zerarFalhas(ctx, chaves.porEmail);
+  return { usuario: { email: e, papel: 'dono' }, token: await criarSessao(ctx, { email: e, sv }) };
+}
+
+/* ── conta própria e equipe ───────────────────────────────── */
+async function trocarSenha(ctx, eu, { atual, nova, ip }) {
+  const chaves = await chavesDeLimite(eu.email, ip);
+  await exigirSemBloqueio(ctx, chaves);
+  const u = await ctx.d1.prepare('SELECT email, sal, hash FROM usuarios WHERE email = ?').bind(eu.email).first();
+  if (!u || typeof atual !== 'string' || !(await textosIguais(await assinaturaDaSenha(ctx, u.sal, atual), u.hash))) {
+    await registrarFalha(ctx, chaves.porEmail);
+    throw new ErroNegocio('senha_atual_errada', 'A senha atual não confere.', 403);
+  }
+  exigirSenhaBoa(nova, eu.email);
+  const sal = paraBase64Url(bytesAleatorios(16));
+  await ctx.d1.prepare('UPDATE usuarios SET sal = ?, hash = ?, sv = sv + 1 WHERE email = ?').bind(sal, await assinaturaDaSenha(ctx, sal, nova), eu.email).run();
+  const novo = await ctx.d1.prepare('SELECT email, sv FROM usuarios WHERE email = ?').bind(eu.email).first();
+  await zerarFalhas(ctx, chaves.porEmail);
+  return { token: await criarSessao(ctx, novo) };
+}
+
+async function listarEquipe(ctx) {
+  const r = await ctx.d1.prepare("SELECT email, papel, criado FROM usuarios ORDER BY papel = 'dono' DESC, criado, email").all();
+  return (r.results || []).map((u) => ({ email: u.email, papel: u.papel, criado: u.criado }));
+}
+
+const PAPEIS = ['dono', 'equipe'];
+const quantosDonos = async (ctx) => (await ctx.d1.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE papel = 'dono'").first()).n;
+
+/** Adiciona uma pessoa: 'equipe' (app da live) ou 'dono' (admin: tudo, inclusive fretes, ajustes e equipe). */
+async function adicionarPessoa(ctx, { email, senha, papel = 'equipe' }) {
+  if (!PAPEIS.includes(papel)) throw new ErroNegocio('papel_invalido', 'Escolha equipe ou admin.', 400);
+  const e = exigirEmail(email);
+  exigirSenhaBoa(senha, e);
+  if ((await quantasPessoas(ctx)) >= MAX_PESSOAS) throw new ErroNegocio('equipe_cheia', `A equipe pode ter até ${MAX_PESSOAS} pessoas.`, 400);
+  const sal = paraBase64Url(bytesAleatorios(16));
+  const r = await ctx.d1
+    .prepare('INSERT INTO usuarios (email, papel, sal, hash, sv, criado) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING')
+    .bind(e, papel, sal, await assinaturaDaSenha(ctx, sal, senha), novaVersao(), ctx.now())
+    .run();
+  if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('ja_existe', 'Já existe uma conta com esse e-mail.', 409);
+  return { email: e, papel };
+}
+
+/** Torna admin ou volta para equipe. Sempre sobra pelo menos um admin; a pessoa precisa entrar de novo. */
+async function mudarPapel(ctx, { email, papel }) {
+  if (!PAPEIS.includes(papel)) throw new ErroNegocio('papel_invalido', 'Escolha equipe ou admin.', 400);
+  const e = normalizarEmail(email);
+  const alvo = await ctx.d1.prepare('SELECT papel FROM usuarios WHERE email = ?').bind(e).first();
+  if (!alvo) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
+  if (alvo.papel === papel) return { email: e, papel };
+  if (alvo.papel === 'dono' && (await quantosDonos(ctx)) <= 1) throw new ErroNegocio('ultimo_admin', 'Precisa sobrar pelo menos um admin. Torne outra pessoa admin antes.', 400);
+  await ctx.d1.prepare('UPDATE usuarios SET papel = ?, sv = sv + 1 WHERE email = ?').bind(papel, e).run();
+  return { email: e, papel };
+}
+
+async function removerPessoa(ctx, eu, { email }) {
+  const e = normalizarEmail(email);
+  if (e === eu.email) throw new ErroNegocio('nao_remover_a_si', 'Você não pode remover a própria conta.', 400);
+  const alvo = await ctx.d1.prepare('SELECT papel FROM usuarios WHERE email = ?').bind(e).first();
+  if (!alvo) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
+  if (alvo.papel === 'dono' && (await quantosDonos(ctx)) <= 1) throw new ErroNegocio('ultimo_admin', 'Precisa sobrar pelo menos um admin.', 400);
+  await ctx.d1.prepare('DELETE FROM usuarios WHERE email = ?').bind(e).run();
+  return { email: e };
+}
+
+async function redefinirSenha(ctx, { email, senha }) {
+  const e = normalizarEmail(email);
+  exigirSenhaBoa(senha, e);
+  const sal = paraBase64Url(bytesAleatorios(16));
+  const r = await ctx.d1.prepare('UPDATE usuarios SET sal = ?, hash = ?, sv = sv + 1 WHERE email = ?').bind(sal, await assinaturaDaSenha(ctx, sal, senha), e).run();
+  if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
+  return { email: e };
+}
+
+/** Limpeza barata, chamada pela rotina agendada: esquece bloqueios que já venceram. */
+async function limparLimites(ctx) {
+  await ctx.d1.prepare('DELETE FROM limites WHERE ate < ?').bind(ctx.now() - JANELA_MS).run();
+}
+
+return { COOKIE_DA_SESSAO, DURACAO_DA_SESSAO_S, normalizarEmail, estaBloqueado, registrarFalha, zerarFalhas, entrar, primeiroAcesso, usuarioDaSessao, cookieDeSessao, cookieDeSaida, trocarSenha, listarEquipe, adicionarPessoa, mudarPapel, removerPessoa, redefinirSenha, limparLimites, quantasPessoas, criarSessao, valorDoCookie };
+})();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
  * perfis_js  —  o arquivo src/perfis.js (o código abaixo é o do arquivo, sem alteração)
@@ -841,8 +1097,10 @@ export const central_js = (() => {
  *
  *   painel           peças compradas nas lives (a pagar, pagas, brindes), fretes (cotação, pagamento, rastreio) e perfil
  *   salvarPerfil     WhatsApp, CPF e endereço de entrega (o e-mail é o login: só a loja troca)
- *   pedirFrete       cria o link de frete com as peças em aberto (caixa e peso dos ajustes da loja) e devolve o endereço
- *                    da página de frete, onde ela cota no Melhor Envio e paga no Asaas/Mercado Pago, como sempre
+ *   pagarPecas       abre o pagamento SÓ das peças em aberto (Asaas/Mercado Pago), com os dados do cadastro dela
+ *   pedirEnvio       com as peças já pagas, dentro do prazo da loja: cria o link do frete (só o frete é cobrado) e devolve
+ *                    o endereço da página de frete, onde ela cota no Melhor Envio e paga
+ *   pedirFrete       (antigo) peças em aberto + frete num pagamento só
  *   preencher        dados para já vir preenchida a página de frete (só de um frete DELA)
  *   cep              rua, bairro e cidade de um CEP (para o formulário de endereço; só para quem está logada)
  *
@@ -851,12 +1109,45 @@ export const central_js = (() => {
  */
 const Fretes = fretes_js;
 const Perfis = perfis_js;
+const Listas = listas_js;
 const ViaCep = viacep_js;
 const { ErroNegocio, lerConfig, numeroEntre } = dados_js;
 const U = util_js;
 
 const centavos = (v) => Math.round(Number(v) * 100) || 0;
 const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue'];
+const DIA_MS = 86400000;
+
+/** Último dia (AAAA-MM-DD) para pedir o envio de uma peça da live de `data`; '' = sem prazo. */
+function prazoDoEnvio(data, dias) {
+  if (!dias || !/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return '';
+  return new Date(Date.parse(`${data}T12:00:00Z`) + dias * DIA_MS).toISOString().slice(0, 10);
+}
+const hojeEmBrasilia = (agora) => new Date(agora - 3 * 3600000).toISOString().slice(0, 10);
+
+/**
+ * Onde cada peça está: num pagamento de peças aberto, num envio aberto, ou já enviada (frete pago com ela no pacote).
+ * Vale também para os links antigos (peças + frete juntos): pagas por eles já foram junto no pacote.
+ */
+function mapaDosFretes(fretes) {
+  const pagando = new Map();
+  const noEnvio = new Map();
+  const enviadas = new Set();
+  for (const f of fretes) {
+    const aberto = Fretes.ANTES_DO_PAGAMENTO.includes(f.status);
+    const pecas = Array.isArray(f.pecas) ? f.pecas : [];
+    const itens = Array.isArray(f.itens) ? f.itens : [];
+    if (f.tipo === 'pecas') {
+      if (aberto) for (const p of pecas) pagando.set(p.id, f.id);
+      continue;
+    }
+    for (const p of [...pecas, ...itens]) {
+      if (aberto) noEnvio.set(p.id, f.id);
+      else if (JA_PAGOS.includes(f.status)) enviadas.add(p.id);
+    }
+  }
+  return { pagando, noEnvio, enviadas };
+}
 
 async function fichaDa(ctx, clienteId) {
   const s = await ctx.db.doc(`clientes/${clienteId}`).get();
@@ -875,7 +1166,7 @@ async function vendasDa(ctx, clienteId) {
 }
 
 /** O frete como a cliente vê: sem token interno de pagamento, sem CPF, sem nada da loja. */
-function freteParaCliente(f) {
+function freteParaCliente(f, listas = new Map(), agora = 0) {
   const pag = f.pagamento || null;
   const r = f.rastreio || null;
   return {
@@ -884,6 +1175,9 @@ function freteParaCliente(f) {
     criadoEm: f.criadoEm || 0,
     atualizadoEm: f.atualizadoEm || 0,
     pedidoPelaCliente: f.pedidoPelaCliente === true,
+    tipo: f.tipo === 'pecas' || f.tipo === 'envio' ? f.tipo : '',
+    pecaIds: f.tipo === 'pecas' && Array.isArray(f.pecas) ? f.pecas.map((p) => p.id) : [],
+    itens: (Array.isArray(f.itens) ? f.itens : []).map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
     pecas: (Array.isArray(f.pecas) ? f.pecas : []).map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
     descontoCentavos: f.descontoCentavos || 0,
     pecasCentavos: f.pecasCentavos || 0,
@@ -893,16 +1187,22 @@ function freteParaCliente(f) {
     pagamento: pag ? { status: pag.status, valorCentavos: pag.valorCentavos || 0, pagoEm: pag.pagoEm || 0, expiraEm: pag.expiraEm || 0 } : null,
     rastreio: r && (r.codigo || r.status) ? { codigo: r.codigo || '', url: r.url || '', status: r.status || '', postadoEm: r.postadoEm || 0, entregueEm: r.entregueEm || 0 } : null,
     // o link da página de frete é dela: a central só mostra enquanto ele serve para alguma coisa
-    link: f.status !== 'cancelado' && f.token ? `/f/${f.token}` : '',
+    link: f.status !== 'cancelado' && f.tipo !== 'pecas' && f.token ? `/f/${f.token}` : '',
+    lista: Listas.paraCliente(listas.get(f.listaId) || null, agora),
   };
 }
 
 async function painel(ctx, clienteId) {
   const ficha = await fichaDa(ctx, clienteId);
   const [perfil, vendas, fretes, cfg] = await Promise.all([Perfis.lerPerfil(ctx, clienteId), vendasDa(ctx, clienteId), Fretes.fretesDaCliente(ctx, clienteId), lerConfig(ctx)]);
-  const abertos = fretes.filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
-  const noLink = new Map();
-  for (const f of abertos) for (const p of Array.isArray(f.pecas) ? f.pecas : []) noLink.set(p.id, f.id);
+  const mapa = mapaDosFretes(fretes);
+  const dias = cfg.central.prazoEnvioDias;
+  const agora = ctx.now();
+  const hoje = hojeEmBrasilia(agora);
+  const listaAtual = await Listas.atual(ctx);
+  const recentes = fretes.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 60);
+  const listas = new Map();
+  for (const id of new Set(recentes.map((f) => f.listaId).filter(Boolean))) listas.set(id, await Listas.ler(ctx, id));
 
   const pecas = vendas
     .map((d) => ({ id: d.id, v: d.data() || {} }))
@@ -916,7 +1216,12 @@ async function painel(ctx, clienteId) {
       pago: v.pago === true,
       brinde: v.brinde === true,
       brindeUsado: v.brinde === true && !!v.usadoNoFrete,
-      noFrete: noLink.get(id) || '',
+      noFrete: mapa.noEnvio.get(id) || mapa.pagando.get(id) || '',
+      pagando: mapa.pagando.get(id) || '',
+      noEnvio: mapa.noEnvio.get(id) || '',
+      enviada: mapa.enviadas.has(id),
+      prazoEnvio: prazoDoEnvio(v.data, dias),
+      prazoVencido: !!dias && prazoDoEnvio(v.data, dias) < hoje,
     }))
     .sort((a, b) => b.data.localeCompare(a.data) || a.nome.localeCompare(b.nome));
 
@@ -933,10 +1238,13 @@ async function painel(ctx, clienteId) {
       endereco: perfil.endereco,
     },
     pecas,
-    fretes: fretes.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 60).map(freteParaCliente),
+    fretes: recentes.map((f) => freteParaCliente(f, listas, agora)),
     loja: {
       whatsapp: cfg.remetente.telefone || '',
       podePedirFrete: cfg.central.ativa && !!cfg.origemCep,
+      podePagarPecas: cfg.central.ativa,
+      prazoEnvioDias: dias,
+      lista: listaAtual ? Listas.paraCliente(listaAtual, agora) : null,
     },
   };
 }
@@ -1014,6 +1322,118 @@ async function pedirFrete(ctx, clienteId, entrada) {
   return { link: `/f/${r.token}`, reaproveitado: false };
 }
 
+/** Ela escolheu peças em aberto e quer pagar só elas agora. Devolve o endereço do pagamento (Asaas ou Mercado Pago). */
+async function pagarPecas(ctx, clienteId, entrada) {
+  const cfg = await lerConfig(ctx);
+  if (!cfg.central.ativa) throw new ErroNegocio('central_fechada', 'Por enquanto a loja manda o pagamento pelo WhatsApp.', 403);
+  const ficha = await fichaDa(ctx, clienteId);
+  const perfil = await Perfis.lerPerfil(ctx, clienteId);
+  if (!U.cpfValido(perfil.cpf)) throw new ErroNegocio('sem_cpf', 'Para pagar pelo site, preencha o seu CPF em Meus dados.', 409, { aba: 'perfil' });
+  const vendas = await vendasDa(ctx, clienteId);
+  const emAberto = vendas.filter((d) => {
+    const v = d.data() || {};
+    return v.pago !== true && v.brinde !== true && Number(v.valor) > 0;
+  });
+  const pedidas = Array.isArray(entrada && entrada.vendaIds) && entrada.vendaIds.length ? [...new Set(entrada.vendaIds)] : emAberto.map((d) => d.id);
+  if (!pedidas.length) throw new ErroNegocio('sem_pecas', 'Você não tem peças esperando pagamento.', 409);
+  if (!pedidas.every((id) => emAberto.some((d) => d.id === id))) throw new ErroNegocio('peca_invalida', 'Uma das peças já foi paga ou saiu da sua lista. Atualize a página e tente de novo.', 409);
+
+  // Um pagamento aberto com exatamente essas peças: continua nele. Com parte delas e ainda sem cobrança: refaz.
+  const abertos = (await Fretes.fretesDaCliente(ctx, clienteId)).filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  const agora = ctx.now();
+  let id = '';
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.pecas) ? f.pecas : []).map((p) => p.id);
+    if (!ids.some((x) => pedidas.includes(x))) continue;
+    if (f.tipo === 'pecas' && mesmoConjunto(ids, pedidas)) {
+      id = f.id;
+      continue;
+    }
+    const pagando = f.pagamento && f.pagamento.status === 'pending' && f.pagamento.expiraEm > agora;
+    if (pagando) throw new ErroNegocio('pagamento_aberto', 'Você já tem um pagamento aberto com essas peças. Termine por ele ou escolha as mesmas peças.', 409);
+    await Fretes.cancelarFrete(ctx, f.id);
+  }
+  if (!id) id = (await Fretes.criarCobrancaPecas(ctx, { clienteId, clienteNome: ficha.nome, whatsapp: ficha.whatsapp, vendaIds: pedidas })).id;
+  const email = U.emailValido(perfil.email) ? perfil.email : '';
+  const r = await Fretes.pagarCobrancaPecas(ctx, id, {
+    nome: U.texto(ficha.nome, 80),
+    telefone: U.limparTelefone(ficha.whatsapp) || '',
+    email,
+    cpf: perfil.cpf,
+  });
+  return { url: r.url, quitado: !!r.quitado };
+}
+
+/** Confere na hora os pagamentos de peças em aberto dela (volta do Asaas/Mercado Pago para a central). */
+async function conferirPagamentos(ctx, clienteId) {
+  const abertos = (await Fretes.fretesDaCliente(ctx, clienteId)).filter((f) => f.status === 'aguardando_pagamento');
+  for (const f of abertos.slice(0, 3)) {
+    await Fretes.sincronizarPagamento(ctx, f.id, { minIntervaloMs: 4000 }).catch((e) => ctx.log.warn('Falha ao conferir pagamento da central', { motivo: U.limparParaLog(e && e.message) }));
+  }
+  return painel(ctx, clienteId);
+}
+
+/**
+ * Peças já pagas, dentro do prazo: cria (ou reaproveita) o link de envio. Só o frete é cobrado lá.
+ * Se nenhuma for escolhida, vão todas as que podem ir.
+ */
+async function pedirEnvio(ctx, clienteId, entrada) {
+  const cfg = await lerConfig(ctx);
+  if (!cfg.central.ativa) throw new ErroNegocio('central_fechada', 'Por enquanto a loja combina o envio pelo WhatsApp.', 403);
+  if (!cfg.origemCep) throw new ErroNegocio('sem_origem', 'A loja ainda está configurando os envios. Fale com ela pelo WhatsApp.', 503);
+  const ficha = await fichaDa(ctx, clienteId);
+  const vendas = await vendasDa(ctx, clienteId);
+  const fretes = await Fretes.fretesDaCliente(ctx, clienteId);
+  const mapa = mapaDosFretes(fretes);
+  const dias = cfg.central.prazoEnvioDias;
+  const hoje = hojeEmBrasilia(ctx.now());
+  const prontas = vendas.filter((d) => {
+    const v = d.data() || {};
+    return v.pago === true && v.brinde !== true && !mapa.enviadas.has(d.id) && !mapa.pagando.has(d.id);
+  });
+  const dentroDoPrazo = (d) => !dias || prazoDoEnvio(d.data().data, dias) >= hoje;
+  const pedidas = Array.isArray(entrada && entrada.vendaIds) && entrada.vendaIds.length ? [...new Set(entrada.vendaIds)] : prontas.filter(dentroDoPrazo).map((d) => d.id);
+  if (!pedidas.length) throw new ErroNegocio('sem_pecas', 'Você não tem peças pagas esperando envio.', 409);
+  const escolhidas = pedidas.map((id) => prontas.find((d) => d.id === id));
+  if (escolhidas.some((d) => !d)) throw new ErroNegocio('peca_invalida', 'Uma das peças ainda não foi paga ou já foi enviada. Atualize a página e tente de novo.', 409);
+  if (escolhidas.some((d) => !dentroDoPrazo(d))) throw new ErroNegocio('prazo_vencido', 'O prazo para pedir o envio de uma das peças já passou. Fale com a loja pelo WhatsApp.', 409);
+
+  const abertos = fretes.filter((f) => f.tipo === 'envio' && Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.itens) ? f.itens : []).map((p) => p.id);
+    if (mesmoConjunto(ids, pedidas)) return { link: `/f/${f.token}`, reaproveitado: true };
+  }
+  const agora = ctx.now();
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.itens) ? f.itens : []).map((p) => p.id);
+    if (!ids.some((id) => pedidas.includes(id))) continue;
+    const pagando = f.pagamento && f.pagamento.status === 'pending' && f.pagamento.expiraEm > agora;
+    if (pagando) throw new ErroNegocio('pagamento_aberto', 'Você já tem um frete aberto com essas peças. Termine por ele.', 409, { link: `/f/${f.token}` });
+    await Fretes.cancelarFrete(ctx, f.id);
+  }
+
+  const caixa = cfg.caixas.find((c) => c.id === cfg.central.caixaId) || cfg.caixas[0];
+  const pesoKg = Math.round(Math.min(30, cfg.central.pesoBaseKg + cfg.central.pesoPorPecaKg * pedidas.length) * 1000) / 1000;
+  const soma = escolhidas.reduce((t, d) => t + Number(d.data().valor || 0), 0);
+  const lista = await Listas.atual(ctx);
+  const r = await Fretes.criarFrete(
+    ctx,
+    { email: 'pedido pela cliente' },
+    {
+      clienteId,
+      clienteNome: U.texto(ficha.nome, 80),
+      whatsapp: ficha.whatsapp,
+      caixaId: caixa.id,
+      pesoKg: numeroEntre(pesoKg, 0.01, 30, 0.3),
+      valorDeclarado: Math.min(10000, Math.max(1, Math.round(soma * 100) / 100)),
+      itensIds: pedidas,
+      pedidoPelaCliente: true,
+      ...(lista ? { listaId: lista.id } : {}),
+    },
+  );
+  return { link: `/f/${r.token}`, reaproveitado: false, lista: lista ? Listas.paraCliente(lista, ctx.now()) : null };
+}
+
 /** Dados para preencher a página de frete. Só para um frete DELA; de outra pessoa, nada (como se não estivesse logada). */
 async function preencher(ctx, clienteId, token) {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(token)) return { dados: null };
@@ -1050,7 +1470,7 @@ async function cep(ctx, bruto) {
   return { cep: c, endereco: { rua: r.endereco.rua, bairro: r.endereco.bairro, cidade: r.endereco.cidade, uf: r.endereco.uf } };
 }
 
-return { painel, salvarPerfil, pedirFrete, preencher, cep, cpfMascarado, JA_PAGOS };
+return { painel, salvarPerfil, pedirFrete, pagarPecas, conferirPagamentos, pedirEnvio, preencher, cep, cpfMascarado, prazoDoEnvio, JA_PAGOS };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────

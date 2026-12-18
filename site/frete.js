@@ -199,11 +199,13 @@
   }
 
   function assinatura(v) {
-    return JSON.stringify([v.status, v.servico, v.pagamento && v.pagamento.status, !!v.pix, !!v.checkout, v.rastreio, v.etiquetaPronta]);
+    return JSON.stringify([v.status, v.servico, v.pagamento && v.pagamento.status, !!v.pix, !!v.checkout, v.rastreio, v.etiquetaPronta, v.lista && v.lista.liberada]);
   }
 
   function etapaDaView(v) {
     if (v.status === 'cancelado') return 'cancelado';
+    // Lista da semana: antes da divulgação das cotações não há o que escolher nem pagar.
+    if (v.lista && !v.lista.liberada && (v.status === 'criado' || (v.status === 'aguardando_pagamento' && !v.pix && !v.checkout))) return 'espera';
     if (v.status === 'criado') return 'cep';
     if (v.status === 'aguardando_pagamento') return v.checkout ? 'checkout' : v.pix ? 'pix' : 'cep';
     return 'acompanha';
@@ -230,7 +232,7 @@
   function cabecalho() {
     return [
       h('h1', { class: 'marca' }, 'Delas para Elas'),
-      h('p', { class: 'sub' }, usaCheckout() ? 'Sua compra' : 'Frete da sua compra'),
+      h('p', { class: 'sub' }, estado.view && estado.view.tipo === 'envio' ? 'Envio das suas peças' : usaCheckout() ? 'Sua compra' : 'Frete da sua compra'),
     ];
   }
 
@@ -252,6 +254,15 @@
     if (freteCentavos !== undefined && freteCentavos !== null) {
       linhas.push(h('div', { class: 'linha' }, h('span', null, rotuloFrete || 'Frete'), h('span', null, brl(freteCentavos))));
       linhas.push(h('div', { class: 'linha total' }, h('span', null, 'Total'), h('strong', null, brl((v.pecasCentavos || 0) + freteCentavos))));
+    }
+    // Envio de peças já pagas: só a lista do pacote (nada delas é cobrado de novo) e o frete.
+    var itens = (v && v.itens) || [];
+    if (itens.length) {
+      var doPacote = itens.map(function (p) {
+        return h('div', { class: 'linha' }, h('span', null, p.nome), h('span', null, 'paga'));
+      });
+      if (freteCentavos !== undefined && freteCentavos !== null) doPacote.push(h('div', { class: 'linha total' }, h('span', null, rotuloFrete || 'Frete'), h('strong', null, brl(freteCentavos))));
+      return h('div', { class: 'cartao pedido' }, h('h2', null, 'Vai no pacote'), doPacote);
     }
     if (!linhas.length) return null;
     return h('div', { class: 'cartao pedido' }, h('h2', null, 'Seu pedido'), linhas);
@@ -303,6 +314,7 @@
     if (e === 'invalido') return telaInvalida();
     if (!v) return;
     if (e === 'cancelado') return telaCancelado();
+    if (e === 'espera') return telaEspera();
     if (e === 'cep') return telaCep();
     if (e === 'opcoes') return telaOpcoes();
     if (e === 'dados') return telaDados();
@@ -332,6 +344,43 @@
       ),
       rodape(),
     ));
+  }
+
+  /** "ter 22/12 às 21:00", no horário de Brasília (UTC−3), seja qual for o fuso do celular. */
+  function quando(ms) {
+    if (!ms) return '';
+    var d = new Date(ms - 3 * 3600000);
+    var dois = function (n) { return (n < 10 ? '0' : '') + n; };
+    return ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getUTCDay()] + ' ' + dois(d.getUTCDate()) + '/' + dois(d.getUTCMonth() + 1) + ' às ' + dois(d.getUTCHours()) + ':' + dois(d.getUTCMinutes());
+  }
+
+  /** Prazo do pagamento da lista da semana (aparece enquanto ela escolhe e paga). */
+  function avisoDaLista() {
+    var l = estado.view && estado.view.lista;
+    if (!l || !l.liberada) return null;
+    if (l.atrasada) return h('div', { class: 'aviso', role: 'status' }, 'O prazo desta semana já passou. Ainda dá para pagar, mas o pacote sai na próxima coleta.');
+    return h('p', { class: 'pequeno' }, 'Pague o frete até ' + quando(l.pagamento) + ' para ir na coleta de ' + quando(l.coleta) + '.');
+  }
+
+  /* ---- antes da divulgação das cotações (lista da semana) */
+
+  function telaEspera() {
+    var v = estado.view;
+    var l = v.lista;
+    raiz.appendChild(h('div', null,
+      cabecalho(),
+      h('p', { class: 'ola' }, v.nome ? 'Oi, ' + v.nome + '!' : 'Oi!'),
+      h('div', { class: 'cartao' },
+        h('h2', null, 'Seu pedido está na ' + (l.nome || 'lista da semana')),
+        h('p', { class: 'texto' }, 'A cotação do frete sai ' + quando(l.divulgacao) + '. Volte aqui nesse horário para escolher a transportadora e pagar o frete.'),
+        h('p', { class: 'texto' }, 'Prazo para pagar: ' + quando(l.pagamento) + '. Coleta: ' + quando(l.coleta) + '.'),
+      ),
+      resumoDoPedido(),
+      rodape(),
+    ));
+    // Abre sozinha quando a cotação sair (se a página ficar aberta até lá).
+    var falta = l.divulgacao - agoraServidor();
+    if (falta > 0) relogios.poll = setTimeout(function () { relogios.poll = null; recarregar(true); }, Math.min(falta + 2000, 6 * 3600000));
   }
 
   /* ---- passo 1: CEP */
@@ -413,6 +462,7 @@
       resumoDoPedido(),
       chipPacote(),
       avisoTopo,
+      avisoDaLista(),
       h('div', { class: 'cartao' }, form),
       rodape(),
     ));

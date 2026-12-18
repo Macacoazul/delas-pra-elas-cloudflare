@@ -58,7 +58,7 @@ export function situacaoDasClientes(dados, fretes) {
     if (!f.clienteId || !porId.has(f.clienteId)) continue;
     const c = porId.get(f.clienteId);
     if (ABERTOS.includes(f.status) && (!c.linkAberto || f.criadoEm > c.linkAberto.criadoEm)) c.linkAberto = f;
-    if (['pago', 'etiqueta', 'postado', 'entregue'].includes(f.status)) c.fretesPagos += 1;
+    if (f.tipo !== 'pecas' && ['pago', 'etiqueta', 'postado', 'entregue'].includes(f.status)) c.fretesPagos += 1;
   }
   return [...porId.values()].map((c) => {
     const aberto = c.abertas.reduce((t2, v) => t2 + centavos(v.valor), 0);
@@ -178,7 +178,9 @@ function LinhaDaCliente({ c, site, onCriarLink, onMarcarPagas, onFlash }) {
   const [confirmando, setConfirmando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const status = c.linkAberto
-    ? { txt: c.linkAberto.pagamento ? 'Link enviado: esperando pagar' : 'Link enviado: falta escolher o frete', cor: 'amber' }
+    ? c.linkAberto.tipo === 'pecas'
+      ? { txt: 'Pagando as peças pelo site', cor: 'amber' }
+      : { txt: c.linkAberto.pagamento ? 'Link enviado: esperando pagar' : 'Link enviado: falta escolher o frete', cor: 'amber' }
     : c.faltaCentavos > 0
       ? { txt: 'Sem link de pagamento', cor: 'rose' }
       : { txt: 'Em dia', cor: 'green' };
@@ -426,13 +428,13 @@ export function Relatorios({ dados, fretes, carregouDados, agora }) {
       farm.set(v.estampaId, e);
     }
     const doMes = (f) => new Date((f.pagamento && f.pagamento.pagoEm) || f.atualizadoEm || f.criadoEm || 0).toISOString().startsWith(mes);
-    const pagos = fretes.filter((f) => ['pago', 'etiqueta', 'postado', 'entregue'].includes(f.status) && doMes(f));
+    const pagos = fretes.filter((f) => ['pago', 'etiqueta', 'postado', 'entregue', 'quitado'].includes(f.status) && doMes(f));
     return {
       vendas, vendido, vendidoAntes, recebido, brindes, compradoras: compradoras.size, novas, pecas: pecas.length,
       ticket: compradoras.size ? Math.round(vendido / compradoras.size) : 0,
       lives: [...porLive.values()].sort((a, b) => b.data.localeCompare(a.data)),
       top, farm: [...farm.values()].sort((a, b) => b.n - a.n),
-      pagos: pagos.length,
+      pagos: pagos.filter((f) => f.tipo !== 'pecas').length,
       freteCobrado: pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0),
       online: pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0),
     };

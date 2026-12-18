@@ -49,7 +49,33 @@ function normalizarCentral(raw) {
     pesoBaseKg: numeroEntre(c.pesoBaseKg, 0, 30, 0.2),
     pesoPorPecaKg: numeroEntre(c.pesoPorPecaKg, 0.01, 30, 0.3),
     emailDe: EMAIL_DE.test(de) ? de : '',
+    // a cliente pode pedir o envio das peças pagas até N dias depois da live (0 = sem prazo)
+    prazoEnvioDias: Math.round(numeroEntre(c.prazoEnvioDias, 0, 365, 30)),
+    // frete pago: a etiqueta é comprada no Melhor Envio sozinha (sai do saldo da carteira de lá)
+    etiquetaAutomatica: c.etiquetaAutomatica !== false,
+    // envios por lista da semana: os pedidos de envio entram na lista aberta; a cotação só sai na divulgação
+    listaSemanal: c.listaSemanal === true,
+    agenda: normalizarAgenda(c.agenda),
   };
+}
+
+/* Dia da semana (0 = domingo) e hora (HH:MM, horário de Brasília) de cada passo da lista semanal. */
+const AGENDA_PADRAO = {
+  fechamento: { dia: 1, hora: '12:00' },
+  divulgacao: { dia: 2, hora: '21:00' },
+  pagamento: { dia: 3, hora: '12:00' },
+  coleta: { dia: 3, hora: '14:00' },
+};
+function normalizarAgenda(raw) {
+  const a = raw && typeof raw === 'object' ? raw : {};
+  const saida = {};
+  for (const k of Object.keys(AGENDA_PADRAO)) {
+    const x = a[k] && typeof a[k] === 'object' ? a[k] : {};
+    const dia = Number(x.dia);
+    const hora = typeof x.hora === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.hora) ? x.hora : AGENDA_PADRAO[k].hora;
+    saida[k] = { dia: Number.isInteger(dia) && dia >= 0 && dia <= 6 ? dia : AGENDA_PADRAO[k].dia, hora };
+  }
+  return saida;
 }
 
 const MENSAGEM_LINK_PADRAO =

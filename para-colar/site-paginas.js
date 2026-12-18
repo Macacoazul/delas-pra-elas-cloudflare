@@ -1,8 +1,8 @@
 /**
  * Delas pra Elas — site-paginas.js
- * Parte do site, guardada como texto: as páginas e o estilo do site, e o código da página que a cliente abre para
- * escolher o frete (frete.html e frete.js) — arquivos /index.html, /estilo.css, /404.html, /fretes.html,
- * /frete.html, /frete.css, /frete.js.
+ * Parte do site, guardada como texto: as páginas e o estilo do site (também central.html e central.css), e o
+ * código da página que a cliente abre para escolher o frete (frete.html e frete.js) — arquivos /index.html,
+ * /estilo.css, /404.html, /fretes.html, /frete.html, /frete.css, /frete.js, /central.html, /central.css.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome site-paginas.js no editor do Cloudflare. Não precisa mudar nada nele.
@@ -304,7 +304,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   },
   "/frete.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8c393bb29e64aa2f",
+    etag: "df28212b75678b95",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Página do frete (a que a cliente abre pelo link).
 
@@ -506,11 +506,13 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   }
 
   function assinatura(v) {
-    return JSON.stringify([v.status, v.servico, v.pagamento && v.pagamento.status, !!v.pix, !!v.checkout, v.rastreio, v.etiquetaPronta]);
+    return JSON.stringify([v.status, v.servico, v.pagamento && v.pagamento.status, !!v.pix, !!v.checkout, v.rastreio, v.etiquetaPronta, v.lista && v.lista.liberada]);
   }
 
   function etapaDaView(v) {
     if (v.status === 'cancelado') return 'cancelado';
+    // Lista da semana: antes da divulgação das cotações não há o que escolher nem pagar.
+    if (v.lista && !v.lista.liberada && (v.status === 'criado' || (v.status === 'aguardando_pagamento' && !v.pix && !v.checkout))) return 'espera';
     if (v.status === 'criado') return 'cep';
     if (v.status === 'aguardando_pagamento') return v.checkout ? 'checkout' : v.pix ? 'pix' : 'cep';
     return 'acompanha';
@@ -537,7 +539,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   function cabecalho() {
     return [
       h('h1', { class: 'marca' }, 'Delas para Elas'),
-      h('p', { class: 'sub' }, usaCheckout() ? 'Sua compra' : 'Frete da sua compra'),
+      h('p', { class: 'sub' }, estado.view && estado.view.tipo === 'envio' ? 'Envio das suas peças' : usaCheckout() ? 'Sua compra' : 'Frete da sua compra'),
     ];
   }
 
@@ -559,6 +561,15 @@ a.botao { display: block; text-align: center; text-decoration: none; }
     if (freteCentavos !== undefined && freteCentavos !== null) {
       linhas.push(h('div', { class: 'linha' }, h('span', null, rotuloFrete || 'Frete'), h('span', null, brl(freteCentavos))));
       linhas.push(h('div', { class: 'linha total' }, h('span', null, 'Total'), h('strong', null, brl((v.pecasCentavos || 0) + freteCentavos))));
+    }
+    // Envio de peças já pagas: só a lista do pacote (nada delas é cobrado de novo) e o frete.
+    var itens = (v && v.itens) || [];
+    if (itens.length) {
+      var doPacote = itens.map(function (p) {
+        return h('div', { class: 'linha' }, h('span', null, p.nome), h('span', null, 'paga'));
+      });
+      if (freteCentavos !== undefined && freteCentavos !== null) doPacote.push(h('div', { class: 'linha total' }, h('span', null, rotuloFrete || 'Frete'), h('strong', null, brl(freteCentavos))));
+      return h('div', { class: 'cartao pedido' }, h('h2', null, 'Vai no pacote'), doPacote);
     }
     if (!linhas.length) return null;
     return h('div', { class: 'cartao pedido' }, h('h2', null, 'Seu pedido'), linhas);
@@ -610,6 +621,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
     if (e === 'invalido') return telaInvalida();
     if (!v) return;
     if (e === 'cancelado') return telaCancelado();
+    if (e === 'espera') return telaEspera();
     if (e === 'cep') return telaCep();
     if (e === 'opcoes') return telaOpcoes();
     if (e === 'dados') return telaDados();
@@ -639,6 +651,43 @@ a.botao { display: block; text-align: center; text-decoration: none; }
       ),
       rodape(),
     ));
+  }
+
+  /** "ter 22/12 às 21:00", no horário de Brasília (UTC−3), seja qual for o fuso do celular. */
+  function quando(ms) {
+    if (!ms) return '';
+    var d = new Date(ms - 3 * 3600000);
+    var dois = function (n) { return (n < 10 ? '0' : '') + n; };
+    return ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getUTCDay()] + ' ' + dois(d.getUTCDate()) + '/' + dois(d.getUTCMonth() + 1) + ' às ' + dois(d.getUTCHours()) + ':' + dois(d.getUTCMinutes());
+  }
+
+  /** Prazo do pagamento da lista da semana (aparece enquanto ela escolhe e paga). */
+  function avisoDaLista() {
+    var l = estado.view && estado.view.lista;
+    if (!l || !l.liberada) return null;
+    if (l.atrasada) return h('div', { class: 'aviso', role: 'status' }, 'O prazo desta semana já passou. Ainda dá para pagar, mas o pacote sai na próxima coleta.');
+    return h('p', { class: 'pequeno' }, 'Pague o frete até ' + quando(l.pagamento) + ' para ir na coleta de ' + quando(l.coleta) + '.');
+  }
+
+  /* ---- antes da divulgação das cotações (lista da semana) */
+
+  function telaEspera() {
+    var v = estado.view;
+    var l = v.lista;
+    raiz.appendChild(h('div', null,
+      cabecalho(),
+      h('p', { class: 'ola' }, v.nome ? 'Oi, ' + v.nome + '!' : 'Oi!'),
+      h('div', { class: 'cartao' },
+        h('h2', null, 'Seu pedido está na ' + (l.nome || 'lista da semana')),
+        h('p', { class: 'texto' }, 'A cotação do frete sai ' + quando(l.divulgacao) + '. Volte aqui nesse horário para escolher a transportadora e pagar o frete.'),
+        h('p', { class: 'texto' }, 'Prazo para pagar: ' + quando(l.pagamento) + '. Coleta: ' + quando(l.coleta) + '.'),
+      ),
+      resumoDoPedido(),
+      rodape(),
+    ));
+    // Abre sozinha quando a cotação sair (se a página ficar aberta até lá).
+    var falta = l.divulgacao - agoraServidor();
+    if (falta > 0) relogios.poll = setTimeout(function () { relogios.poll = null; recarregar(true); }, Math.min(falta + 2000, 6 * 3600000));
   }
 
   /* ---- passo 1: CEP */
@@ -720,6 +769,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
       resumoDoPedido(),
       chipPacote(),
       avisoTopo,
+      avisoDaLista(),
       h('div', { class: 'cartao' }, form),
       rodape(),
     ));
@@ -1165,6 +1215,234 @@ a.botao { display: block; text-align: center; text-decoration: none; }
     recarregar(true).then(buscarDadosSalvos);
   }
 })();
+`,
+  },
+  "/central.html": {
+    tipo: "text/html; charset=utf-8",
+    etag: "fdc7dbae8caf7d8c",
+    corpo: `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#FBF8F1" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="apple-mobile-web-app-title" content="Delas pra Elas" />
+<title>Minha central · Delas pra Elas</title>
+<link rel="stylesheet" href="/central.css" />
+</head>
+<body>
+<div id="central"><p class="abrindo">Abrindo a sua central…</p></div>
+<noscript><p class="abrindo">Para usar a sua central, ative o JavaScript do navegador.</p></noscript>
+<script src="/biblioteca.js"></script>
+<script src="/central.js"></script>
+</body>
+</html>
+`,
+  },
+  "/central.css": {
+    tipo: "text/css; charset=utf-8",
+    etag: "8ed146ce789a9f9f",
+    corpo: `/* ─────────────────────────────────────────────────────────────
+   Minha central (área da cliente) — Delas para Elas, brechó & outlet
+   Estilo da logo do Instagram: marfim, dourado e marrom, serifa clássica e a flor de pétalas em coração.
+   Duas coisas dão a cara da página: o selo da logo pendurado num fio dourado (como etiqueta de brechó) na entrada,
+   e as peças da sacolinha como etiquetas de roupa (ponta, furo, preço). O resto fica quieto.
+   ───────────────────────────────────────────────────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap');
+
+/* cores tiradas da logo: marfim do fundo, dourado da flor e dos aros, marrom das letras */
+:root {
+  --papel: #FBF8F1;
+  --branco: #FFFEFB;
+  --tinta: #452E10;
+  --tinta-suave: #7B6448;
+  --tinta-fraca: #A8977F;
+  --linha: #E9DFCC;
+  --ouro: #BF8635;
+  --bronze: #946A24;
+  --bronze-escuro: #7A561A;
+  --ouro-claro: #F5EAD5;
+  --musgo: #4C6B3C;
+  --musgo-claro: #E8EFE0;
+  --tijolo: #A2402E;
+  --tijolo-claro: #F8E6E1;
+  --sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --serif: "Cormorant Garamond", "Cormorant", Garamond, Georgia, serif;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* números de preço alinhados (a Cormorant usa algarismos "antigos" por padrão) */
+.preco, .valor, .a-pagar strong, .codigo-input, .conta, .lista-simples { font-variant-numeric: lining-nums tabular-nums; }
+html, body { margin: 0; padding: 0; background: var(--papel); color: var(--tinta); font: 16px/1.5 var(--sans); font-variant-numeric: lining-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--bronze); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--bronze); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.abrindo { margin: 0; padding: 60px 24px; text-align: center; color: var(--tinta-suave); }
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ── entrada ─────────────────────────────────────────────── */
+.entrada { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 0 20px 40px; }
+/* o selo da logo pendurado num fio dourado, como etiqueta de brechó (balança uma vez ao abrir) */
+.pendurado { position: relative; padding-top: 64px; transform-origin: 50% 0; animation: balanco 1.8s ease-out 1; }
+.pendurado::before { content: ""; position: absolute; left: 50%; top: 0; width: 1.5px; height: 76px; background: var(--ouro); transform: translateX(-50%); }
+@keyframes balanco { 0% { transform: rotate(-5deg); } 35% { transform: rotate(3deg); } 65% { transform: rotate(-1.2deg); } 100% { transform: rotate(0); } }
+.selo { display: block; width: min(68vw, 250px); height: auto; border-radius: 50%; background: var(--branco); box-shadow: 0 14px 34px -20px rgba(69, 46, 16, .45); }
+svg .anel, svg .traco { fill: none; stroke: var(--ouro); stroke-linecap: round; }
+svg .ouro { fill: var(--ouro); }
+svg .miolo { fill: var(--branco); stroke: var(--ouro); }
+.selo text { font-family: var(--serif); font-weight: 600; fill: var(--tinta); letter-spacing: 4.2px; }
+.cartao-entrada { width: 100%; max-width: 400px; margin-top: 26px; background: var(--branco); border: 1px solid var(--linha); border-radius: 18px; padding: 24px 22px 22px; }
+.cartao-entrada h1 { font-family: var(--serif); font-weight: 500; font-size: 32px; line-height: 1.05; margin: 0 0 6px; text-align: center; }
+.cartao-entrada .texto { text-align: center; }
+.ou { display: flex; align-items: center; gap: 12px; color: var(--tinta-fraca); font-size: 13px; margin: 20px 0 4px; }
+.ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: var(--linha); }
+.google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: var(--branco); color: var(--tinta); border: 1px solid var(--linha); border-radius: 12px; padding: 13px 16px; font-weight: 500; text-decoration: none; margin-top: 18px; }
+.google:hover { border-color: var(--ouro); }
+.google svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.codigo-input { font-family: var(--serif); font-size: 34px; font-weight: 600; letter-spacing: 10px; text-align: center; }
+.rodape-entrada { color: var(--tinta-fraca); font-size: 13px; text-align: center; margin-top: 22px; max-width: 360px; }
+.coracao { display: block; width: 14px; height: 14px; margin: 14px auto 0; fill: var(--ouro); }
+
+/* ── texto e formulários ─────────────────────────────────── */
+.texto { color: var(--tinta-suave); font-size: 15px; line-height: 1.55; margin: 0 0 12px; }
+.pequeno { color: var(--tinta-suave); font-size: 13px; line-height: 1.5; margin: 8px 0 0; }
+label.rotulo { display: block; font-size: 13px; color: var(--tinta-suave); margin: 16px 0 6px; }
+.campo { width: 100%; background: var(--branco); border: 1px solid var(--linha); border-radius: 10px; padding: 12px 13px; font-size: 16px; }
+.campo:focus { border-color: var(--bronze); outline: none; box-shadow: 0 0 0 3px var(--ouro-claro); }
+.campo[readonly] { background: transparent; color: var(--tinta-suave); }
+.duas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.tres { display: grid; grid-template-columns: 1.4fr .8fr .6fr; gap: 0 12px; }
+.botao { display: block; width: 100%; background: var(--bronze); color: #fff; border: 0; border-radius: 12px; padding: 15px 18px; font-size: 16px; font-weight: 500; text-align: center; text-decoration: none; margin-top: 18px; }
+.botao:hover { background: var(--bronze-escuro); }
+.botao[disabled] { opacity: .55; cursor: default; }
+.botao.secundario { background: transparent; color: var(--tinta); border: 1px solid var(--linha); font-weight: 400; }
+.botao.secundario:hover { border-color: var(--tinta-fraca); }
+.link { background: none; border: 0; padding: 6px 0; color: var(--bronze); text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
+.aviso { border-radius: 10px; padding: 11px 13px; font-size: 14px; line-height: 1.45; margin-top: 14px; }
+.aviso.erro { background: var(--tijolo-claro); color: var(--tijolo); }
+.aviso.ok { background: var(--musgo-claro); color: var(--musgo); }
+.aviso.atencao { background: var(--ouro-claro); color: var(--bronze-escuro); }
+
+/* ── moldura da central ──────────────────────────────────── */
+.moldura { max-width: 1040px; margin: 0 auto; padding: 0 20px 110px; }
+.topo { display: flex; align-items: center; justify-content: space-between; padding: 18px 0 6px; }
+.marca { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-weight: 600; font-size: 17px; letter-spacing: .2em; text-transform: uppercase; margin: 0; }
+.marca svg { width: 30px; height: 30px; flex: 0 0 30px; }
+.topo .quem { font-size: 14px; color: var(--tinta-suave); }
+.conteudo { max-width: 620px; }
+.ola { font-family: var(--serif); font-weight: 500; font-size: 42px; line-height: 1.02; margin: 26px 0 8px; }
+.lead { font-size: 17px; color: var(--tinta-suave); margin: 0 0 6px; }
+.lead strong { color: var(--tinta); font-weight: 500; }
+h2.secao { font-family: var(--serif); font-weight: 600; font-size: 26px; margin: 34px 0 4px; }
+.secao + .texto { margin-top: 2px; }
+
+/* navegação: barra embaixo no celular, coluna à esquerda no computador */
+.abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); background: rgba(251, 248, 241, .96); backdrop-filter: blur(10px); border-top: 1px solid var(--linha); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+.abas button { display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; padding: 7px 2px; border-radius: 10px; font-size: 12px; color: var(--tinta-suave); }
+.abas button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.abas button[aria-current=page] { color: var(--bronze); font-weight: 500; }
+.abas .bolinha { position: relative; }
+.abas .bolinha::after { content: ""; position: absolute; top: -1px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ouro); border: 2px solid var(--papel); }
+
+@media (min-width: 860px) {
+  .moldura { display: grid; grid-template-columns: 210px 1fr; gap: 0 56px; padding-bottom: 60px; }
+  .topo { grid-column: 1 / -1; padding-top: 28px; border-bottom: 1px solid var(--linha); padding-bottom: 18px; }
+  .abas { position: sticky; top: 24px; align-self: start; grid-template-columns: 1fr; gap: 4px; background: none; backdrop-filter: none; border: 0; padding: 30px 0 0; }
+  .abas button { flex-direction: row; gap: 12px; padding: 11px 12px; font-size: 15px; text-align: left; }
+  .abas button[aria-current=page] { background: var(--ouro-claro); }
+  .ola { margin-top: 34px; }
+  .cartao .botao { max-width: 340px; }
+  .fechamento .botao { flex: 0 1 340px; margin-left: auto; }
+}
+
+/* ── a sacolinha: peças como etiquetas ───────────────────── */
+.live { font-size: 13px; color: var(--tinta-suave); margin: 22px 0 8px; }
+.etiquetas { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.etiquetas li { filter: drop-shadow(0 0 .7px rgba(191, 134, 53, .95)) drop-shadow(0 4px 6px rgba(69, 46, 16, .06)); }
+.etiqueta { position: relative; display: flex; align-items: center; gap: 14px; min-height: 66px; padding: 12px 18px 12px 46px; background: var(--branco); clip-path: polygon(22px 0, 100% 0, 100% 100%, 22px 100%, 0 50%); border-radius: 0 12px 12px 0; cursor: pointer; transition: background .15s; }
+.etiqueta::before { /* o furo */ content: ""; position: absolute; left: 17px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%; background: var(--papel); box-shadow: inset 0 0 0 1.5px var(--ouro); }
+.etiqueta .nome { flex: 1; min-width: 0; font-size: 15px; line-height: 1.35; }
+.etiqueta .nome small { display: block; color: var(--tinta-suave); font-size: 12.5px; margin-top: 2px; }
+.etiqueta .preco { font-family: var(--serif); font-weight: 600; font-size: 23px; white-space: nowrap; }
+.etiqueta input { position: absolute; opacity: 0; pointer-events: none; }
+.etiqueta .marcador { flex: 0 0 22px; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--linha); display: grid; place-items: center; background: var(--branco); }
+.etiqueta .marcador svg { width: 14px; height: 14px; stroke: #fff; stroke-width: 2.4; fill: none; opacity: 0; }
+.etiqueta.marcada .marcador { background: var(--bronze); border-color: var(--bronze); }
+.etiqueta.marcada .marcador svg { opacity: 1; }
+/* a peça que ela tirou deste envio fica apagada (o normal é ir tudo) */
+.etiqueta:not(.marcada):not(.fixa) { background: #F6F1E7; }
+.etiqueta:not(.marcada):not(.fixa) .nome, .etiqueta:not(.marcada):not(.fixa) .preco { color: var(--tinta-fraca); }
+.etiqueta:not(.marcada):not(.fixa) .preco { text-decoration: line-through; text-decoration-thickness: 1px; }
+.etiqueta:has(input:focus-visible) { outline: 2px solid var(--bronze); outline-offset: -4px; }
+.etiqueta.brinde { background: var(--musgo-claro); cursor: default; }
+.etiqueta.brinde .preco { color: var(--musgo); }
+.etiqueta.fixa { cursor: default; }
+
+/* o total e o botão ficam presos embaixo enquanto ela rola as etiquetas */
+.fechamento { position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 3; display: flex; align-items: center; gap: 14px; background: var(--papel); border-top: 1px solid var(--linha); padding: 12px 0; margin-top: 14px; }
+.fechamento .a-pagar { margin: 0; flex: 0 0 auto; display: flex; flex-direction: column; font-size: 12.5px; color: var(--tinta-suave); line-height: 1.2; }
+.fechamento .a-pagar strong { font-family: var(--serif); font-weight: 600; font-size: 28px; color: var(--tinta); }
+.fechamento .botao { margin: 0; flex: 1; padding: 14px 12px; }
+@media (min-width: 860px) { .fechamento { bottom: 0; } }
+.conta { margin-top: 18px; padding-top: 12px; border-top: 1px dashed var(--linha); }
+.conta .linha { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; padding: 3px 0; color: var(--tinta-suave); }
+.conta .verde { color: var(--musgo); }
+
+/* ── cartões (frete em aberto, envios, pagamentos) ───────── */
+.cartao { background: var(--branco); border: 1px solid var(--linha); border-radius: 16px; padding: 18px; margin-top: 14px; }
+.cartao.destaque { border-color: var(--ouro); box-shadow: 0 0 0 3px var(--ouro-claro); }
+.cartao h3 { font-family: var(--serif); font-weight: 600; font-size: 24px; margin: 0 0 4px; }
+.cartao .meta { font-size: 13.5px; color: var(--tinta-suave); margin: 0; }
+.cartao .valor { font-family: var(--serif); font-weight: 600; font-size: 28px; margin: 10px 0 0; }
+.selo-status { display: inline-block; font-size: 12.5px; font-weight: 500; padding: 4px 10px; border-radius: 20px; background: var(--ouro-claro); color: var(--bronze-escuro); margin-bottom: 10px; }
+.selo-status.verde { background: var(--musgo-claro); color: var(--musgo); }
+.selo-status.neutro { background: #F1ECE2; color: var(--tinta-suave); }
+.selo-status.rosa { background: var(--ouro-claro); color: var(--bronze-escuro); border: 1px solid var(--ouro); }
+
+/* passos do envio: pago → etiqueta → postado → entregue */
+.trilha { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 4px; padding: 0; }
+.trilha li { font-size: 12px; color: var(--tinta-fraca); padding-top: 10px; border-top: 3px solid var(--linha); }
+.trilha li.feito { color: var(--tinta); border-top-color: var(--musgo); }
+.trilha li.agora { color: var(--tinta); font-weight: 500; border-top-color: var(--ouro); }
+.rastreio { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--papel); border-radius: 10px; padding: 10px 12px; margin-top: 12px; font-size: 14px; }
+.rastreio code { font-size: 15px; letter-spacing: .5px; word-break: break-all; }
+
+.lista-simples { list-style: none; margin: 8px 0 0; padding: 0; }
+.lista-simples li { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--linha); font-size: 15px; }
+.lista-simples li span:last-child { white-space: nowrap; color: var(--tinta-suave); }
+.vazio { text-align: center; padding: 34px 18px; color: var(--tinta-suave); border: 1.5px dashed var(--linha); border-radius: 16px; margin-top: 16px; }
+.vazio strong { display: block; font-family: var(--serif); font-weight: 600; font-size: 24px; color: var(--tinta); margin-bottom: 4px; }
+details.historico { margin-top: 26px; }
+details.historico summary { cursor: pointer; color: var(--tinta-suave); font-size: 15px; padding: 6px 0; }
+
+.toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 10; background: var(--tinta); color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 40px); }
+@media (min-width: 860px) { .toast { bottom: 28px; } }
+
+/* ── aviso de live ───────────────────────────────────────── */
+.ao-vivo { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 14px; border: 1px solid var(--linha); border-radius: 14px; background: var(--branco); color: var(--tinta); text-decoration: none; }
+.ao-vivo-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.ao-vivo-texto strong { font-weight: 500; font-size: 15px; }
+.ao-vivo-texto small { font-size: 13px; color: var(--tinta-suave); }
+.ao-vivo-texto small a { color: var(--bronze); }
+.ao-vivo .pulso { position: relative; flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; background: var(--tijolo); }
+.ao-vivo .pulso::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--tijolo); opacity: 0; animation: pulso 1.6s ease-out infinite; }
+.ao-vivo .pulso.parado { background: var(--tinta-fraca); }
+.ao-vivo .pulso.parado::after { display: none; }
+@keyframes pulso { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+.ao-vivo.ligada { border-color: var(--tijolo); background: var(--tijolo-claro); }
+.ao-vivo.ligada strong { color: var(--tijolo); }
+.ao-vivo-acao { flex: 0 0 auto; background: var(--tijolo); color: #fff; font-size: 14px; font-weight: 500; padding: 8px 14px; border-radius: 10px; }
+.ao-vivo-entrada { width: 100%; max-width: 400px; }
+.ao-vivo-entrada .ao-vivo { margin-top: 22px; }
+
+/* ── entrar / primeiro acesso / criar conta ─────────────── */
+.modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--papel); border: 1px solid var(--linha); border-radius: 12px; padding: 4px; margin: 18px 0 4px; }
+.modos button { border: 0; background: none; border-radius: 9px; padding: 9px 2px; font-size: 13px; white-space: nowrap; color: var(--tinta-suave); }
+.modos button.ativo { background: var(--branco); color: var(--tinta); font-weight: 500; box-shadow: 0 1px 3px rgba(69, 46, 16, .14); }
+.aviso .link { padding: 0; font-size: inherit; }
 `,
   },
 };

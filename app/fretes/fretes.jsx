@@ -9,6 +9,7 @@ import { PainelLoja, Pagamentos, Relatorios, situacaoDasClientes } from './secoe
 import { carregarFontes } from '../estilos.js';
 import { Folha, LinhaCopiavel, ChipStatus, BotaoAcao, ConfirmarDuplo } from './componentes.jsx';
 import { SheetAjustes, SheetConexoes } from './ajustes.jsx';
+import { ListaDaSemana } from './semana.jsx';
 import { Moldura } from '../moldura.jsx';
 
 const primeiroNome = (s) => String(s || '').trim().split(/\s+/)[0] || '';
@@ -31,6 +32,8 @@ function situacao(f, agora) {
       return { txt: 'Postado · a caminho', cor: 'neutral' };
     case 'entregue':
       return { txt: 'Entregue', cor: 'neutral' };
+    case 'quitado':
+      return { txt: 'Peças pagas pelo site', cor: 'green' };
     case 'cancelado':
       return { txt: 'Cancelado', cor: 'neutral' };
     default:
@@ -466,6 +469,7 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
         ['Prazo', f.servico && f.servico.prazoDias ? `até ${f.servico.prazoDias} dias úteis` : ''],
         ['Valor do frete', f.servico ? brlCentavos(f.servico.precoCentavos) : ''],
         ['Peças', Array.isArray(f.pecas) && f.pecas.length ? `${f.pecas.map((x) => x.nome).join(', ')} · ${brlCentavos(f.pecasCentavos)}` : ''],
+        ['No pacote', Array.isArray(f.itens) && f.itens.length ? `${f.itens.map((x) => x.nome).join(', ')} (já pagas antes; este link cobra só o frete)` : ''],
         ['Brinde', f.descontoCentavos ? `${(f.brindes || []).map((b) => b.nome).join(', ')} · desconto de ${brlCentavos(f.descontoCentavos)}` : ''],
         ['Pedido', f.pedidoPelaCliente ? 'pela cliente, na Minha central' : ''],
         ['Total cobrado', f.pagamento && f.pagamento.valorCentavos ? brlCentavos(f.pagamento.valorCentavos) : ''],
@@ -685,7 +689,9 @@ function Pendencia({ cred, credErro, config, onAjustes, onConexoes }) {
 
 /* ── tela principal ─────────────────────────────────────── */
 function Fretes({ aoPerderLogin, usuario }) {
-  const [fretes, setFretes] = useState([]);
+  const [todos, setFretes] = useState([]);
+  // a esteira de fretes não mostra os pagamentos só de peças (eles entram em Pagamentos e Relatórios)
+  const fretes = useMemo(() => todos.filter((f) => f.tipo !== 'pecas'), [todos]);
   const [carregou, setCarregou] = useState(false);
   const [semConexao, setSemConexao] = useState(false);
   const [clientes, setClientes] = useState([]);
@@ -728,6 +734,10 @@ function Fretes({ aoPerderLogin, usuario }) {
         if (anterior.current) {
           lista.forEach((f) => {
             const antes = anterior.current[f.id];
+            if ((antes === 'criado' || antes === 'aguardando_pagamento') && f.status === 'quitado') {
+              flash(`${primeiroNome(f.clienteNome)} pagou as peças pelo site!`, 'pago');
+              if (navigator.vibrate) navigator.vibrate(200);
+            }
             if ((antes === 'criado' || antes === 'aguardando_pagamento') && f.status === 'pago') {
               flash(`${primeiroNome(f.clienteNome)} pagou${f.forma === 'checkout' ? '' : ' o frete'}! Já dá para gerar a etiqueta.`, 'pago');
               if (navigator.vibrate) navigator.vibrate(200);
@@ -852,7 +862,7 @@ function Fretes({ aoPerderLogin, usuario }) {
     window.scrollTo(0, 0);
     return undefined;
   };
-  const devendo = useMemo(() => situacaoDasClientes(dados, fretes).filter((c) => c.faltaCentavos > 0).length, [dados, fretes]);
+  const devendo = useMemo(() => situacaoDasClientes(dados, todos).filter((c) => c.faltaCentavos > 0).length, [dados, todos]);
   const avisos = { fretes: fretes.filter((f) => f.status === 'pago' || f.status === 'etiqueta').length, pagamentos: carregouDados ? devendo : 0 };
   const abrirFrete = (id) => setFolha({ tipo: 'detalhe', id });
 
@@ -907,7 +917,7 @@ function Fretes({ aoPerderLogin, usuario }) {
         {secao === 'pagamentos' && (
           <Pagamentos
             dados={dados}
-            fretes={fretes}
+            fretes={todos}
             carregouDados={carregouDados}
             config={config}
             onCriarLink={(c) => {
@@ -918,9 +928,10 @@ function Fretes({ aoPerderLogin, usuario }) {
             onFlash={flash}
           />
         )}
-        {secao === 'relatorios' && <Relatorios dados={dados} fretes={fretes} carregouDados={carregouDados} agora={agora} />}
+        {secao === 'relatorios' && <Relatorios dados={dados} fretes={todos} carregouDados={carregouDados} agora={agora} />}
         {secao === 'fretes' && (
           <>
+          <ListaDaSemana fretes={fretes} ligada={!!(config.central && config.central.listaSemanal)} agora={agora} onFlash={flash} abrirFrete={abrirFrete} irParaAjustes={() => setFolha({ tipo: 'ajustes' })} />
           <div style={S.esteira} role="tablist" aria-label="Etapas">
             {ESTEIRA.map(([id, nome, ajuda], i) => (
               <button key={id} role="tab" aria-selected={filtro === id} style={{ ...S.etapa, ...(filtro === id ? S.etapaOn : {}) }} onClick={() => setFiltro(filtro === id ? 'ativos' : id)}>

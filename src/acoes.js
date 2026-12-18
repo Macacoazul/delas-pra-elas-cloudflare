@@ -5,6 +5,7 @@
 import * as Fretes from './fretes.js';
 import * as Cred from './credenciais.js';
 import * as Perfis from './perfis.js';
+import * as Listas from './listas.js';
 import * as LoginCliente from './login-cliente.js';
 import { ErroNegocio, lerConfig, normalizarConfig } from './dados.js';
 import { mudancasEmJson } from './banco-d1.js';
@@ -82,6 +83,9 @@ const acoes = {
   lerAjustes: (ctx) => lerConfig(ctx),
   salvarAjustes,
   vendasDaCliente,
+  listarListas: (ctx) => Listas.listar(ctx),
+  salvarLista: (ctx, _u, d) => Listas.salvar(ctx, exigirTexto(d && d.id, 'id'), d || {}),
+  fecharLista: (ctx, _u, d) => Listas.fechar(ctx, exigirTexto(d && d.id, 'id')),
 };
 
 export { acoes };

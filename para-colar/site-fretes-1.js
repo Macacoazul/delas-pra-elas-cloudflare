@@ -12,7 +12,7 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "9cfb06eeba6e36ab",
+    etag: "d1c2e11d3954a0a3",
     parte: 1,
     de: 4,
     corpo: `/* fretes.js — a tela de Fretes
@@ -1307,6 +1307,119 @@ export default {
       const a = document.createElement("textarea");
       a.value = texto;
       a.setAttribute("readonly", "");
+      a.style.position = "fixed";
+      a.style.opacity = "0";
+      document.body.appendChild(a);
+      a.select();
+      const ok = document.execCommand("copy");
+      a.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  function LinhaCopiavel({ texto, rotulo = "Copiar", onCopiado }) {
+    return h(
+      "div",
+      { style: S2.codigoLinha },
+      h("span", { style: S2.codigoTxt }, texto),
+      h(
+        "button",
+        {
+          style: S2.linkRose,
+          onClick: async () => onCopiado(await copiarTexto(texto)),
+        },
+        rotulo,
+      ),
+    );
+  }
+  function ChipStatus({ cor, children }) {
+    const cores = {
+      amber: { background: t.amberSoft, color: t.amber },
+      green: { background: t.greenSoft, color: t.green },
+      rose: { background: t.roseSoft, color: t.rose },
+      neutral: { background: "#F1ECE2", color: t.inkSoft },
+    };
+    return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
+  }
+  function BotaoAcao({ estilo = S2.cta, ocupado, rotulo, rotuloOcupado, onClick, desabilitado }) {
+    return h(
+      "button",
+      {
+        style: { ...estilo, opacity: ocupado || desabilitado ? 0.6 : 1 },
+        disabled: ocupado || desabilitado,
+        onClick,
+      },
+      ocupado ? rotuloOcupado || "Aguarde…" : rotulo,
+    );
+  }
+  function ConfirmarDuplo({ rotulo, rotuloConfirma, onConfirma, ocupado }) {
+    const [pedindo, setPedindo] = useState(false);
+    if (!pedindo) {
+      return h("button", { style: S2.ctaGhost, onClick: () => setPedindo(true) }, rotulo);
+    }
+    return h(
+      "div",
+      { style: S2.caixaErro },
+      h("div", { style: { marginBottom: 10 } }, rotuloConfirma),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8 } },
+        h(
+          "button",
+          {
+            style: { ...S2.ctaGhost, marginTop: 0, flex: 1, background: t.surface },
+            onClick: () => setPedindo(false),
+            disabled: ocupado,
+          },
+          "Voltar",
+        ),
+        h(
+          "button",
+          {
+            style: { ...S2.cta, flex: 1, padding: "13px 10px", fontSize: 15, opacity: ocupado ? 0.6 : 1 },
+            disabled: ocupado,
+            onClick: onConfirma,
+          },
+          ocupado ? "Aguarde…" : "Sim, cancelar",
+        ),
+      ),
+    );
+  }
+
+  // app/fretes/secoes.jsx
+  var ABERTOS = ["criado", "aguardando_pagamento"];
+  var centavos = (v) => Math.round((Number(v) || 0) * 100);
+  var primeiroNome = (s) =>
+    String(s || "")
+      .trim()
+      .split(/\\s+/)[0] || "";
+  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
+  var MESES = [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+  ];
+  var E = {
+    pagina: { padding: "6px 20px 0" },
+    subtitulo: { fontSize: 15, color: t.inkSoft, margin: "0 0 6px", lineHeight: 1.5 },
+    grade: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginTop: 14 },
+    numero: {
+      display: "block",
+      textAlign: "left",
+      background: t.surface,
+      border: \`1px solid \${t.line}\`,
+      borderRadius: 16,
+      padding: "14px 16px",
 `,
   },
 };

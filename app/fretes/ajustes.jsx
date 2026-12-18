@@ -21,6 +21,14 @@ const HORAS_PIX = [
 /* https em qualquer domínio; http só para teste no próprio computador (localhost) ou na rede local. */
 const SITE_OK = /^(https:\/\/[A-Za-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}))(:\d+)?$/;
 
+const DIAS_DA_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const AGENDA_PADRAO = {
+  fechamento: { dia: 1, hora: '12:00' },
+  divulgacao: { dia: 2, hora: '21:00' },
+  pagamento: { dia: 3, hora: '12:00' },
+  coleta: { dia: 3, hora: '14:00' },
+};
+
 function Campo({ rotulo, ajuda, children }) {
   return (
     <>
@@ -81,6 +89,8 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
       pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
       emailDe: (config.central && config.central.emailDe) || '',
       instagram: (config.central && config.central.instagram) || '',
+      listaSemanal: !!(config.central && config.central.listaSemanal),
+      agenda: { ...AGENDA_PADRAO, ...((config.central && config.central.agenda) || {}) },
     },
   }));
   const [erro, setErro] = useState('');
@@ -188,7 +198,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
         uf,
       },
       mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
-      central: { ativa: d.central.ativa, caixaId: d.central.caixaId, pesoBaseKg: pesoBase, pesoPorPecaKg: pesoPeca, emailDe, instagram: d.central.instagram.trim() },
+      central: { ...(config.central || {}), listaSemanal: d.central.listaSemanal, agenda: d.central.agenda, ativa: d.central.ativa, caixaId: d.central.caixaId, pesoBaseKg: pesoBase, pesoPorPecaKg: pesoPeca, emailDe, instagram: d.central.instagram.trim() },
     };
 
     setSalvando(true);
@@ -387,6 +397,35 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
           </div>
         </div>
         <p style={S.ajuda}>O frete é cotado com caixa vazia + peso por peça × número de peças.</p>
+        <Interruptor
+          ligado={d.central.listaSemanal}
+          onMudar={(v) => mudarCentral('listaSemanal', v)}
+          titulo="Envios por lista da semana"
+          ajuda="Os pedidos de envio entram na lista da semana. A cliente só vê a cotação e paga o frete na divulgação; a etiqueta sai sozinha quando ela paga."
+        />
+        {d.central.listaSemanal && (
+          <>
+            <p style={{ ...S.ajuda, marginTop: 10 }}>Agenda de toda semana (horário de Brasília). Dá para mudar as datas de uma semana só em Fretes e postagens.</p>
+            {[
+              ['fechamento', 'Fechamento da lista'],
+              ['divulgacao', 'Divulgação das cotações'],
+              ['pagamento', 'Pagamento do frete até'],
+              ['coleta', 'Coleta'],
+            ].map(([k, rotulo]) => (
+              <div key={k}>
+                <label style={S.label}>{rotulo}</label>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <select style={{ ...S.input, flex: 1 }} aria-label={`${rotulo}: dia`} value={d.central.agenda[k].dia} onChange={(e) => mudarCentral('agenda', { ...d.central.agenda, [k]: { ...d.central.agenda[k], dia: Number(e.target.value) } })}>
+                    {DIAS_DA_SEMANA.map((nome, i) => (
+                      <option key={i} value={i}>{nome}</option>
+                    ))}
+                  </select>
+                  <input type="time" style={{ ...S.input, width: 130 }} aria-label={`${rotulo}: hora`} value={d.central.agenda[k].hora} onChange={(e) => mudarCentral('agenda', { ...d.central.agenda, [k]: { ...d.central.agenda[k], hora: e.target.value || d.central.agenda[k].hora } })} />
+                </div>
+              </div>
+            ))}
+          </>
+        )}
         <label style={S.label}>Quem assina o e-mail do código de entrada</label>
         <input style={S.input} autoCapitalize="none" spellCheck={false} placeholder="Delas pra Elas <acesso@seudominio.com.br>" value={d.central.emailDe} onChange={(e) => mudarCentral('emailDe', e.target.value)} />
         <p style={S.ajuda}>Precisa ser de um domínio verificado no Resend (Conexões).</p>

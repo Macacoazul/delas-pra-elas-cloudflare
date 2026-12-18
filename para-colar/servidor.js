@@ -9,10 +9,10 @@
  * Cada bloco é um arquivo de src/ (o mesmo código, com os comentários); o que um arquivo exporta, o bloco entrega
  * no "return" do fim; o que um arquivo importa, o bloco pega do bloco de origem no começo.
  */
-import { acesso_js, app_api_js, fretes_js } from './negocio.js';
+import { app_api_js, fretes_js } from './negocio.js';
 import { credenciais_js } from './servicos.js';
-import { central_js, live_js, login_cliente_js, perfis_js } from './clientes.js';
-import { banco_d1_js, config_js, cripto_js, dados_js, site_js, util_js } from './base.js';
+import { acesso_js, central_js, live_js, login_cliente_js, perfis_js } from './clientes.js';
+import { banco_d1_js, config_js, cripto_js, dados_js, listas_js, site_js, util_js } from './base.js';
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
  * acoes_js  —  o arquivo src/acoes.js (o código abaixo é o do arquivo, sem alteração)
@@ -25,6 +25,7 @@ export const acoes_js = (() => {
 const Fretes = fretes_js;
 const Cred = credenciais_js;
 const Perfis = perfis_js;
+const Listas = listas_js;
 const LoginCliente = login_cliente_js;
 const { ErroNegocio, lerConfig, normalizarConfig } = dados_js;
 const { mudancasEmJson } = banco_d1_js;
@@ -102,6 +103,9 @@ const acoes = {
   lerAjustes: (ctx) => lerConfig(ctx),
   salvarAjustes,
   vendasDaCliente,
+  listarListas: (ctx) => Listas.listar(ctx),
+  salvarLista: (ctx, _u, d) => Listas.salvar(ctx, exigirTexto(d && d.id, 'id'), d || {}),
+  fecharLista: (ctx, _u, d) => Listas.fechar(ctx, exigirTexto(d && d.id, 'id')),
 };
 
 return { JsonPronto, acoes };
@@ -282,12 +286,15 @@ const trocarSenha = (ctx, p) => Login.trocarSenha(ctx, p.cliente.clienteId, obje
 const painel = async (ctx, p) => ok(await Central.painel(ctx, p.cliente.clienteId));
 const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.cliente.clienteId, objeto(p.corpo)));
 const pedirFrete = async (ctx, p) => ok(await Central.pedirFrete(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const pagarPecas = async (ctx, p) => ok(await Central.pagarPecas(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const pedirEnvio = async (ctx, p) => ok(await Central.pedirEnvio(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const conferirPagamentos = async (ctx, p) => ok(await Central.conferirPagamentos(ctx, p.cliente.clienteId));
 const preencher = async (ctx, p) => ok(await Central.preencher(ctx, p.cliente.clienteId, p.params.token));
 const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
 const live = async (ctx) => ok(await Live.statusDaLive(ctx));
 const marcarLive = async (ctx, p) => ok(await Live.marcarLive(ctx, p.eu, objeto(p.corpo)));
 
-return { entrarComSenha, primeiroAcesso, criarConta, trocarSenha, metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };
+return { entrarComSenha, primeiroAcesso, criarConta, trocarSenha, metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, pagarPecas, pedirEnvio, conferirPagamentos, preencher, cep, live, marcarLive };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -431,6 +438,9 @@ const ROTAS = [
   rota('GET', '/api/cliente/painel', 'cliente', Cliente.painel),
   rota('POST', '/api/cliente/perfil', 'cliente', Cliente.salvarPerfil, { corpoMax: 8192 }),
   rota('POST', '/api/cliente/frete', 'cliente', Cliente.pedirFrete, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/pagar-pecas', 'cliente', Cliente.pagarPecas, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/envio', 'cliente', Cliente.pedirEnvio, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/conferir', 'cliente', Cliente.conferirPagamentos),
   rota('GET', '/api/cliente/preencher/:token', 'cliente', Cliente.preencher),
   rota('GET', '/api/cliente/cep/:cep', 'cliente', Cliente.cep),
 

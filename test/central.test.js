@@ -25,7 +25,7 @@ const ctxDeTeste = () => ({ db: eco.banco.banco, segredo: SEGREDO_DE_TESTE, now:
 
 before(async () => {
   eco = await criarEcossistema();
-  eco.banco.gravar('ajustes/frete', { ...CONFIG_BASE, central: { ativa: true, caixaId: 'm', pesoBaseKg: 0.2, pesoPorPecaKg: 0.3, emailDe: 'Delas pra Elas <acesso@loja.exemplo>' } });
+  eco.banco.gravar('ajustes/frete', { ...CONFIG_BASE, central: { ativa: true, caixaId: 'm', pesoBaseKg: 0.2, pesoPorPecaKg: 0.3, emailDe: 'Delas pra Elas <acesso@loja.exemplo>', etiquetaAutomatica: false } });
   eco.banco.gravar('privado/credenciais', {
     melhorEnvio: { token: eco.mocks.meToken, ambiente: 'sandbox', emailContato: 'contato@exemplo.com' },
     mercadoPago: { accessToken: eco.mocks.mpToken, webhookSecret: eco.mocks.mpSecret },
@@ -501,4 +501,188 @@ test('juntar cadastros: compras, filas, fretes, dados de entrega, e-mail e senha
   assert.equal(e.status, 200, e.texto);
   const p = await m.pedir('GET', '/api/cliente/painel');
   assert.deepEqual(p.json.pecas.map((x) => x.id).sort(), ['vjd1', 'vjp1']);
+});
+
+test('pagar só as peças: abre o pagamento com os dados do cadastro; aprovado, as peças ficam pagas e nada de frete', async () => {
+  await novaCliente('cp1', 'iara@exemplo.com', [
+    ['vp1', { peca: 'Blusa', valor: 50 }],
+    ['vp2', { peca: 'Calça', valor: 70 }],
+    ['vp3', { peca: 'Brinde: lenço', valor: -10, brinde: true, pago: true }],
+  ]);
+  const n = await entrarComCodigo('iara@exemplo.com');
+  const r = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: [] } });
+  assert.equal(r.status, 200, r.texto);
+  assert.match(r.json.url, /^https:\/\//);
+  const doc = eco.banco.listar('fretes').find((f) => f.data.clienteId === 'cp1');
+  assert.equal(doc.data.tipo, 'pecas');
+  assert.equal(doc.data.pecasCentavos, 11000, 'brinde descontado');
+  assert.equal(doc.data.caixa, undefined, 'sem caixa: não é envio');
+  const pref = eco.mocks.ultimaPreferencia();
+  assert.equal(pref.items.length, 1, 'só as peças na cobrança');
+  assert.equal(Math.round(pref.items[0].unit_price * 100), 11000);
+  assert.match(pref.back_urls.success, /\/minha-central#pagamentos$/);
+
+  const denovo = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vp1', 'vp2'] } });
+  assert.equal(denovo.json.url, r.json.url, 'mesmas peças: o mesmo pagamento');
+  const pecaMenos = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vp1'] } });
+  assert.equal(pecaMenos.status, 409, 'com cobrança aberta de outras peças, não abre outra');
+
+  // a página de frete não serve para uma cobrança de peças
+  const pag = await n.pedir('GET', `/api/frete/${doc.data.token}`);
+  assert.equal(pag.status, 404);
+
+  const pago = eco.mocks.pagarNaPagina(pref);
+  const w = await n.pedir('POST', `/api/mp/webhook?data.id=${pago.id}`, { corpo: { type: 'payment', data: { id: String(pago.id) } }, headers: eco.mocks.assinar(String(pago.id)) });
+  assert.equal(w.status, 200, w.texto);
+  assert.equal(eco.banco.ler(`fretes/${doc.id}`).status, 'quitado');
+  assert.equal(eco.banco.ler('vendas/vp1').pago, true);
+  assert.equal(eco.banco.ler('vendas/vp2').pago, true);
+  assert.equal(eco.banco.ler('vendas/vp3').usadoNoFrete, doc.id);
+
+  const painel = await n.pedir('GET', '/api/cliente/painel');
+  const p1 = painel.json.pecas.find((p) => p.id === 'vp1');
+  assert.equal(p1.pago, true);
+  assert.equal(p1.enviada, false, 'paga, esperando ela pedir o envio');
+  assert.equal(p1.prazoEnvio, '2027-01-09', '30 dias depois da live');
+  assert.equal(painel.json.fretes.find((f) => f.id === doc.id).tipo, 'pecas');
+  assert.equal(painel.json.fretes.find((f) => f.id === doc.id).link, '');
+});
+
+test('pagar só as peças: sem CPF no cadastro pede para preencher; peças de outra não entram', async () => {
+  eco.banco.gravar('clientes/cp2', { nome: 'Jade Lima', whatsapp: '47999990000', criadaEm: '2026-12-01' });
+  await Perfis.salvarPerfil(ctxDeTeste(), 'cp2', { email: 'jade@exemplo.com', cpf: '', endereco: {} });
+  eco.banco.gravar('vendas/vq1', { data: '2026-12-10', clienteId: 'cp2', criadaEm: 1, pago: false, peca: 'Top', valor: 30 });
+  const n = await entrarComCodigo('jade@exemplo.com');
+  const r = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: {} });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.codigo, 'sem_cpf');
+  await Perfis.salvarPerfil(ctxDeTeste(), 'cp2', { email: 'jade@exemplo.com', cpf: CPF_CLIENTE, endereco: {} });
+  const alheia = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vp1'] } });
+  assert.equal(alheia.status, 409);
+  assert.equal(alheia.json.codigo, 'peca_invalida');
+});
+
+test('pedir envio: só peças pagas e no prazo; cobra só o frete; pago, a etiqueta sai sozinha e o rastreio aparece para ela', async () => {
+  await novaCliente('ce9', 'kika@exemplo.com', [
+    ['ve1', { peca: 'Vestido', valor: 80, pago: true }],
+    ['ve2', { peca: 'Saia', valor: 40, pago: true }],
+    ['ve3', { peca: 'Ainda não paga', valor: 30 }],
+    ['ve4', { peca: 'Live antiga', valor: 20, pago: true, data: '2026-01-05' }],
+  ]);
+  const cfg = eco.banco.ler('ajustes/frete');
+  eco.banco.gravar('ajustes/frete', { ...cfg, central: { ...cfg.central, etiquetaAutomatica: true } });
+  try {
+    const n = await entrarComCodigo('kika@exemplo.com');
+    const painel = await n.pedir('GET', '/api/cliente/painel');
+    assert.equal(painel.json.pecas.find((p) => p.id === 've4').prazoVencido, true);
+    assert.equal(painel.json.loja.prazoEnvioDias, 30);
+
+    const naoPaga = await n.pedir('POST', '/api/cliente/envio', { corpo: { vendaIds: ['ve3'] } });
+    assert.equal(naoPaga.json.codigo, 'peca_invalida');
+    const vencida = await n.pedir('POST', '/api/cliente/envio', { corpo: { vendaIds: ['ve1', 've4'] } });
+    assert.equal(vencida.json.codigo, 'prazo_vencido');
+
+    const r = await n.pedir('POST', '/api/cliente/envio', { corpo: {} });
+    assert.equal(r.status, 200, r.texto);
+    const token = r.json.link.slice(3);
+    const fr = eco.banco.listar('fretes').find((f) => f.data.token === token);
+    assert.equal(fr.data.tipo, 'envio');
+    assert.deepEqual(fr.data.itens.map((i) => i.id).sort(), ['ve1', 've2'], 'só as pagas e dentro do prazo');
+    assert.deepEqual(fr.data.pecas, []);
+    assert.equal(fr.data.pecasCentavos, 0);
+    assert.equal(fr.data.declaradoCentavos, 12000);
+    assert.equal(fr.data.pesoKg, 0.8);
+
+    const vis = await n.pedir('GET', `/api/frete/${token}`);
+    assert.deepEqual(vis.json.itens.map((i) => i.nome).sort(), ['Saia', 'Vestido']);
+    assert.equal(vis.json.tipo, 'envio');
+
+    const cot = await n.pedir('POST', `/api/frete/${token}/cotar`, { corpo: { cep: '01310100' } });
+    const op = cot.json.opcoes[0];
+    const pag = await n.pedir('POST', `/api/frete/${token}/pagar`, { corpo: { opcaoId: op.id, ...dadosCliente() } });
+    assert.equal(pag.status, 200, pag.texto);
+    assert.equal(pag.json.pix.valorCentavos, op.precoCentavos, 'cobra só o frete');
+
+    eco.mocks.aprovar(eco.banco.ler(`fretes/${fr.id}`).pagamento.id);
+    const st = await n.pedir('GET', `/api/frete/${token}/status`);
+    assert.equal(st.status, 200, st.texto);
+    const depois = eco.banco.ler(`fretes/${fr.id}`);
+    assert.equal(depois.status, 'etiqueta', 'etiqueta comprada e gerada sozinha');
+    assert.ok(depois.rastreio.codigo);
+
+    const p2 = await n.pedir('GET', '/api/cliente/painel');
+    assert.equal(p2.json.pecas.find((p) => p.id === 've1').enviada, true);
+    const envio = p2.json.fretes.find((f) => f.id === fr.id);
+    assert.equal(envio.tipo, 'envio');
+    assert.equal(envio.rastreio.codigo, depois.rastreio.codigo);
+    const outra = await n.pedir('POST', '/api/cliente/envio', { corpo: { vendaIds: ['ve1'] } });
+    assert.equal(outra.json.codigo, 'peca_invalida', 'já enviada não vai de novo');
+  } finally {
+    eco.banco.gravar('ajustes/frete', cfg);
+  }
+});
+
+test('lista da semana: o envio entra na lista aberta, a cotação só sai na divulgação e quem paga depois do prazo vai na próxima coleta', async () => {
+  await novaCliente('cl1', 'lia@exemplo.com', [
+    ['vl1', { peca: 'Blusa', valor: 50, pago: true }],
+    ['vl2', { peca: 'Calça', valor: 70, pago: true }],
+  ]);
+  const cfg = eco.banco.ler('ajustes/frete');
+  eco.banco.gravar('ajustes/frete', { ...cfg, central: { ...cfg.central, prazoEnvioDias: 0, listaSemanal: true } });
+  try {
+    const n = await entrarComCodigo('lia@exemplo.com');
+    const painel = await n.pedir('GET', '/api/cliente/painel');
+    const lista = painel.json.loja.lista;
+    assert.ok(lista && lista.fechamento > Date.now(), 'a central mostra a lista aberta');
+    assert.equal(lista.liberada, false);
+
+    const r = await n.pedir('POST', '/api/cliente/envio', { corpo: {} });
+    assert.equal(r.status, 200, r.texto);
+    assert.equal(r.json.lista.liberada, false);
+    const token = r.json.link.slice(3);
+    const fr = eco.banco.listar('fretes').find((f) => f.data.token === token);
+    const listaId = fr.data.listaId;
+    assert.ok(listaId, 'o frete entrou na lista');
+
+    const vis = await n.pedir('GET', `/api/frete/${token}`);
+    assert.equal(vis.json.lista.liberada, false);
+    assert.equal(vis.json.lista.divulgacao, lista.divulgacao);
+    const cedo = await n.pedir('POST', `/api/frete/${token}/cotar`, { corpo: { cep: '01310100' } });
+    assert.equal(cedo.status, 409);
+    assert.equal(cedo.json.codigo, 'cotacao_em_breve');
+
+    // a dona vê a lista e muda as datas: cotação liberada e prazo do pagamento já vencido
+    const adm = await dona.pedir('POST', '/api/admin/listarListas', { corpo: {} });
+    assert.equal(adm.status, 200, adm.texto);
+    assert.equal(adm.json.data.atual, listaId);
+    const agora = Date.now();
+    const salvo = await dona.pedir('POST', '/api/admin/salvarLista', {
+      corpo: { id: listaId, nome: 'Semana de teste', fechamento: agora - 4 * 3600000, divulgacao: agora - 3 * 3600000, pagamento: agora - 3600000, coleta: agora + 86400000 },
+    });
+    assert.equal(salvo.status, 200, salvo.texto);
+    assert.equal(salvo.json.data.status, 'fechada');
+
+    const vis2 = await n.pedir('GET', `/api/frete/${token}`);
+    assert.equal(vis2.json.lista.liberada, true);
+    assert.equal(vis2.json.lista.atrasada, true);
+    const cot = await n.pedir('POST', `/api/frete/${token}/cotar`, { corpo: { cep: '01310100' } });
+    assert.equal(cot.status, 200, cot.texto);
+    const op = cot.json.opcoes[0];
+    const pag = await n.pedir('POST', `/api/frete/${token}/pagar`, { corpo: { opcaoId: op.id, ...dadosCliente() } });
+    assert.equal(pag.status, 200, pag.texto);
+    eco.mocks.aprovar(eco.banco.ler(`fretes/${fr.id}`).pagamento.id);
+    await n.pedir('GET', `/api/frete/${token}/status`);
+
+    const depois = eco.banco.ler(`fretes/${fr.id}`);
+    assert.equal(depois.status, 'pago');
+    assert.equal(depois.listaAnterior, listaId);
+    assert.notEqual(depois.listaId, listaId, 'pagou depois do prazo: vai na próxima lista');
+    const p2 = await n.pedir('GET', '/api/cliente/painel');
+    assert.equal(p2.json.fretes.find((f) => f.id === fr.id).lista.coleta, eco.banco.ler(`listas/${depois.listaId}`).coleta);
+
+    const fechar = await dona.pedir('POST', '/api/admin/fecharLista', { corpo: { id: depois.listaId } });
+    assert.equal(fechar.json.data.status, 'fechada');
+  } finally {
+    eco.banco.gravar('ajustes/frete', cfg);
+  }
 });

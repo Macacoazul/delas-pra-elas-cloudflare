@@ -12,123 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "9cfb06eeba6e36ab",
+    etag: "d1c2e11d3954a0a3",
     parte: 2,
     de: 4,
-    corpo: `      a.style.position = "fixed";
-      a.style.opacity = "0";
-      document.body.appendChild(a);
-      a.select();
-      const ok = document.execCommand("copy");
-      a.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-  function LinhaCopiavel({ texto, rotulo = "Copiar", onCopiado }) {
-    return h(
-      "div",
-      { style: S2.codigoLinha },
-      h("span", { style: S2.codigoTxt }, texto),
-      h(
-        "button",
-        {
-          style: S2.linkRose,
-          onClick: async () => onCopiado(await copiarTexto(texto)),
-        },
-        rotulo,
-      ),
-    );
-  }
-  function ChipStatus({ cor, children }) {
-    const cores = {
-      amber: { background: t.amberSoft, color: t.amber },
-      green: { background: t.greenSoft, color: t.green },
-      rose: { background: t.roseSoft, color: t.rose },
-      neutral: { background: "#F1ECE2", color: t.inkSoft },
-    };
-    return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
-  }
-  function BotaoAcao({ estilo = S2.cta, ocupado, rotulo, rotuloOcupado, onClick, desabilitado }) {
-    return h(
-      "button",
-      {
-        style: { ...estilo, opacity: ocupado || desabilitado ? 0.6 : 1 },
-        disabled: ocupado || desabilitado,
-        onClick,
-      },
-      ocupado ? rotuloOcupado || "Aguarde…" : rotulo,
-    );
-  }
-  function ConfirmarDuplo({ rotulo, rotuloConfirma, onConfirma, ocupado }) {
-    const [pedindo, setPedindo] = useState(false);
-    if (!pedindo) {
-      return h("button", { style: S2.ctaGhost, onClick: () => setPedindo(true) }, rotulo);
-    }
-    return h(
-      "div",
-      { style: S2.caixaErro },
-      h("div", { style: { marginBottom: 10 } }, rotuloConfirma),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8 } },
-        h(
-          "button",
-          {
-            style: { ...S2.ctaGhost, marginTop: 0, flex: 1, background: t.surface },
-            onClick: () => setPedindo(false),
-            disabled: ocupado,
-          },
-          "Voltar",
-        ),
-        h(
-          "button",
-          {
-            style: { ...S2.cta, flex: 1, padding: "13px 10px", fontSize: 15, opacity: ocupado ? 0.6 : 1 },
-            disabled: ocupado,
-            onClick: onConfirma,
-          },
-          ocupado ? "Aguarde…" : "Sim, cancelar",
-        ),
-      ),
-    );
-  }
-
-  // app/fretes/secoes.jsx
-  var ABERTOS = ["criado", "aguardando_pagamento"];
-  var centavos = (v) => Math.round((Number(v) || 0) * 100);
-  var primeiroNome = (s) =>
-    String(s || "")
-      .trim()
-      .split(/\\s+/)[0] || "";
-  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
-  var MESES = [
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
-  ];
-  var E = {
-    pagina: { padding: "6px 20px 0" },
-    subtitulo: { fontSize: 15, color: t.inkSoft, margin: "0 0 6px", lineHeight: 1.5 },
-    grade: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginTop: 14 },
-    numero: {
-      display: "block",
-      textAlign: "left",
-      background: t.surface,
-      border: \`1px solid \${t.line}\`,
-      borderRadius: 16,
-      padding: "14px 16px",
-      fontFamily: "inherit",
+    corpo: `      fontFamily: "inherit",
       color: t.ink,
       cursor: "pointer",
       width: "100%",
@@ -239,7 +126,7 @@ export default {
       if (!f.clienteId || !porId.has(f.clienteId)) continue;
       const c = porId.get(f.clienteId);
       if (ABERTOS.includes(f.status) && (!c.linkAberto || f.criadoEm > c.linkAberto.criadoEm)) c.linkAberto = f;
-      if (["pago", "etiqueta", "postado", "entregue"].includes(f.status)) c.fretesPagos += 1;
+      if (f.tipo !== "pecas" && ["pago", "etiqueta", "postado", "entregue"].includes(f.status)) c.fretesPagos += 1;
     }
     return [...porId.values()].map((c) => {
       const aberto = c.abertas.reduce((t2, v) => t2 + centavos(v.valor), 0);
@@ -419,10 +306,12 @@ export default {
     const [confirmando, setConfirmando] = useState(false);
     const [ocupado, setOcupado] = useState(false);
     const status = c.linkAberto
-      ? {
-          txt: c.linkAberto.pagamento ? "Link enviado: esperando pagar" : "Link enviado: falta escolher o frete",
-          cor: "amber",
-        }
+      ? c.linkAberto.tipo === "pecas"
+        ? { txt: "Pagando as peças pelo site", cor: "amber" }
+        : {
+            txt: c.linkAberto.pagamento ? "Link enviado: esperando pagar" : "Link enviado: falta escolher o frete",
+            cor: "amber",
+          }
       : c.faltaCentavos > 0
         ? { txt: "Sem link de pagamento", cor: "rose" }
         : { txt: "Em dia", cor: "green" };
@@ -851,7 +740,9 @@ export default {
         new Date((f.pagamento && f.pagamento.pagoEm) || f.atualizadoEm || f.criadoEm || 0)
           .toISOString()
           .startsWith(mes);
-      const pagos = fretes.filter((f) => ["pago", "etiqueta", "postado", "entregue"].includes(f.status) && doMes(f));
+      const pagos = fretes.filter(
+        (f) => ["pago", "etiqueta", "postado", "entregue", "quitado"].includes(f.status) && doMes(f),
+      );
       return {
         vendas,
         vendido,
@@ -865,7 +756,7 @@ export default {
         lives: [...porLive.values()].sort((a, b) => b.data.localeCompare(a.data)),
         top,
         farm: [...farm.values()].sort((a, b) => b.n - a.n),
-        pagos: pagos.length,
+        pagos: pagos.filter((f) => f.tipo !== "pecas").length,
         freteCobrado: pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0),
         online: pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0),
       };
@@ -1138,6 +1029,13 @@ export default {
   ];
   var SITE_OK =
     /^(https:\\/\\/[A-Za-z0-9.-]+|http:\\/\\/(localhost|127\\.0\\.0\\.1|192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}))(:\\d+)?$/;
+  var DIAS_DA_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  var AGENDA_PADRAO = {
+    fechamento: { dia: 1, hora: "12:00" },
+    divulgacao: { dia: 2, hora: "21:00" },
+    pagamento: { dia: 3, hora: "12:00" },
+    coleta: { dia: 3, hora: "14:00" },
+  };
   function Campo({ rotulo, ajuda, children }) {
     return h(
       Fragment,
@@ -1230,6 +1128,8 @@ export default {
         pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
         emailDe: (config.central && config.central.emailDe) || "",
         instagram: (config.central && config.central.instagram) || "",
+        listaSemanal: !!(config.central && config.central.listaSemanal),
+        agenda: { ...AGENDA_PADRAO, ...((config.central && config.central.agenda) || {}) },
       },
     }));
     const [erro, setErro] = useState("");
@@ -1307,6 +1207,219 @@ export default {
         .map((s) => s.trim())
         .filter(Boolean);
       if (!transportadoras.length) return setErro("Escreva ao menos uma transportadora (ex.: Correios, Jadlog).");
+      const site = d.siteUrl.trim().replace(/\\/+$/, "");
+      if (site && !SITE_OK.test(site))
+        return setErro(
+          "O endereço do site deve começar com https:// e não ter nada depois do nome (ex.: https://delas-fretes.seu-usuario.workers.dev). Só para teste no seu computador vale http://localhost:8787.",
+        );
+      const declarado = lerNumero(d.valorDeclaradoPadrao);
+      if (!Number.isFinite(declarado) || declarado < 1 || declarado > 1e4)
+        return setErro("O valor declarado padrão deve ficar entre R$ 1 e R$ 10.000.");
+      const pesoBase = lerNumero(d.central.pesoBaseKg);
+      const pesoPeca = lerNumero(d.central.pesoPorPecaKg);
+      if (!Number.isFinite(pesoBase) || pesoBase < 0 || pesoBase > 30)
+        return setErro("Área das clientes: o peso da caixa vazia vai de 0 a 30 kg.");
+      if (!Number.isFinite(pesoPeca) || pesoPeca < 0.01 || pesoPeca > 30)
+        return setErro("Área das clientes: o peso por peça vai de 0,01 a 30 kg.");
+      const emailDe = d.central.emailDe.trim();
+      if (
+        emailDe &&
+        !/^(?:[^<>@\\r\\n"]{1,60} <[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}>|[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})$/.test(
+          emailDe,
+        )
+      ) {
+        return setErro(
+          "Área das clientes: o remetente do e-mail fica assim: Delas pra Elas <acesso@seudominio.com.br>",
+        );
+      }
+      const r = d.remetente;
+      const uf = String(r.uf || "")
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "")
+        .slice(0, 2);
+      const payload = {
+        origemCep: cep,
+        caixas,
+        transportadoras,
+        mostrarOutras: d.mostrarOutras,
+        pixValidadeMin: d.pixMin,
+        provedorPagamento: d.provedorPagamento,
+        formaPagamento: d.formaPagamento,
+        parcelasMax: Number(d.parcelasMax),
+        parcelasAPartirDe: lerNumero(d.parcelasAPartirDe),
+        siteUrl: site,
+        etiquetaPublica: d.etiquetaPublica,
+        naoComercial: d.naoComercial,
+        valorDeclaradoPadrao: declarado,
+        conteudoPadrao: d.conteudoPadrao.trim() || "Roupas",
+        remetente: {
+          nome: (r.nome || "").trim(),
+          telefone: soDigitos(r.telefone),
+          email: (r.email || "").trim(),
+          cep: soDigitos(r.cep),
+          endereco: (r.endereco || "").trim(),
+          numero: (r.numero || "").trim(),
+          complemento: (r.complemento || "").trim(),
+          bairro: (r.bairro || "").trim(),
+          cidade: (r.cidade || "").trim(),
+          uf,
+        },
+        mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
+        central: {
+          ...(config.central || {}),
+          listaSemanal: d.central.listaSemanal,
+          agenda: d.central.agenda,
+          ativa: d.central.ativa,
+          caixaId: d.central.caixaId,
+          pesoBaseKg: pesoBase,
+          pesoPorPecaKg: pesoPeca,
+          emailDe,
+          instagram: d.central.instagram.trim(),
+        },
+      };
+      setSalvando(true);
+      try {
+        onSalvo(await chamar("salvarAjustes", payload));
+        onFlash("Ajustes salvos");
+        onClose();
+      } catch (e) {
+        if (e.semLogin) return aoPerderLogin();
+        setErro(e.message);
+      }
+      setSalvando(false);
+    };
+    return h(
+      Folha,
+      { titulo: "Ajustes dos fretes", onClose },
+      h(
+        Campo,
+        { rotulo: "CEP de onde você envia", ajuda: "O frete é calculado a partir deste CEP até o CEP da cliente." },
+        h("input", {
+          style: S2.input,
+          inputMode: "numeric",
+          placeholder: "00000-000",
+          value: d.origemCep,
+          onChange: (e) => mudar("origemCep", mascaraCep(e.target.value)),
+        }),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Caixas (medidas fixas)"),
+        h(
+          "p",
+          { style: { ...S2.ajuda, margin: "0 0 8px" } },
+          "Na hora de criar o frete você escolhe uma destas e digita só o peso.",
+        ),
+        d.caixas.map((c, i) =>
+          h(
+            "div",
+            {
+              key: c.id,
+              style: { borderTop: i ? \`1px solid \${t.line}\` : "none", paddingTop: i ? 12 : 0, marginTop: i ? 12 : 0 },
+            },
+            h("input", {
+              style: S2.input,
+              value: c.nome,
+              placeholder: "Nome da caixa",
+              onChange: (e) => mudarCaixa(i, "nome", e.target.value),
+              "aria-label": \`Nome da caixa \${i + 1}\`,
+            }),
+            h(
+              "div",
+              { style: { display: "flex", gap: 8, marginTop: 8 } },
+              [
+                ["comprimento", "Comprim. (cm)"],
+                ["largura", "Largura (cm)"],
+                ["altura", "Altura (cm)"],
+              ].map(([campo, rot]) =>
+                h(
+                  "div",
+                  { key: campo, style: { flex: 1, minWidth: 0 } },
+                  h("div", { style: { fontSize: 12, color: t.inkSoft, marginBottom: 4 } }, rot),
+                  h("input", {
+                    style: { ...S2.input, padding: "11px 10px" },
+                    inputMode: "decimal",
+                    value: c[campo],
+                    onChange: (e) => mudarCaixa(i, campo, e.target.value),
+                    "aria-label": \`\${rot} da caixa \${i + 1}\`,
+                  }),
+                ),
+              ),
+            ),
+            d.caixas.length > 1 &&
+              h(
+                "button",
+                { style: { ...S2.linkBtn, color: t.rose, paddingLeft: 0 }, onClick: () => tirarCaixa(i) },
+                "Remover esta caixa",
+              ),
+          ),
+        ),
+        h("button", { style: { ...S2.ctaGhost, marginTop: 14 }, onClick: novaCaixa }, "Adicionar caixa"),
+        h(
+          "button",
+          {
+            style: { ...S2.linkBtn, paddingLeft: 0 },
+            onClick: () =>
+              setD((x) => ({
+                ...x,
+                caixas: CAIXAS_PADRAO.map((c) => ({
+                  id: c.id,
+                  nome: c.nome,
+                  altura: paraCampo(c.altura),
+                  largura: paraCampo(c.largura),
+                  comprimento: paraCampo(c.comprimento),
+                })),
+              })),
+          },
+          "Voltar às caixas de exemplo",
+        ),
+      ),
+      h(
+        Campo,
+        {
+          rotulo: "Transportadoras mostradas à cliente",
+          ajuda: "Separe por vírgula. Fica só o que você usa; normalmente Correios e Jadlog.",
+        },
+        h("input", {
+          style: S2.input,
+          value: d.transportadoras,
+          onChange: (e) => mudar("transportadoras", e.target.value),
+        }),
+      ),
+      h(Interruptor, {
+        ligado: d.mostrarOutras,
+        onMudar: (v) => mudar("mostrarOutras", v),
+        titulo: "Mostrar também outras transportadoras",
+        ajuda: "Se desligado, só aparecem as de cima.",
+      }),
+      h(
+        Campo,
+        {
+          rotulo: "Quem recebe o pagamento",
+          ajuda:
+            "Asaas: a cliente abre a fatura do Asaas e escolhe Pix, cartão de crédito ou débito; as peças podem ir junto com o frete. Mercado Pago: a versão anterior (Pix ou página do Mercado Pago). Links já enviados continuam no provedor em que foram criados.",
+        },
+        h(
+          "div",
+          { style: S2.segmento, role: "group", "aria-label": "Quem recebe o pagamento" },
+          [
+            ["asaas", "Asaas"],
+            ["mercadopago", "Mercado Pago"],
+          ].map(([v, nome]) =>
+            h(
+              "button",
+              {
+                key: v,
+                style: { ...S2.segBtn, ...(d.provedorPagamento === v ? S2.segOn : {}) },
+                onClick: () => mudar("provedorPagamento", v),
+                "aria-pressed": d.provedorPagamento === v,
+              },
+              nome,
+            ),
+          ),
+        ),
+      ),
 `,
   },
 };

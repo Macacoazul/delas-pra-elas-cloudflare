@@ -12,10 +12,103 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "9cfb06eeba6e36ab",
+    etag: "d1c2e11d3954a0a3",
     parte: 4,
     de: 4,
-    corpo: `    relatorios: "Relatórios",
+    corpo: `          h(
+            "nav",
+            null,
+            SECOES.filter((g) => !g.soDona || dona).map((g) =>
+              h(
+                "div",
+                { key: g.grupo || "inicio", class: "painel-grupo" },
+                g.grupo && h("p", { class: "painel-grupo-nome" }, g.grupo),
+                g.itens.map((item) =>
+                  h(
+                    "a",
+                    {
+                      key: item.id,
+                      href: item.href,
+                      class: "painel-item",
+                      "aria-current": ativo === item.id ? "page" : void 0,
+                      onClick: clicar(item),
+                    },
+                    h(Icone, { nome: item.icone }),
+                    h("span", null, item.nome),
+                    avisos[item.id] > 0 && h("b", { class: "painel-aviso" }, avisos[item.id]),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              "a",
+              { class: "painel-item painel-central", href: "/minha-central", target: "_blank", rel: "noopener" },
+              h(Icone, { nome: "central" }),
+              h("span", null, "Área das clientes"),
+            ),
+          ),
+          usuario &&
+            h(
+              "div",
+              { class: "painel-quem" },
+              h("p", null, h("strong", null, dona ? "Dona" : "Equipe"), h("span", null, usuario.email)),
+              aoConta
+                ? h(
+                    "button",
+                    { type: "button", class: "painel-item", onClick: aoConta },
+                    h(Icone, { nome: "conta" }),
+                    h("span", null, "Minha conta"),
+                  )
+                : h(
+                    "a",
+                    { class: "painel-item", href: "/#conta" },
+                    h(Icone, { nome: "conta" }),
+                    h("span", null, "Minha conta"),
+                  ),
+            ),
+        ),
+      h("div", { class: "painel-conteudo" }, children),
+    );
+  }
+
+  // app/fretes/fretes.jsx
+  var primeiroNome2 = (s) =>
+    String(s || "")
+      .trim()
+      .split(/\\s+/)[0] || "";
+  function situacao(f, agora) {
+    const p = f.pagamento;
+    switch (f.status) {
+      case "criado":
+        return f.cep
+          ? { txt: "Cliente escolhendo o frete", cor: "amber" }
+          : { txt: "Aguardando a cliente abrir o link", cor: "amber" };
+      case "aguardando_pagamento":
+        return p && p.status === "pending" && p.expiraEm && p.expiraEm < agora
+          ? { txt: p.tipo === "checkout" ? "Link de pagamento venceu" : "Pix venceu sem pagamento", cor: "amber" }
+          : { txt: p && p.tipo === "checkout" ? "Aguardando o pagamento" : "Aguardando o Pix", cor: "amber" };
+      case "pago":
+        return { txt: "Pago · gerar etiqueta", cor: "green" };
+      case "etiqueta":
+        return { txt: "Etiqueta pronta · falta postar", cor: "green" };
+      case "postado":
+        return { txt: "Postado · a caminho", cor: "neutral" };
+      case "entregue":
+        return { txt: "Entregue", cor: "neutral" };
+      case "quitado":
+        return { txt: "Peças pagas pelo site", cor: "green" };
+      case "cancelado":
+        return { txt: "Cancelado", cor: "neutral" };
+      default:
+        return { txt: f.status || "—", cor: "neutral" };
+    }
+  }
+  var SECOES_DA_LOJA = ["painel", "pagamentos", "fretes", "relatorios"];
+  var TITULOS_DA_LOJA = {
+    painel: "Painel",
+    pagamentos: "Pagamentos",
+    fretes: "Fretes e postagens",
+    relatorios: "Relatórios",
   };
   var FILTROS = [
     ["ativos", "Em andamento", (f) => f.status !== "entregue" && f.status !== "cancelado"],
@@ -549,6 +642,12 @@ Acompanhe aqui: \${link}\`
               : "",
           ],
           [
+            "No pacote",
+            Array.isArray(f.itens) && f.itens.length
+              ? \`\${f.itens.map((x) => x.nome).join(", ")} (já pagas antes; este link cobra só o frete)\`
+              : "",
+          ],
+          [
             "Brinde",
             f.descontoCentavos
               ? \`\${(f.brindes || []).map((b) => b.nome).join(", ")} · desconto de \${brlCentavos(f.descontoCentavos)}\`
@@ -842,7 +941,8 @@ Acompanhe aqui: \${link}\`
     );
   }
   function Fretes({ aoPerderLogin, usuario }) {
-    const [fretes, setFretes] = useState([]);
+    const [todos, setFretes] = useState([]);
+    const fretes = useMemo(() => todos.filter((f) => f.tipo !== "pecas"), [todos]);
     const [carregou, setCarregou] = useState(false);
     const [semConexao, setSemConexao] = useState(false);
     const [clientes, setClientes] = useState([]);
@@ -881,6 +981,10 @@ Acompanhe aqui: \${link}\`
           if (anterior.current) {
             lista.forEach((f) => {
               const antes = anterior.current[f.id];
+              if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "quitado") {
+                flash(\`\${primeiroNome2(f.clienteNome)} pagou as peças pelo site!\`, "pago");
+                if (navigator.vibrate) navigator.vibrate(200);
+              }
               if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "pago") {
                 flash(
                   \`\${primeiroNome2(f.clienteNome)} pagou\${f.forma === "checkout" ? "" : " o frete"}! Já dá para gerar a etiqueta.\`,
@@ -991,8 +1095,8 @@ Acompanhe aqui: \${link}\`
       return void 0;
     };
     const devendo = useMemo(
-      () => situacaoDasClientes(dados, fretes).filter((c) => c.faltaCentavos > 0).length,
-      [dados, fretes],
+      () => situacaoDasClientes(dados, todos).filter((c) => c.faltaCentavos > 0).length,
+      [dados, todos],
     );
     const avisos = {
       fretes: fretes.filter((f) => f.status === "pago" || f.status === "etiqueta").length,
@@ -1074,7 +1178,7 @@ Acompanhe aqui: \${link}\`
           secao === "pagamentos" &&
             h(Pagamentos, {
               dados,
-              fretes,
+              fretes: todos,
               carregouDados,
               config,
               onCriarLink: (c) => {
@@ -1084,11 +1188,19 @@ Acompanhe aqui: \${link}\`
               onMarcarPagas: marcarPagas,
               onFlash: flash,
             }),
-          secao === "relatorios" && h(Relatorios, { dados, fretes, carregouDados, agora }),
+          secao === "relatorios" && h(Relatorios, { dados, fretes: todos, carregouDados, agora }),
           secao === "fretes" &&
             h(
               Fragment,
               null,
+              h(ListaDaSemana, {
+                fretes,
+                ligada: !!(config.central && config.central.listaSemanal),
+                agora,
+                onFlash: flash,
+                abrirFrete,
+                irParaAjustes: () => setFolha({ tipo: "ajustes" }),
+              }),
               h(
                 "div",
                 { style: S2.esteira, role: "tablist", "aria-label": "Etapas" },

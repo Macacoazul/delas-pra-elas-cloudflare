@@ -23,6 +23,8 @@ const CONFIG_BASE = {
   naoComercial: true,
   valorDeclaradoPadrao: 50,
   conteudoPadrao: 'Roupas',
+  // os testes antigos geram a etiqueta à mão; os da etiqueta automática ligam isto
+  central: { etiquetaAutomatica: false },
   remetente: {
     nome: 'Simone Dutra dos Reis',
     telefone: '47997919934',

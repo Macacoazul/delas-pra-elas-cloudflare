@@ -19,7 +19,7 @@ const ver = (pagina, alvo, ms = 10_000) => pagina.getByText(alvo).first().waitFo
 
 export async function testarCentral({ navegador, servidor, passo, capturar }) {
   const { eco } = servidor;
-  eco.banco.gravar('ajustes/frete', { ...CONFIG_BASE, central: { ativa: true, caixaId: 'm', pesoBaseKg: 0.2, pesoPorPecaKg: 0.3, emailDe: 'Delas pra Elas <acesso@loja.exemplo>' } });
+  eco.banco.gravar('ajustes/frete', { ...CONFIG_BASE, central: { ativa: true, caixaId: 'm', pesoBaseKg: 0.2, pesoPorPecaKg: 0.3, emailDe: 'Delas pra Elas <acesso@loja.exemplo>', etiquetaAutomatica: false, prazoEnvioDias: 0 } });
   eco.banco.gravar('privado/credenciais', {
     melhorEnvio: { token: eco.mocks.meToken, ambiente: 'sandbox', emailContato: 'contato@exemplo.com' },
     mercadoPago: { accessToken: eco.mocks.mpToken, webhookSecret: eco.mocks.mpSecret },
@@ -69,8 +69,8 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await ver(p, 'Vestido midi floral');
     await ver(p, 'Brinde: lenço de seda');
     await ver(p, 'R$ 173,90'); // 89,90 + 54 + 45 − 15
-    await p.mouse.wheel(0, 260);
-    assert.equal(await p.getByText('Saia jeans').count(), 0, 'peça paga não entra na sacolinha');
+    await ver(p, 'Pagas, prontas para enviar');
+    await ver(p, 'Saia jeans');
     await capturar(p, 'central-02-sacolinha');
   });
 
@@ -80,10 +80,11 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await ver(p, '2 peças a pagar');
   });
 
-  await passo('central: pedir o frete leva à página do frete, já com nome, e-mail, CPF e CEP dela', async () => {
-    await p.getByRole('button', { name: 'Solicitar meu frete' }).click();
+  await passo('central: pedir o envio da peça paga leva à página do frete, já com nome, e-mail, CPF e CEP dela', async () => {
+    await p.getByRole('button', { name: 'Pedir o envio' }).click();
     await p.waitForURL(/\/f\/[A-Za-z0-9_-]{32}$/);
-    await ver(p, 'Brinde: lenço de seda');
+    await ver(p, 'Vai no pacote');
+    await ver(p, 'Saia jeans');
     await p.waitForFunction(() => document.getElementById('cep') && document.getElementById('cep').value === '01310-100');
     await capturar(p, 'central-03-frete-preenchido');
     await p.getByRole('button', { name: 'Ver opções de frete' }).click();
@@ -98,7 +99,7 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
 
   await passo('central: de volta, o frete aparece em aberto e as abas funcionam (envios, pagamentos, perfil)', async () => {
     await p.goto(`${servidor.url}/minha-central`);
-    await ver(p, 'Minha cotação');
+    await ver(p, 'Meu envio');
     await p.getByRole('button', { name: 'Envios' }).click();
     await ver(p, 'Nenhum pacote a caminho agora.');
     await p.getByRole('button', { name: 'Pagamentos' }).click();
@@ -219,6 +220,20 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await q.getByRole('button', { name: 'Sim, apagar' }).click();
     await ver(q, 'Cliente apagada');
     assert.equal(eco.banco.listar('clientes').some((c) => c.data.nome === 'Teste Apagar'), false);
+
+    // Lista da semana: ligada nos ajustes, aparece no topo de Fretes e postagens com as datas e a lista para impressão
+    const cfg = eco.banco.ler('ajustes/frete');
+    eco.banco.gravar('ajustes/frete', { ...cfg, central: { ...cfg.central, listaSemanal: true } });
+    await q.reload();
+    await q.getByRole('complementary', { name: 'Menu do painel' }).getByRole('link', { name: /Fretes e postagens/ }).click();
+    await ver(q, 'Lista para impressão');
+    await ver(q, 'Divulgação das cotações');
+    await q.getByLabel('Nome da lista').fill('Semana do Natal');
+    await q.getByRole('button', { name: 'Salvar datas' }).click();
+    await ver(q, 'Datas salvas');
+    await ver(q, 'Semana do Natal');
+    await capturar(q, 'painel-computador-lista-da-semana');
+    eco.banco.gravar('ajustes/frete', cfg);
 
     assert.deepEqual(await pc.problemas.lista(), []);
     await pc.contexto.close();

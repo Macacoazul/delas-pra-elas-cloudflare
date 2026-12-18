@@ -10,13 +10,21 @@
  * Regras desta página: tudo que vem do servidor entra como TEXTO (o Preact nunca interpreta HTML vindo de dados);
  * nada pessoal fica guardado no navegador; preço e situação quem decide é sempre o servidor.
  */
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 
 /* ── utilidades ─────────────────────────────────────────────── */
 const fmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brl = (centavos) => fmt.format((Number(centavos) || 0) / 100);
 const soDigitos = (v) => String(v || '').replace(/\D/g, '');
+const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const dois = (n) => String(n).padStart(2, '0');
+/** "ter 22/12 às 21:00", no horário de Brasília (UTC−3), seja qual for o fuso do celular. */
+const quando = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms - 3 * 3600000);
+  return `${SEMANA[d.getUTCDay()]} ${dois(d.getUTCDate())}/${dois(d.getUTCMonth() + 1)} às ${dois(d.getUTCHours())}:${dois(d.getUTCMinutes())}`;
+};
 const dia = (iso) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
 const dataMs = (ms) => (ms ? new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
@@ -519,6 +527,8 @@ function Entrada({ aoEntrar, erroInicial, live }) {
 /* ── situação de cada frete, do jeito que ela entende ─────────── */
 function situacao(f, agora) {
   const p = f.pagamento;
+  const l = f.lista;
+  if (l && ABERTOS_LISTA.includes(f.status) && agora < l.divulgacao) return { txt: 'Na lista da semana', cor: 'neutro' };
   switch (f.status) {
     case 'criado':
       return { txt: 'Falta escolher o frete', cor: '', acao: 'Escolher o frete' };
@@ -534,6 +544,8 @@ function situacao(f, agora) {
       return { txt: 'A caminho', cor: 'verde' };
     case 'entregue':
       return { txt: 'Entregue', cor: 'neutro' };
+    case 'quitado':
+      return { txt: 'Peças pagas', cor: 'verde' };
     case 'cancelado':
       return { txt: 'Cancelado', cor: 'neutro' };
     default:
@@ -541,6 +553,7 @@ function situacao(f, agora) {
   }
 }
 const ABERTOS = ['criado', 'aguardando_pagamento'];
+const ABERTOS_LISTA = ['criado', 'aguardando_pagamento'];
 const A_CAMINHO = ['pago', 'etiqueta', 'postado'];
 const PASSOS = [
   ['pago', 'Pago'],
@@ -564,7 +577,7 @@ function Trilha({ status }) {
 
 /* ── Sacolinha ──────────────────────────────────────────────── */
 function Etiqueta({ p, marcada, aoMarcar, fixa }) {
-  const sub = [p.codigo && `cód. ${p.codigo}`, p.noFrete && 'já está num link de frete'].filter(Boolean).join(', ');
+  const sub = [p.codigo && `cód. ${p.codigo}`, p.pagando ? 'já está num pagamento aberto' : p.noFrete && 'já está num link de frete', p.pago && p.prazoEnvio && !p.prazoVencido && `envio até ${dia(p.prazoEnvio)}`].filter(Boolean).join(', ');
   if (fixa || p.brinde) {
     return (
       <li>
@@ -607,8 +620,34 @@ function descontoDosBrindes(brindes, soma) {
 
 function FreteAberto({ f, agora }) {
   const s = situacao(f, agora);
+  const l = f.lista;
+  const esperando = !!(l && agora < l.divulgacao);
   const link = linkSeguro(f.link);
   const total = f.servico ? f.pecasCentavos + f.servico.precoCentavos : f.pecasCentavos;
+  if (f.tipo === 'envio') {
+    return (
+      <article class="cartao destaque">
+        <span class={`selo-status ${s.cor}`}>{s.txt}</span>
+        <h3>Meu envio</h3>
+        <p class="meta">
+          {plural(f.itens.length, 'peça paga', 'peças pagas')} no pacote
+          {f.servico ? `, frete ${f.servico.empresa} ${f.servico.nome} (até ${plural(f.servico.prazoDias, 'dia útil', 'dias úteis')})` : ', frete ainda não escolhido'}
+        </p>
+        {l && esperando ? (
+          <p class="texto">A cotação do frete sai <strong>{quando(l.divulgacao)}</strong>. Aí é só voltar aqui, escolher a transportadora e pagar até {quando(l.pagamento)}.</p>
+        ) : (
+          <p class="valor">{f.servico ? `${brl(f.servico.precoCentavos)} de frete` : 'Falta escolher o frete'}</p>
+        )}
+        {l && !esperando && !l.atrasada && <p class="texto">Pague o frete até <strong>{quando(l.pagamento)}</strong> para ir na coleta de {quando(l.coleta)}.</p>}
+        {l && l.atrasada && <p class="aviso atencao">O prazo desta semana passou. Ainda dá para pagar, mas o pacote sai na próxima coleta.</p>}
+        {link && !esperando && (
+          <a class="botao" href={link}>
+            {s.acao || 'Abrir'}
+          </a>
+        )}
+      </article>
+    );
+  }
   return (
     <article class="cartao destaque">
       <span class={`selo-status ${s.cor}`}>{s.txt}</span>
@@ -628,27 +667,9 @@ function FreteAberto({ f, agora }) {
   );
 }
 
-function Sacolinha({ dados, recarregar, irPara }) {
-  const agora = Date.now();
-  const aPagar = dados.pecas.filter((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
-  const brindes = dados.pecas.filter((p) => p.brinde && !p.brindeUsado);
-  const abertos = dados.fretes.filter((f) => ABERTOS.includes(f.status));
-  const [marcadas, setMarcadas] = useState(() => new Set(aPagar.map((p) => p.id)));
-  const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState(null);
-
-  const porLive = useMemo(() => {
-    const grupos = new Map();
-    for (const p of aPagar) {
-      if (!grupos.has(p.data)) grupos.set(p.data, []);
-      grupos.get(p.data).push(p);
-    }
-    return [...grupos.entries()];
-  }, [dados]);
-
-  const escolhidas = aPagar.filter((p) => marcadas.has(p.id));
-  const soma = escolhidas.reduce((t, p) => t + p.valorCentavos, 0);
-  const desconto = descontoDosBrindes(brindes, soma);
+/** Seleção de etiquetas (todas marcadas no começo). */
+function useMarcadas(lista) {
+  const [marcadas, setMarcadas] = useState(() => new Set(lista.map((p) => p.id)));
   const alternar = (id) =>
     setMarcadas((m) => {
       const n = new Set(m);
@@ -656,55 +677,151 @@ function Sacolinha({ dados, recarregar, irPara }) {
       else n.add(id);
       return n;
     });
+  return [lista.filter((p) => marcadas.has(p.id)), marcadas, alternar];
+}
 
-  async function pedirFrete() {
-    setOcupado(true);
+function porLiveDe(lista) {
+  const grupos = new Map();
+  for (const p of lista) {
+    if (!grupos.has(p.data)) grupos.set(p.data, []);
+    grupos.get(p.data).push(p);
+  }
+  return [...grupos.entries()];
+}
+
+function Etiquetas({ lista, marcadas, aoMarcar, fixa }) {
+  return porLiveDe(lista).map(([data, pecas]) => (
+    <div key={data}>
+      <p class="live">Live de {dia(data)}</p>
+      <ul class="etiquetas">
+        {pecas.map((p) => (
+          <Etiqueta key={p.id} p={p} marcada={marcadas && marcadas.has(p.id)} aoMarcar={aoMarcar} fixa={fixa} />
+        ))}
+      </ul>
+    </div>
+  ));
+}
+
+function Aviso({ erro }) {
+  if (!erro) return null;
+  return (
+    <div class="aviso erro" role="alert">
+      {erro.texto}
+      {erro.link && (
+        <a class="botao" href={erro.link}>
+          Continuar no pagamento aberto
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Cobrança das peças já aberta (ela saiu do Asaas/Mercado Pago sem pagar): volta para o mesmo pagamento. */
+function PagamentoDePecasAberto({ f, agora, aoContinuar, ocupado }) {
+  const s = situacao(f, agora);
+  return (
+    <article class="cartao destaque">
+      <span class={`selo-status ${s.cor}`}>{s.txt}</span>
+      <h3>Pagamento das peças</h3>
+      <p class="meta">
+        {plural(f.pecas.length, 'peça', 'peças')}
+        {f.descontoCentavos ? `, brinde de ${brl(f.descontoCentavos)} descontado` : ''}
+      </p>
+      <p class="valor">{brl(f.pecasCentavos)}</p>
+      <button class="botao" type="button" disabled={ocupado} onClick={aoContinuar}>
+        {ocupado ? 'Abrindo…' : 'Continuar o pagamento'}
+      </button>
+    </article>
+  );
+}
+
+function Sacolinha({ dados, recarregar, irPara }) {
+  const agora = Date.now();
+  const aPagar = dados.pecas.filter((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
+  const brindes = dados.pecas.filter((p) => p.brinde && !p.brindeUsado);
+  const pagas = dados.pecas.filter((p) => p.pago && !p.brinde && !p.enviada && !p.noEnvio);
+  const prontas = pagas.filter((p) => !p.prazoVencido);
+  const vencidas = pagas.filter((p) => p.prazoVencido);
+  const cobrancas = dados.fretes.filter((f) => f.tipo === 'pecas' && ABERTOS.includes(f.status));
+  const envios = dados.fretes.filter((f) => f.tipo !== 'pecas' && ABERTOS.includes(f.status));
+  const [escolhidas, marcadas, alternar] = useMarcadas(aPagar);
+  const [paraEnviar, marcadasEnvio, alternarEnvio] = useMarcadas(prontas);
+  const [ocupado, setOcupado] = useState('');
+  const [erro, setErro] = useState(null);
+  const [erroEnvio, setErroEnvio] = useState(null);
+
+  const soma = escolhidas.reduce((t, p) => t + p.valorCentavos, 0);
+  const desconto = descontoDosBrindes(brindes, soma);
+  const prazo = prontas.map((p) => p.prazoEnvio).filter(Boolean).sort()[0] || '';
+
+  async function pagarPecas(ids) {
+    setOcupado('pecas');
     setErro(null);
     try {
-      const r = await chamar('POST', '/frete', { vendaIds: escolhidas.map((p) => p.id) });
-      const destino = linkSeguro(r.link);
+      const r = await chamar('POST', '/pagar-pecas', { vendaIds: ids });
+      const destino = linkSeguro(r.url);
       if (destino) location.assign(destino);
+      else {
+        setOcupado('');
+        recarregar();
+      }
+    } catch (e) {
+      setErro({ texto: e.message });
+      setOcupado('');
+      if (e.codigo === 'sem_cpf') irPara('perfil');
+    }
+  }
+
+  async function pedirEnvio() {
+    setOcupado('envio');
+    setErroEnvio(null);
+    try {
+      const r = await chamar('POST', '/envio', { vendaIds: paraEnviar.map((p) => p.id) });
+      const destino = linkSeguro(r.link);
+      if (r.lista && !r.lista.liberada) {
+        setOcupado('');
+        recarregar();
+      } else if (destino) location.assign(destino);
       else recarregar();
     } catch (e) {
-      setErro({ texto: e.message, link: e.extra && linkSeguro(e.extra.link) });
-      setOcupado(false);
+      setErroEnvio({ texto: e.message, link: e.extra && linkSeguro(e.extra.link) });
+      setOcupado('');
     }
   }
 
   const nome = dados.cliente.primeiroNome;
+  const nada = !aPagar.length && !pagas.length && !cobrancas.length && !envios.length;
   return (
     <>
       <h1 class="ola">{nome ? `Oi, ${nome}` : 'Oi'}</h1>
       <p class="lead">
-        {aPagar.length ? (
+        {aPagar.length > 0 && (
           <>
-            <strong>{plural(aPagar.length, 'peça esperando', 'peças esperando')}</strong> o seu frete, somando <strong>{brl(aPagar.reduce((t, p) => t + p.valorCentavos, 0))}</strong>.
+            <strong>{plural(aPagar.length, 'peça esperando', 'peças esperando')}</strong> pagamento, somando <strong>{brl(aPagar.reduce((t, p) => t + p.valorCentavos, 0))}</strong>.{' '}
           </>
-        ) : (
-          'Sua sacolinha está vazia por enquanto.'
         )}
+        {prontas.length > 0 && (
+          <>
+            <strong>{plural(prontas.length, 'peça paga', 'peças pagas')}</strong> esperando você pedir o envio{prazo ? ` até ${dia(prazo)}` : ''}.
+          </>
+        )}
+        {!aPagar.length && !prontas.length && 'Sua sacolinha está vazia por enquanto.'}
       </p>
 
-      {abertos.map((f) => (
+      {cobrancas.map((f) => (
+        <PagamentoDePecasAberto key={f.id} f={f} agora={agora} ocupado={ocupado === 'pecas'} aoContinuar={() => pagarPecas(f.pecaIds)} />
+      ))}
+      {envios.map((f) => (
         <FreteAberto key={f.id} f={f} agora={agora} />
       ))}
 
       {aPagar.length > 0 && (
-        <section aria-labelledby="t-sacolinha">
-          <h2 class="secao" id="t-sacolinha">
-            Sua sacolinha
+        <section aria-labelledby="t-pagar">
+          <h2 class="secao" id="t-pagar">
+            Peças para pagar
           </h2>
-          <p class="texto">Vai tudo no mesmo pacote. Toque numa etiqueta para tirar a peça deste envio. O frete você escolhe na próxima tela, pelo CEP, e paga junto com as peças: Pix, cartão de crédito ou débito.</p>
-          {porLive.map(([data, pecas]) => (
-            <div key={data}>
-              <p class="live">Live de {dia(data)}</p>
-              <ul class="etiquetas">
-                {pecas.map((p) => (
-                  <Etiqueta key={p.id} p={p} marcada={marcadas.has(p.id)} aoMarcar={alternar} />
-                ))}
-              </ul>
-            </div>
-          ))}
+          <p class="texto">Pague as peças agora, pelo site: Pix, cartão de crédito ou débito. O envio você pede depois, quando quiser juntar as compras{dados.loja.prazoEnvioDias ? `, em até ${plural(dados.loja.prazoEnvioDias, 'dia', 'dias')} depois de cada live` : ''}.</p>
+          <Etiquetas lista={aPagar} marcadas={marcadas} aoMarcar={alternar} />
           {brindes.length > 0 && (
             <>
               <p class="live">Brindes</p>
@@ -727,36 +844,66 @@ function Sacolinha({ dados, recarregar, irPara }) {
               </div>
             )}
           </div>
-          {dados.loja.podePedirFrete ? (
+          {dados.loja.podePagarPecas ? (
             <div class="fechamento">
               <p class="a-pagar" aria-live="polite">
                 <span>{plural(escolhidas.length, 'peça a pagar', 'peças a pagar')}</span>
                 <strong>{brl(soma - desconto)}</strong>
               </p>
-              <button class="botao" type="button" disabled={ocupado || !escolhidas.length} onClick={pedirFrete}>
-                {ocupado ? 'Preparando…' : escolhidas.length ? 'Solicitar meu frete' : 'Escolha uma peça'}
+              <button class="botao" type="button" disabled={!!ocupado || !escolhidas.length} onClick={() => pagarPecas(escolhidas.map((p) => p.id))}>
+                {ocupado === 'pecas' ? 'Abrindo o pagamento…' : escolhidas.length ? 'Pagar as peças' : 'Escolha uma peça'}
               </button>
             </div>
           ) : (
-            <p class="aviso atencao">Por enquanto a loja manda o link do frete pelo WhatsApp.</p>
+            <p class="aviso atencao">Por enquanto a loja manda o pagamento pelo WhatsApp.</p>
           )}
-          {erro && (
-            <div class="aviso erro" role="alert">
-              {erro.texto}
-              {erro.link && (
-                <a class="botao" href={erro.link}>
-                  Continuar no pagamento aberto
-                </a>
+          <Aviso erro={erro} />
+        </section>
+      )}
+
+      {pagas.length > 0 && (
+        <section aria-labelledby="t-envio">
+          <h2 class="secao" id="t-envio">
+            Pagas, prontas para enviar
+          </h2>
+          {prontas.length > 0 && (
+            <>
+              <p class="texto">
+                Vai tudo no mesmo pacote. {prazo ? `Peça o envio até ${dia(prazo)}. ` : ''}
+                {dados.loja.lista
+                  ? `Os pedidos desta semana fecham ${quando(dados.loja.lista.fechamento)}. A cotação do frete sai ${quando(dados.loja.lista.divulgacao)}: você escolhe a transportadora e paga só o frete até ${quando(dados.loja.lista.pagamento)}.`
+                  : 'Na próxima tela você digita o CEP, escolhe o frete e paga só o frete.'}
+              </p>
+              <Etiquetas lista={prontas} marcadas={marcadasEnvio} aoMarcar={alternarEnvio} />
+              {dados.loja.podePedirFrete ? (
+                <div class="fechamento">
+                  <p class="a-pagar">
+                    <span>{plural(paraEnviar.length, 'peça no pacote', 'peças no pacote')}</span>
+                  </p>
+                  <button class="botao" type="button" disabled={!!ocupado || !paraEnviar.length} onClick={pedirEnvio}>
+                    {ocupado === 'envio' ? 'Preparando…' : paraEnviar.length ? 'Pedir o envio' : 'Escolha uma peça'}
+                  </button>
+                </div>
+              ) : (
+                <p class="aviso atencao">Por enquanto a loja combina o envio pelo WhatsApp.</p>
               )}
-            </div>
+              <Aviso erro={erroEnvio} />
+            </>
+          )}
+          {vencidas.length > 0 && (
+            <details class="historico">
+              <summary>Prazo de envio encerrado ({vencidas.length})</summary>
+              <p class="texto">O prazo para pedir o envio destas peças já passou. Fale com a loja pelo WhatsApp para combinar.</p>
+              <Etiquetas lista={vencidas} fixa />
+            </details>
           )}
         </section>
       )}
 
-      {!aPagar.length && !abertos.length && (
+      {nada && (
         <div class="vazio">
-          <strong>Nada esperando pagamento</strong>
-          Quando você comprar numa live, as peças aparecem aqui e você pede o frete por esta página.
+          <strong>Nada por aqui agora</strong>
+          Quando você comprar numa live, as peças aparecem aqui: você paga pelo site e depois pede o envio.
           {dados.fretes.some((f) => A_CAMINHO.includes(f.status)) && (
             <p>
               <button class="link" type="button" onClick={() => irPara('envios')}>
@@ -773,6 +920,7 @@ function Sacolinha({ dados, recarregar, irPara }) {
 /* ── Envios ─────────────────────────────────────────────────── */
 function CartaoEnvio({ f, agora }) {
   const s = situacao(f, agora);
+  const noPacote = [...f.pecas, ...(f.itens || [])];
   const r = f.rastreio;
   const urlRastreio = r && linkSeguro(r.url);
   return (
@@ -780,11 +928,12 @@ function CartaoEnvio({ f, agora }) {
       <span class={`selo-status ${s.cor}`}>{s.txt}</span>
       <h3>{f.servico ? `${f.servico.empresa} ${f.servico.nome}` : 'Envio'}</h3>
       <p class="meta">
-        {plural(f.pecas.length, 'peça', 'peças')}
+        {plural(noPacote.length, 'peça', 'peças')}
         {f.cidade ? ` para ${f.cidade}/${f.uf}` : ''}, pedido em {dataMs(f.criadoEm)}
         {f.status === 'entregue' && r && r.entregueEm ? `, entregue em ${dataMs(r.entregueEm)}` : ''}
       </p>
       {f.status !== 'entregue' && <Trilha status={f.status} />}
+      {f.lista && ['pago', 'etiqueta'].includes(f.status) && <p class="texto">Sai na coleta de {quando(f.lista.coleta)}.</p>}
       {r && r.codigo && (
         <div class="rastreio">
           <span>
@@ -797,11 +946,11 @@ function CartaoEnvio({ f, agora }) {
           )}
         </div>
       )}
-      {f.pecas.length > 0 && (
+      {noPacote.length > 0 && (
         <details class="historico">
           <summary>O que vai na caixa</summary>
           <ul class="lista-simples">
-            {f.pecas.map((p, i) => (
+            {noPacote.map((p, i) => (
               <li key={i}>
                 <span>{p.nome}</span>
                 <span>{brl(p.valorCentavos)}</span>
@@ -856,6 +1005,7 @@ function Pagamentos({ dados }) {
       <h1 class="ola">Meus pagamentos</h1>
       <p class="lead">{pagos.length ? `Você já pagou ${brl(totalPago)} por aqui, em ${plural(pagos.length, 'pagamento', 'pagamentos')}.` : 'Os pagamentos feitos pela central aparecem aqui.'}</p>
       {comPagamento.map((f) => {
+        const ehPecas = f.tipo === 'pecas';
         const s = situacao(f, agora);
         const aberto = ABERTOS.includes(f.status);
         const link = linkSeguro(f.link);
@@ -864,7 +1014,7 @@ function Pagamentos({ dados }) {
             <span class={`selo-status ${aberto ? s.cor : 'verde'}`}>{aberto ? s.txt : `Pago em ${dataMs(f.pagamento.pagoEm || f.atualizadoEm)}`}</span>
             <h3>{brl(f.pagamento.valorCentavos)}</h3>
             <p class="meta">
-              {f.pecas.length ? `${plural(f.pecas.length, 'peça', 'peças')} (${brl(f.pecasCentavos)})` : 'Só o frete'}
+              {f.pecas.length ? `${plural(f.pecas.length, 'peça', 'peças')} (${brl(f.pecasCentavos)})` : f.itens && f.itens.length ? `Frete de ${plural(f.itens.length, 'peça paga', 'peças pagas')}` : 'Só o frete'}
               {f.servico ? ` + frete ${f.servico.empresa} ${f.servico.nome} (${brl(f.servico.precoCentavos)})` : ''}
               {f.descontoCentavos ? `, com brinde de ${brl(f.descontoCentavos)}` : ''}
             </p>
@@ -873,13 +1023,18 @@ function Pagamentos({ dados }) {
                 {s.acao}
               </a>
             )}
+            {aberto && ehPecas && (
+              <a class="botao" href="#sacolinha">
+                Continuar na sacolinha
+              </a>
+            )}
           </article>
         );
       })}
       {!comPagamento.length && (
         <div class="vazio">
           <strong>Nenhum pagamento ainda</strong>
-          Quando você pedir o frete e pagar, o recibo fica guardado aqui.
+          Quando você pagar as peças ou o frete pelo site, o recibo fica guardado aqui.
         </div>
       )}
       {pagas.length > 0 && (
@@ -1134,7 +1289,7 @@ function Central({ dados, recarregar, sair, live }) {
     setAba(id);
     window.scrollTo(0, 0);
   };
-  const temAberto = dados.fretes.some((f) => ABERTOS.includes(f.status)) || dados.pecas.some((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
+  const temAberto = dados.fretes.some((f) => ABERTOS.includes(f.status)) || dados.pecas.some((p) => !p.brinde && p.valorCentavos > 0 && (!p.pago || (!p.enviada && !p.noEnvio && !p.prazoVencido)));
   const temCaminho = dados.fretes.some((f) => A_CAMINHO.includes(f.status));
 
   return (
@@ -1176,9 +1331,10 @@ function Raiz() {
     return p ? ERROS_DA_VOLTA[p] || 'Não deu para entrar. Tente de novo.' : '';
   });
 
-  async function carregar() {
+  async function carregar(conferir) {
     try {
-      const dados = await chamar('GET', '/painel');
+      // na primeira abertura (inclusive na volta do Asaas/Mercado Pago) confere na hora os pagamentos em aberto
+      const dados = conferir === true ? await chamar('POST', '/conferir', {}) : await chamar('GET', '/painel');
       setEstado({ tela: 'central', dados });
     } catch (e) {
       if (e.http === 401) setEstado({ tela: 'entrada' });
@@ -1186,7 +1342,7 @@ function Raiz() {
     }
   }
   useEffect(() => {
-    carregar();
+    carregar(true);
   }, []);
 
   async function sair() {

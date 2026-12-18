@@ -24,6 +24,13 @@
   var fmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
   var brl = (centavos) => fmt.format((Number(centavos) || 0) / 100);
   var soDigitos = (v) => String(v || "").replace(/\D/g, "");
+  var SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  var dois = (n) => String(n).padStart(2, "0");
+  var quando = (ms) => {
+    if (!ms) return "";
+    const d = new Date(ms - 3 * 36e5);
+    return `${SEMANA[d.getUTCDay()]} ${dois(d.getUTCDate())}/${dois(d.getUTCMonth() + 1)} às ${dois(d.getUTCHours())}:${dois(d.getUTCMinutes())}`;
+  };
   var dia = (iso) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
   var dataMs = (ms) =>
     ms ? new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
@@ -656,6 +663,9 @@
   }
   function situacao(f, agora) {
     const p = f.pagamento;
+    const l = f.lista;
+    if (l && ABERTOS_LISTA.includes(f.status) && agora < l.divulgacao)
+      return { txt: "Na lista da semana", cor: "neutro" };
     switch (f.status) {
       case "criado":
         return { txt: "Falta escolher o frete", cor: "", acao: "Escolher o frete" };
@@ -671,6 +681,8 @@
         return { txt: "A caminho", cor: "verde" };
       case "entregue":
         return { txt: "Entregue", cor: "neutro" };
+      case "quitado":
+        return { txt: "Peças pagas", cor: "verde" };
       case "cancelado":
         return { txt: "Cancelado", cor: "neutro" };
       default:
@@ -678,6 +690,7 @@
     }
   }
   var ABERTOS = ["criado", "aguardando_pagamento"];
+  var ABERTOS_LISTA = ["criado", "aguardando_pagamento"];
   var A_CAMINHO = ["pago", "etiqueta", "postado"];
   var PASSOS = [
     ["pago", "Pago"],
@@ -704,7 +717,13 @@
     );
   }
   function Etiqueta({ p, marcada, aoMarcar, fixa }) {
-    const sub = [p.codigo && `cód. ${p.codigo}`, p.noFrete && "já está num link de frete"].filter(Boolean).join(", ");
+    const sub = [
+      p.codigo && `cód. ${p.codigo}`,
+      p.pagando ? "já está num pagamento aberto" : p.noFrete && "já está num link de frete",
+      p.pago && p.prazoEnvio && !p.prazoVencido && `envio até ${dia(p.prazoEnvio)}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
     if (fixa || p.brinde) {
       return h(
         "li",
@@ -745,8 +764,62 @@
   }
   function FreteAberto({ f, agora }) {
     const s = situacao(f, agora);
+    const l = f.lista;
+    const esperando = !!(l && agora < l.divulgacao);
     const link = linkSeguro(f.link);
     const total = f.servico ? f.pecasCentavos + f.servico.precoCentavos : f.pecasCentavos;
+    if (f.tipo === "envio") {
+      return h(
+        "article",
+        { class: "cartao destaque" },
+        h("span", { class: `selo-status ${s.cor}` }, s.txt),
+        h("h3", null, "Meu envio"),
+        h(
+          "p",
+          { class: "meta" },
+          plural(f.itens.length, "peça paga", "peças pagas"),
+          " no pacote",
+          f.servico
+            ? `, frete ${f.servico.empresa} ${f.servico.nome} (até ${plural(f.servico.prazoDias, "dia útil", "dias úteis")})`
+            : ", frete ainda não escolhido",
+        ),
+        l && esperando
+          ? h(
+              "p",
+              { class: "texto" },
+              "A cotação do frete sai ",
+              h("strong", null, quando(l.divulgacao)),
+              ". Aí é só voltar aqui, escolher a transportadora e pagar até ",
+              quando(l.pagamento),
+              ".",
+            )
+          : h(
+              "p",
+              { class: "valor" },
+              f.servico ? `${brl(f.servico.precoCentavos)} de frete` : "Falta escolher o frete",
+            ),
+        l &&
+          !esperando &&
+          !l.atrasada &&
+          h(
+            "p",
+            { class: "texto" },
+            "Pague o frete até ",
+            h("strong", null, quando(l.pagamento)),
+            " para ir na coleta de ",
+            quando(l.coleta),
+            ".",
+          ),
+        l &&
+          l.atrasada &&
+          h(
+            "p",
+            { class: "aviso atencao" },
+            "O prazo desta semana passou. Ainda dá para pagar, mas o pacote sai na próxima coleta.",
+          ),
+        link && !esperando && h("a", { class: "botao", href: link }, s.acao || "Abrir"),
+      );
+    }
     return h(
       "article",
       { class: "cartao destaque" },
@@ -765,25 +838,8 @@
       link && h("a", { class: "botao", href: link }, s.acao || "Abrir"),
     );
   }
-  function Sacolinha({ dados, recarregar, irPara }) {
-    const agora = Date.now();
-    const aPagar = dados.pecas.filter((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
-    const brindes = dados.pecas.filter((p) => p.brinde && !p.brindeUsado);
-    const abertos = dados.fretes.filter((f) => ABERTOS.includes(f.status));
-    const [marcadas, setMarcadas] = useState(() => new Set(aPagar.map((p) => p.id)));
-    const [ocupado, setOcupado] = useState(false);
-    const [erro, setErro] = useState(null);
-    const porLive = useMemo(() => {
-      const grupos = /* @__PURE__ */ new Map();
-      for (const p of aPagar) {
-        if (!grupos.has(p.data)) grupos.set(p.data, []);
-        grupos.get(p.data).push(p);
-      }
-      return [...grupos.entries()];
-    }, [dados]);
-    const escolhidas = aPagar.filter((p) => marcadas.has(p.id));
-    const soma = escolhidas.reduce((t, p) => t + p.valorCentavos, 0);
-    const desconto = descontoDosBrindes(brindes, soma);
+  function useMarcadas(lista) {
+    const [marcadas, setMarcadas] = useState(() => new Set(lista.map((p) => p.id)));
     const alternar = (id) =>
       setMarcadas((m) => {
         const n = new Set(m);
@@ -791,20 +847,116 @@
         else n.add(id);
         return n;
       });
-    async function pedirFrete() {
-      setOcupado(true);
+    return [lista.filter((p) => marcadas.has(p.id)), marcadas, alternar];
+  }
+  function porLiveDe(lista) {
+    const grupos = /* @__PURE__ */ new Map();
+    for (const p of lista) {
+      if (!grupos.has(p.data)) grupos.set(p.data, []);
+      grupos.get(p.data).push(p);
+    }
+    return [...grupos.entries()];
+  }
+  function Etiquetas({ lista, marcadas, aoMarcar, fixa }) {
+    return porLiveDe(lista).map(([data, pecas]) =>
+      h(
+        "div",
+        { key: data },
+        h("p", { class: "live" }, "Live de ", dia(data)),
+        h(
+          "ul",
+          { class: "etiquetas" },
+          pecas.map((p) => h(Etiqueta, { key: p.id, p, marcada: marcadas && marcadas.has(p.id), aoMarcar, fixa })),
+        ),
+      ),
+    );
+  }
+  function Aviso({ erro }) {
+    if (!erro) return null;
+    return h(
+      "div",
+      { class: "aviso erro", role: "alert" },
+      erro.texto,
+      erro.link && h("a", { class: "botao", href: erro.link }, "Continuar no pagamento aberto"),
+    );
+  }
+  function PagamentoDePecasAberto({ f, agora, aoContinuar, ocupado }) {
+    const s = situacao(f, agora);
+    return h(
+      "article",
+      { class: "cartao destaque" },
+      h("span", { class: `selo-status ${s.cor}` }, s.txt),
+      h("h3", null, "Pagamento das peças"),
+      h(
+        "p",
+        { class: "meta" },
+        plural(f.pecas.length, "peça", "peças"),
+        f.descontoCentavos ? `, brinde de ${brl(f.descontoCentavos)} descontado` : "",
+      ),
+      h("p", { class: "valor" }, brl(f.pecasCentavos)),
+      h(
+        "button",
+        { class: "botao", type: "button", disabled: ocupado, onClick: aoContinuar },
+        ocupado ? "Abrindo…" : "Continuar o pagamento",
+      ),
+    );
+  }
+  function Sacolinha({ dados, recarregar, irPara }) {
+    const agora = Date.now();
+    const aPagar = dados.pecas.filter((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
+    const brindes = dados.pecas.filter((p) => p.brinde && !p.brindeUsado);
+    const pagas = dados.pecas.filter((p) => p.pago && !p.brinde && !p.enviada && !p.noEnvio);
+    const prontas = pagas.filter((p) => !p.prazoVencido);
+    const vencidas = pagas.filter((p) => p.prazoVencido);
+    const cobrancas = dados.fretes.filter((f) => f.tipo === "pecas" && ABERTOS.includes(f.status));
+    const envios = dados.fretes.filter((f) => f.tipo !== "pecas" && ABERTOS.includes(f.status));
+    const [escolhidas, marcadas, alternar] = useMarcadas(aPagar);
+    const [paraEnviar, marcadasEnvio, alternarEnvio] = useMarcadas(prontas);
+    const [ocupado, setOcupado] = useState("");
+    const [erro, setErro] = useState(null);
+    const [erroEnvio, setErroEnvio] = useState(null);
+    const soma = escolhidas.reduce((t, p) => t + p.valorCentavos, 0);
+    const desconto = descontoDosBrindes(brindes, soma);
+    const prazo =
+      prontas
+        .map((p) => p.prazoEnvio)
+        .filter(Boolean)
+        .sort()[0] || "";
+    async function pagarPecas(ids) {
+      setOcupado("pecas");
       setErro(null);
       try {
-        const r = await chamar("POST", "/frete", { vendaIds: escolhidas.map((p) => p.id) });
-        const destino = linkSeguro(r.link);
+        const r = await chamar("POST", "/pagar-pecas", { vendaIds: ids });
+        const destino = linkSeguro(r.url);
         if (destino) location.assign(destino);
+        else {
+          setOcupado("");
+          recarregar();
+        }
+      } catch (e) {
+        setErro({ texto: e.message });
+        setOcupado("");
+        if (e.codigo === "sem_cpf") irPara("perfil");
+      }
+    }
+    async function pedirEnvio() {
+      setOcupado("envio");
+      setErroEnvio(null);
+      try {
+        const r = await chamar("POST", "/envio", { vendaIds: paraEnviar.map((p) => p.id) });
+        const destino = linkSeguro(r.link);
+        if (r.lista && !r.lista.liberada) {
+          setOcupado("");
+          recarregar();
+        } else if (destino) location.assign(destino);
         else recarregar();
       } catch (e) {
-        setErro({ texto: e.message, link: e.extra && linkSeguro(e.extra.link) });
-        setOcupado(false);
+        setErroEnvio({ texto: e.message, link: e.extra && linkSeguro(e.extra.link) });
+        setOcupado("");
       }
     }
     const nome = dados.cliente.primeiroNome;
+    const nada = !aPagar.length && !pagas.length && !cobrancas.length && !envios.length;
     return h(
       Fragment,
       null,
@@ -812,40 +964,52 @@
       h(
         "p",
         { class: "lead" },
-        aPagar.length
-          ? h(
-              Fragment,
-              null,
-              h("strong", null, plural(aPagar.length, "peça esperando", "peças esperando")),
-              " o seu frete, somando ",
-              h("strong", null, brl(aPagar.reduce((t, p) => t + p.valorCentavos, 0))),
-              ".",
-            )
-          : "Sua sacolinha está vazia por enquanto.",
+        aPagar.length > 0 &&
+          h(
+            Fragment,
+            null,
+            h("strong", null, plural(aPagar.length, "peça esperando", "peças esperando")),
+            " pagamento, somando ",
+            h("strong", null, brl(aPagar.reduce((t, p) => t + p.valorCentavos, 0))),
+            ".",
+            " ",
+          ),
+        prontas.length > 0 &&
+          h(
+            Fragment,
+            null,
+            h("strong", null, plural(prontas.length, "peça paga", "peças pagas")),
+            " esperando você pedir o envio",
+            prazo ? ` até ${dia(prazo)}` : "",
+            ".",
+          ),
+        !aPagar.length && !prontas.length && "Sua sacolinha está vazia por enquanto.",
       ),
-      abertos.map((f) => h(FreteAberto, { key: f.id, f, agora })),
+      cobrancas.map((f) =>
+        h(PagamentoDePecasAberto, {
+          key: f.id,
+          f,
+          agora,
+          ocupado: ocupado === "pecas",
+          aoContinuar: () => pagarPecas(f.pecaIds),
+        }),
+      ),
+      envios.map((f) => h(FreteAberto, { key: f.id, f, agora })),
       aPagar.length > 0 &&
         h(
           "section",
-          { "aria-labelledby": "t-sacolinha" },
-          h("h2", { class: "secao", id: "t-sacolinha" }, "Sua sacolinha"),
+          { "aria-labelledby": "t-pagar" },
+          h("h2", { class: "secao", id: "t-pagar" }, "Peças para pagar"),
           h(
             "p",
             { class: "texto" },
-            "Vai tudo no mesmo pacote. Toque numa etiqueta para tirar a peça deste envio. O frete você escolhe na próxima tela, pelo CEP, e paga junto com as peças: Pix, cartão de crédito ou débito.",
+            "Pague as peças agora, pelo site: Pix, cartão de crédito ou débito. O envio você pede depois, quando quiser juntar as compras",
+            dados.loja.prazoEnvioDias
+              ? `, em até ${plural(dados.loja.prazoEnvioDias, "dia", "dias")} depois de cada live`
+              : "",
+            ".",
           ),
-          porLive.map(([data, pecas]) =>
-            h(
-              "div",
-              { key: data },
-              h("p", { class: "live" }, "Live de ", dia(data)),
-              h(
-                "ul",
-                { class: "etiquetas" },
-                pecas.map((p) => h(Etiqueta, { key: p.id, p, marcada: marcadas.has(p.id), aoMarcar: alternar })),
-              ),
-            ),
-          ),
+          h(Etiquetas, { lista: aPagar, marcadas, aoMarcar: alternar }),
           brindes.length > 0 &&
             h(
               Fragment,
@@ -869,7 +1033,7 @@
             desconto > 0 &&
               h("div", { class: "linha verde" }, h("span", null, "Brinde"), h("span", null, "− ", brl(desconto))),
           ),
-          dados.loja.podePedirFrete
+          dados.loja.podePagarPecas
             ? h(
                 "div",
                 { class: "fechamento" },
@@ -881,26 +1045,83 @@
                 ),
                 h(
                   "button",
-                  { class: "botao", type: "button", disabled: ocupado || !escolhidas.length, onClick: pedirFrete },
-                  ocupado ? "Preparando…" : escolhidas.length ? "Solicitar meu frete" : "Escolha uma peça",
+                  {
+                    class: "botao",
+                    type: "button",
+                    disabled: !!ocupado || !escolhidas.length,
+                    onClick: () => pagarPecas(escolhidas.map((p) => p.id)),
+                  },
+                  ocupado === "pecas"
+                    ? "Abrindo o pagamento…"
+                    : escolhidas.length
+                      ? "Pagar as peças"
+                      : "Escolha uma peça",
                 ),
               )
-            : h("p", { class: "aviso atencao" }, "Por enquanto a loja manda o link do frete pelo WhatsApp."),
-          erro &&
+            : h("p", { class: "aviso atencao" }, "Por enquanto a loja manda o pagamento pelo WhatsApp."),
+          h(Aviso, { erro }),
+        ),
+      pagas.length > 0 &&
+        h(
+          "section",
+          { "aria-labelledby": "t-envio" },
+          h("h2", { class: "secao", id: "t-envio" }, "Pagas, prontas para enviar"),
+          prontas.length > 0 &&
             h(
-              "div",
-              { class: "aviso erro", role: "alert" },
-              erro.texto,
-              erro.link && h("a", { class: "botao", href: erro.link }, "Continuar no pagamento aberto"),
+              Fragment,
+              null,
+              h(
+                "p",
+                { class: "texto" },
+                "Vai tudo no mesmo pacote. ",
+                prazo ? `Peça o envio até ${dia(prazo)}. ` : "",
+                dados.loja.lista
+                  ? `Os pedidos desta semana fecham ${quando(dados.loja.lista.fechamento)}. A cotação do frete sai ${quando(dados.loja.lista.divulgacao)}: você escolhe a transportadora e paga só o frete até ${quando(dados.loja.lista.pagamento)}.`
+                  : "Na próxima tela você digita o CEP, escolhe o frete e paga só o frete.",
+              ),
+              h(Etiquetas, { lista: prontas, marcadas: marcadasEnvio, aoMarcar: alternarEnvio }),
+              dados.loja.podePedirFrete
+                ? h(
+                    "div",
+                    { class: "fechamento" },
+                    h(
+                      "p",
+                      { class: "a-pagar" },
+                      h("span", null, plural(paraEnviar.length, "peça no pacote", "peças no pacote")),
+                    ),
+                    h(
+                      "button",
+                      {
+                        class: "botao",
+                        type: "button",
+                        disabled: !!ocupado || !paraEnviar.length,
+                        onClick: pedirEnvio,
+                      },
+                      ocupado === "envio" ? "Preparando…" : paraEnviar.length ? "Pedir o envio" : "Escolha uma peça",
+                    ),
+                  )
+                : h("p", { class: "aviso atencao" }, "Por enquanto a loja combina o envio pelo WhatsApp."),
+              h(Aviso, { erro: erroEnvio }),
+            ),
+          vencidas.length > 0 &&
+            h(
+              "details",
+              { class: "historico" },
+              h("summary", null, "Prazo de envio encerrado (", vencidas.length, ")"),
+              h(
+                "p",
+                { class: "texto" },
+                "O prazo para pedir o envio destas peças já passou. Fale com a loja pelo WhatsApp para combinar.",
+              ),
+              h(Etiquetas, { lista: vencidas, fixa: true }),
             ),
         ),
-      !aPagar.length &&
-        !abertos.length &&
+      nada &&
         h(
           "div",
           { class: "vazio" },
-          h("strong", null, "Nada esperando pagamento"),
-          "Quando você comprar numa live, as peças aparecem aqui e você pede o frete por esta página.",
+          h("strong", null, "Nada por aqui agora"),
+          "Quando você comprar numa live, as peças aparecem aqui: você paga pelo site e depois pede o envio.",
           dados.fretes.some((f) => A_CAMINHO.includes(f.status)) &&
             h(
               "p",
@@ -916,6 +1137,7 @@
   }
   function CartaoEnvio({ f, agora }) {
     const s = situacao(f, agora);
+    const noPacote = [...f.pecas, ...(f.itens || [])];
     const r = f.rastreio;
     const urlRastreio = r && linkSeguro(r.url);
     return h(
@@ -926,13 +1148,16 @@
       h(
         "p",
         { class: "meta" },
-        plural(f.pecas.length, "peça", "peças"),
+        plural(noPacote.length, "peça", "peças"),
         f.cidade ? ` para ${f.cidade}/${f.uf}` : "",
         ", pedido em ",
         dataMs(f.criadoEm),
         f.status === "entregue" && r && r.entregueEm ? `, entregue em ${dataMs(r.entregueEm)}` : "",
       ),
       f.status !== "entregue" && h(Trilha, { status: f.status }),
+      f.lista &&
+        ["pago", "etiqueta"].includes(f.status) &&
+        h("p", { class: "texto" }, "Sai na coleta de ", quando(f.lista.coleta), "."),
       r &&
         r.codigo &&
         h(
@@ -941,7 +1166,7 @@
           h("span", null, "Rastreio ", h("code", null, r.codigo)),
           urlRastreio && h("a", { href: urlRastreio, target: "_blank", rel: "noopener noreferrer" }, "Acompanhar"),
         ),
-      f.pecas.length > 0 &&
+      noPacote.length > 0 &&
         h(
           "details",
           { class: "historico" },
@@ -949,7 +1174,7 @@
           h(
             "ul",
             { class: "lista-simples" },
-            f.pecas.map((p, i) => h("li", { key: i }, h("span", null, p.nome), h("span", null, brl(p.valorCentavos)))),
+            noPacote.map((p, i) => h("li", { key: i }, h("span", null, p.nome), h("span", null, brl(p.valorCentavos)))),
           ),
         ),
     );
@@ -1004,6 +1229,7 @@
           : "Os pagamentos feitos pela central aparecem aqui.",
       ),
       comPagamento.map((f) => {
+        const ehPecas = f.tipo === "pecas";
         const s = situacao(f, agora);
         const aberto = ABERTOS.includes(f.status);
         const link = linkSeguro(f.link);
@@ -1019,11 +1245,16 @@
           h(
             "p",
             { class: "meta" },
-            f.pecas.length ? `${plural(f.pecas.length, "peça", "peças")} (${brl(f.pecasCentavos)})` : "Só o frete",
+            f.pecas.length
+              ? `${plural(f.pecas.length, "peça", "peças")} (${brl(f.pecasCentavos)})`
+              : f.itens && f.itens.length
+                ? `Frete de ${plural(f.itens.length, "peça paga", "peças pagas")}`
+                : "Só o frete",
             f.servico ? ` + frete ${f.servico.empresa} ${f.servico.nome} (${brl(f.servico.precoCentavos)})` : "",
             f.descontoCentavos ? `, com brinde de ${brl(f.descontoCentavos)}` : "",
           ),
           aberto && link && h("a", { class: "botao", href: link }, s.acao),
+          aberto && ehPecas && h("a", { class: "botao", href: "#sacolinha" }, "Continuar na sacolinha"),
         );
       }),
       !comPagamento.length &&
@@ -1031,7 +1262,7 @@
           "div",
           { class: "vazio" },
           h("strong", null, "Nenhum pagamento ainda"),
-          "Quando você pedir o frete e pagar, o recibo fica guardado aqui.",
+          "Quando você pagar as peças ou o frete pelo site, o recibo fica guardado aqui.",
         ),
       pagas.length > 0 &&
         h(
@@ -1348,7 +1579,9 @@
     };
     const temAberto =
       dados.fretes.some((f) => ABERTOS.includes(f.status)) ||
-      dados.pecas.some((p) => !p.pago && !p.brinde && p.valorCentavos > 0);
+      dados.pecas.some(
+        (p) => !p.brinde && p.valorCentavos > 0 && (!p.pago || (!p.enviada && !p.noEnvio && !p.prazoVencido)),
+      );
     const temCaminho = dados.fretes.some((f) => A_CAMINHO.includes(f.status));
     return h(
       "div",
@@ -1394,9 +1627,9 @@
       if (p) history.replaceState(null, "", location.pathname + location.hash);
       return p ? ERROS_DA_VOLTA[p] || "Não deu para entrar. Tente de novo." : "";
     });
-    async function carregar() {
+    async function carregar(conferir) {
       try {
-        const dados = await chamar("GET", "/painel");
+        const dados = conferir === true ? await chamar("POST", "/conferir", {}) : await chamar("GET", "/painel");
         setEstado({ tela: "central", dados });
       } catch (e) {
         if (e.http === 401) setEstado({ tela: "entrada" });
@@ -1404,7 +1637,7 @@
       }
     }
     useEffect(() => {
-      carregar();
+      carregar(true);
     }, []);
     async function sair() {
       await chamar("POST", "/sair", {}).catch(() => {});

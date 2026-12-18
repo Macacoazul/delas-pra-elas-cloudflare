@@ -1514,7 +1514,7 @@
       if (!f.clienteId || !porId.has(f.clienteId)) continue;
       const c = porId.get(f.clienteId);
       if (ABERTOS.includes(f.status) && (!c.linkAberto || f.criadoEm > c.linkAberto.criadoEm)) c.linkAberto = f;
-      if (["pago", "etiqueta", "postado", "entregue"].includes(f.status)) c.fretesPagos += 1;
+      if (f.tipo !== "pecas" && ["pago", "etiqueta", "postado", "entregue"].includes(f.status)) c.fretesPagos += 1;
     }
     return [...porId.values()].map((c) => {
       const aberto = c.abertas.reduce((t2, v) => t2 + centavos(v.valor), 0);
@@ -1694,10 +1694,12 @@
     const [confirmando, setConfirmando] = useState(false);
     const [ocupado, setOcupado] = useState(false);
     const status = c.linkAberto
-      ? {
-          txt: c.linkAberto.pagamento ? "Link enviado: esperando pagar" : "Link enviado: falta escolher o frete",
-          cor: "amber",
-        }
+      ? c.linkAberto.tipo === "pecas"
+        ? { txt: "Pagando as peças pelo site", cor: "amber" }
+        : {
+            txt: c.linkAberto.pagamento ? "Link enviado: esperando pagar" : "Link enviado: falta escolher o frete",
+            cor: "amber",
+          }
       : c.faltaCentavos > 0
         ? { txt: "Sem link de pagamento", cor: "rose" }
         : { txt: "Em dia", cor: "green" };
@@ -2126,7 +2128,9 @@
         new Date((f.pagamento && f.pagamento.pagoEm) || f.atualizadoEm || f.criadoEm || 0)
           .toISOString()
           .startsWith(mes);
-      const pagos = fretes.filter((f) => ["pago", "etiqueta", "postado", "entregue"].includes(f.status) && doMes(f));
+      const pagos = fretes.filter(
+        (f) => ["pago", "etiqueta", "postado", "entregue", "quitado"].includes(f.status) && doMes(f),
+      );
       return {
         vendas,
         vendido,
@@ -2140,7 +2144,7 @@
         lives: [...porLive.values()].sort((a, b) => b.data.localeCompare(a.data)),
         top,
         farm: [...farm.values()].sort((a, b) => b.n - a.n),
-        pagos: pagos.length,
+        pagos: pagos.filter((f) => f.tipo !== "pecas").length,
         freteCobrado: pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0),
         online: pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0),
       };
@@ -2413,6 +2417,13 @@
   ];
   var SITE_OK =
     /^(https:\/\/[A-Za-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}))(:\d+)?$/;
+  var DIAS_DA_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  var AGENDA_PADRAO = {
+    fechamento: { dia: 1, hora: "12:00" },
+    divulgacao: { dia: 2, hora: "21:00" },
+    pagamento: { dia: 3, hora: "12:00" },
+    coleta: { dia: 3, hora: "14:00" },
+  };
   function Campo({ rotulo, ajuda, children }) {
     return h(
       Fragment,
@@ -2505,6 +2516,8 @@
         pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
         emailDe: (config.central && config.central.emailDe) || "",
         instagram: (config.central && config.central.instagram) || "",
+        listaSemanal: !!(config.central && config.central.listaSemanal),
+        agenda: { ...AGENDA_PADRAO, ...((config.central && config.central.agenda) || {}) },
       },
     }));
     const [erro, setErro] = useState("");
@@ -2641,6 +2654,9 @@
         },
         mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
         central: {
+          ...(config.central || {}),
+          listaSemanal: d.central.listaSemanal,
+          agenda: d.central.agenda,
           ativa: d.central.ativa,
           caixaId: d.central.caixaId,
           pesoBaseKg: pesoBase,
@@ -3080,6 +3096,64 @@
           ),
         ),
         h("p", { style: S2.ajuda }, "O frete é cotado com caixa vazia + peso por peça × número de peças."),
+        h(Interruptor, {
+          ligado: d.central.listaSemanal,
+          onMudar: (v) => mudarCentral("listaSemanal", v),
+          titulo: "Envios por lista da semana",
+          ajuda:
+            "Os pedidos de envio entram na lista da semana. A cliente só vê a cotação e paga o frete na divulgação; a etiqueta sai sozinha quando ela paga.",
+        }),
+        d.central.listaSemanal &&
+          h(
+            Fragment,
+            null,
+            h(
+              "p",
+              { style: { ...S2.ajuda, marginTop: 10 } },
+              "Agenda de toda semana (horário de Brasília). Dá para mudar as datas de uma semana só em Fretes e postagens.",
+            ),
+            [
+              ["fechamento", "Fechamento da lista"],
+              ["divulgacao", "Divulgação das cotações"],
+              ["pagamento", "Pagamento do frete até"],
+              ["coleta", "Coleta"],
+            ].map(([k, rotulo]) =>
+              h(
+                "div",
+                { key: k },
+                h("label", { style: S2.label }, rotulo),
+                h(
+                  "div",
+                  { style: { display: "flex", gap: 10 } },
+                  h(
+                    "select",
+                    {
+                      style: { ...S2.input, flex: 1 },
+                      "aria-label": `${rotulo}: dia`,
+                      value: d.central.agenda[k].dia,
+                      onChange: (e) =>
+                        mudarCentral("agenda", {
+                          ...d.central.agenda,
+                          [k]: { ...d.central.agenda[k], dia: Number(e.target.value) },
+                        }),
+                    },
+                    DIAS_DA_SEMANA.map((nome, i) => h("option", { key: i, value: i }, nome)),
+                  ),
+                  h("input", {
+                    type: "time",
+                    style: { ...S2.input, width: 130 },
+                    "aria-label": `${rotulo}: hora`,
+                    value: d.central.agenda[k].hora,
+                    onChange: (e) =>
+                      mudarCentral("agenda", {
+                        ...d.central.agenda,
+                        [k]: { ...d.central.agenda[k], hora: e.target.value || d.central.agenda[k].hora },
+                      }),
+                  }),
+                ),
+              ),
+            ),
+          ),
         h("label", { style: S2.label }, "Quem assina o e-mail do código de entrada"),
         h("input", {
           style: S2.input,
@@ -3669,6 +3743,362 @@
     );
   }
 
+  // app/fretes/semana.jsx
+  var FUSO = 3 * 36e5;
+  var dois = (n) => String(n).padStart(2, "0");
+  var SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  function paraCampo2(ms) {
+    if (!ms) return "";
+    const d = new Date(ms - FUSO);
+    return `${d.getUTCFullYear()}-${dois(d.getUTCMonth() + 1)}-${dois(d.getUTCDate())}T${dois(d.getUTCHours())}:${dois(d.getUTCMinutes())}`;
+  }
+  function doCampo(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v || "");
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) + FUSO : NaN;
+  }
+  function quandoBr(ms) {
+    if (!ms) return "";
+    const d = new Date(ms - FUSO);
+    return `${SEMANA[d.getUTCDay()]} ${dois(d.getUTCDate())}/${dois(d.getUTCMonth() + 1)} às ${dois(d.getUTCHours())}:${dois(d.getUTCMinutes())}`;
+  }
+  var PAGOS = ["pago", "etiqueta", "postado", "entregue"];
+  function situacaoNaLista(f, lista, agora) {
+    if (f.status === "cancelado") return { txt: "Cancelado", cor: "neutral" };
+    if (PAGOS.includes(f.status)) {
+      if (f.status === "pago") return { txt: "Pago · etiqueta saindo", cor: "green" };
+      if (f.status === "etiqueta") return { txt: "Etiqueta pronta", cor: "green" };
+      return { txt: f.status === "postado" ? "Postado" : "Entregue", cor: "neutral" };
+    }
+    if (agora < lista.divulgacao) return { txt: "Esperando a cotação", cor: "neutral" };
+    if (agora > lista.pagamento) return { txt: "Não pagou no prazo · vai na próxima coleta", cor: "amber" };
+    return { txt: f.status === "aguardando_pagamento" ? "Pagando" : "Escolhendo o frete", cor: "amber" };
+  }
+  var escapar = (s) =>
+    String(s === null || s === void 0 ? "" : s).replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    );
+  function imprimir(lista, pedidos, agora) {
+    const linhas = pedidos
+      .map((f, i) => {
+        const s = situacaoNaLista(f, lista, agora);
+        const pecas = (f.itens || f.pecas || []).map((p) => escapar(p.nome)).join("<br>");
+        const serv = f.servico ? `${escapar(f.servico.empresa)} ${escapar(f.servico.nome)}` : "—";
+        return `<tr><td>${i + 1}</td><td><strong>${escapar(f.clienteNome)}</strong><br><small>${escapar(f.whatsapp || "")}</small></td><td>${escapar([f.cidade, f.uf].filter(Boolean).join("/") || "—")}</td><td>${pecas || "—"}</td><td>${serv}</td><td>${escapar(s.txt)}${f.rastreio && f.rastreio.codigo ? `<br><small>${escapar(f.rastreio.codigo)}</small>` : ""}</td><td class="ok"></td></tr>`;
+      })
+      .join("");
+    const w = window.open("", "_blank");
+    if (!w) return false;
+    w.document
+      .write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapar(lista.nome)}</title><style>
+    body{font-family:system-ui,sans-serif;color:#222;margin:24px}h1{font-size:22px;margin:0 0 4px}p{margin:0 0 14px;font-size:13px;color:#555}
+    table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #bbb;padding:6px 8px;text-align:left;vertical-align:top}
+    th{background:#f2f2f2}td.ok{width:34px}small{color:#666}@media print{body{margin:10mm}}</style></head><body>
+    <h1>${escapar(lista.nome)}</h1>
+    <p>Fechamento ${escapar(quandoBr(lista.fechamento))} · Cotações ${escapar(quandoBr(lista.divulgacao))} · Pagamento até ${escapar(quandoBr(lista.pagamento))} · Coleta ${escapar(quandoBr(lista.coleta))} · ${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"}</p>
+    <table><thead><tr><th>#</th><th>Cliente</th><th>Cidade</th><th>Peças</th><th>Transportadora</th><th>Situação</th><th>✓</th></tr></thead><tbody>${linhas || '<tr><td colspan="7">Nenhum pedido nesta lista.</td></tr>'}</tbody></table>
+    <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+    return true;
+  }
+  var C = {
+    cartao: {
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 18,
+      padding: "18px 20px",
+      margin: "14px 20px 0",
+    },
+    topo: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" },
+    titulo: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 24,
+      color: t.ink,
+      display: "flex",
+      alignItems: "center",
+      gap: 10,
+      margin: 0,
+    },
+    selo: (aberta) => ({
+      fontFamily: "inherit",
+      fontSize: 12,
+      fontWeight: 500,
+      padding: "2px 9px",
+      borderRadius: 20,
+      background: aberta ? t.greenSoft : t.line,
+      color: aberta ? t.green : t.inkSoft,
+    }),
+    botoes: { display: "flex", gap: 8, flexWrap: "wrap" },
+    btnClaro: {
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 22,
+      padding: "10px 16px",
+      fontSize: 14,
+      color: t.ink,
+      fontFamily: "inherit",
+      cursor: "pointer",
+    },
+    btnEscuro: {
+      background: t.ink,
+      border: `1px solid ${t.ink}`,
+      borderRadius: 22,
+      padding: "10px 16px",
+      fontSize: 14,
+      color: "#FFFEFB",
+      fontFamily: "inherit",
+      cursor: "pointer",
+    },
+    grade: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", columnGap: 18 },
+    resumo: {
+      display: "flex",
+      gap: 14,
+      flexWrap: "wrap",
+      fontSize: 14,
+      color: t.inkSoft,
+      marginTop: 16,
+      paddingTop: 14,
+      borderTop: `1px solid ${t.line}`,
+    },
+    pedido: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 10,
+      width: "100%",
+      background: "none",
+      border: "none",
+      borderTop: `1px solid ${t.line}`,
+      padding: "10px 0",
+      textAlign: "left",
+      fontFamily: "inherit",
+      cursor: "pointer",
+      color: t.ink,
+    },
+  };
+  function ListaDaSemana({ fretes, ligada, agora, onFlash, abrirFrete, irParaAjustes }) {
+    const [dados, setDados] = useState(null);
+    const [escolhida, setEscolhida] = useState("");
+    const [form, setForm] = useState(null);
+    const [erro, setErro] = useState("");
+    const [ocupado, setOcupado] = useState("");
+    const [verPedidos, setVerPedidos] = useState(false);
+    const carregar = async (manter) => {
+      try {
+        const r = await chamar("listarListas");
+        setDados(r);
+        const id =
+          manter && r.listas.some((l) => l.id === manter) ? manter : r.atual || (r.listas[0] && r.listas[0].id) || "";
+        setEscolhida(id);
+      } catch (e) {
+        setErro(e.message);
+      }
+    };
+    useEffect(() => {
+      if (ligada) carregar();
+    }, [ligada]);
+    const lista = dados && dados.listas.find((l) => l.id === escolhida);
+    useEffect(() => {
+      if (lista)
+        setForm({
+          nome: lista.nome,
+          fechamento: paraCampo2(lista.fechamento),
+          divulgacao: paraCampo2(lista.divulgacao),
+          pagamento: paraCampo2(lista.pagamento),
+          coleta: paraCampo2(lista.coleta),
+        });
+    }, [
+      lista && lista.id,
+      lista && lista.fechamento,
+      lista && lista.divulgacao,
+      lista && lista.pagamento,
+      lista && lista.coleta,
+      lista && lista.nome,
+    ]);
+    if (!ligada) {
+      return h(
+        "div",
+        { style: { ...C.cartao, fontSize: 14, color: t.inkSoft, lineHeight: 1.5 } },
+        "Quer juntar os envios numa lista por semana (fechamento, divulgação das cotações e coleta)? Ligue em Ajustes, no bloco Área das clientes.",
+        " ",
+        h("button", { style: S2.linkRose, onClick: irParaAjustes }, "Ligar a lista da semana"),
+      );
+    }
+    if (!dados || !lista || !form) {
+      return h(
+        "div",
+        { style: { ...C.cartao, fontSize: 14, color: erro ? t.red : t.inkSoft } },
+        erro || "Carregando a lista da semana…",
+      );
+    }
+    const aberta = lista.status === "aberta";
+    const pedidos = fretes
+      .filter((f) => f.listaId === lista.id && f.status !== "cancelado")
+      .sort((a, b) => String(a.clienteNome).localeCompare(String(b.clienteNome)));
+    const pagos = pedidos.filter((f) => PAGOS.includes(f.status)).length;
+    const atrasados = pedidos.filter((f) => !PAGOS.includes(f.status) && agora > lista.pagamento).length;
+    const salvar = async () => {
+      setErro("");
+      const corpo = { id: lista.id, nome: form.nome };
+      for (const k of ["fechamento", "divulgacao", "pagamento", "coleta"]) {
+        corpo[k] = doCampo(form[k]);
+        if (!Number.isFinite(corpo[k])) return setErro("Preencha todas as datas.");
+      }
+      setOcupado("salvar");
+      try {
+        await chamar("salvarLista", corpo);
+        await carregar(lista.id);
+        onFlash("Datas salvas");
+      } catch (e) {
+        setErro(e.message);
+      } finally {
+        setOcupado("");
+      }
+    };
+    const fechar = async () => {
+      if (!window.confirm(`Fechar "${lista.nome}" agora? Os próximos pedidos de envio vão para a lista seguinte.`))
+        return;
+      setOcupado("fechar");
+      try {
+        await chamar("fecharLista", { id: lista.id });
+        await carregar(lista.id);
+        onFlash("Lista fechada");
+      } catch (e) {
+        setErro(e.message);
+      } finally {
+        setOcupado("");
+      }
+    };
+    const campo = (k, rotulo, ajuda) =>
+      h(
+        "div",
+        null,
+        h("label", { style: S2.label, htmlFor: `lista-${k}` }, rotulo),
+        h("input", {
+          id: `lista-${k}`,
+          type: k === "nome" ? "text" : "datetime-local",
+          style: S2.input,
+          value: form[k],
+          onChange: (e) => setForm({ ...form, [k]: e.target.value }),
+        }),
+        ajuda && h("p", { style: { ...S2.ajuda, fontSize: 12 } }, ajuda),
+      );
+    return h(
+      "section",
+      { style: C.cartao, "aria-label": "Lista da semana" },
+      h(
+        "div",
+        { style: C.topo },
+        h("h2", { style: C.titulo }, lista.nome, h("span", { style: C.selo(aberta) }, aberta ? "aberta" : "fechada")),
+        h(
+          "div",
+          { style: C.botoes },
+          h(
+            "button",
+            {
+              style: C.btnClaro,
+              onClick: () =>
+                imprimir(lista, pedidos, agora) || onFlash("Libere as janelas (pop-up) deste site para imprimir"),
+            },
+            "Lista para impressão",
+          ),
+          aberta &&
+            h(
+              "button",
+              { style: C.btnEscuro, disabled: !!ocupado, onClick: fechar },
+              ocupado === "fechar" ? "Fechando…" : "Fechar lista",
+            ),
+        ),
+      ),
+      dados.listas.length > 1 &&
+        h(
+          "select",
+          {
+            "aria-label": "Escolher a semana",
+            style: { ...S2.input, marginTop: 12, padding: "9px 12px", fontSize: 14, width: "auto" },
+            value: lista.id,
+            onChange: (e) => setEscolhida(e.target.value),
+          },
+          dados.listas.map((l) =>
+            h("option", { key: l.id, value: l.id }, l.nome, " ", l.status === "aberta" ? "(aberta)" : ""),
+          ),
+        ),
+      h(
+        "div",
+        { style: C.grade },
+        campo("nome", "Nome da lista"),
+        campo(
+          "fechamento",
+          "Fechamento",
+          aberta ? "A lista fecha sozinha neste horário." : "Depois disso, os pedidos vão para a lista seguinte.",
+        ),
+        campo(
+          "divulgacao",
+          "Divulgação das cotações",
+          "A partir daqui a cliente vê o frete, escolhe a transportadora e paga.",
+        ),
+        campo("pagamento", "Pagamento do frete até", "Quem pagar depois ainda pode pagar, mas vai na coleta seguinte."),
+        campo("coleta", "Coleta"),
+      ),
+      erro && h("p", { style: S2.erro }, erro),
+      h(
+        "button",
+        { style: { ...C.btnEscuro, marginTop: 16, padding: "11px 20px" }, disabled: !!ocupado, onClick: salvar },
+        ocupado === "salvar" ? "Salvando…" : "Salvar datas",
+      ),
+      h(
+        "div",
+        { style: C.resumo },
+        h(
+          "span",
+          null,
+          h("strong", { style: { color: t.ink } }, pedidos.length),
+          " ",
+          pedidos.length === 1 ? "pedido" : "pedidos",
+        ),
+        h("span", null, h("strong", { style: { color: t.ink } }, pagos), " ", pagos === 1 ? "pago" : "pagos"),
+        agora > lista.pagamento &&
+          atrasados > 0 &&
+          h("span", { style: { color: t.amber } }, atrasados, " sem pagar no prazo"),
+        agora < lista.divulgacao && h("span", null, "cotações saem ", quandoBr(lista.divulgacao)),
+        pedidos.length > 0 &&
+          h(
+            "button",
+            { style: S2.linkRose, onClick: () => setVerPedidos(!verPedidos), "aria-expanded": verPedidos },
+            verPedidos ? "Esconder pedidos" : "Ver pedidos",
+          ),
+      ),
+      verPedidos &&
+        h(
+          "div",
+          { style: { marginTop: 6 } },
+          pedidos.map((f) => {
+            const s = situacaoNaLista(f, lista, agora);
+            return h(
+              "button",
+              { key: f.id, style: C.pedido, onClick: () => abrirFrete(f.id) },
+              h(
+                "span",
+                { style: { minWidth: 0 } },
+                h("span", { style: { fontWeight: 500 } }, f.clienteNome),
+                h(
+                  "span",
+                  { style: { display: "block", fontSize: 13, color: t.inkSoft } },
+                  (f.itens || []).length,
+                  " ",
+                  (f.itens || []).length === 1 ? "peça" : "peças",
+                  f.cidade ? ` · ${f.cidade}/${f.uf}` : "",
+                  f.servico ? ` · ${f.servico.empresa} ${f.servico.nome}` : "",
+                ),
+              ),
+              h(ChipStatus, { cor: s.cor }, s.txt),
+            );
+          }),
+        ),
+    );
+  }
+
   // app/moldura.jsx
   var TELA_GRANDE = "(min-width: 960px)";
   function useTelaGrande() {
@@ -3863,6 +4293,8 @@
         return { txt: "Postado · a caminho", cor: "neutral" };
       case "entregue":
         return { txt: "Entregue", cor: "neutral" };
+      case "quitado":
+        return { txt: "Peças pagas pelo site", cor: "green" };
       case "cancelado":
         return { txt: "Cancelado", cor: "neutral" };
       default:
@@ -4408,6 +4840,12 @@ Acompanhe aqui: ${link}`
               : "",
           ],
           [
+            "No pacote",
+            Array.isArray(f.itens) && f.itens.length
+              ? `${f.itens.map((x) => x.nome).join(", ")} (já pagas antes; este link cobra só o frete)`
+              : "",
+          ],
+          [
             "Brinde",
             f.descontoCentavos
               ? `${(f.brindes || []).map((b) => b.nome).join(", ")} · desconto de ${brlCentavos(f.descontoCentavos)}`
@@ -4701,7 +5139,8 @@ Acompanhe aqui: ${link}`
     );
   }
   function Fretes({ aoPerderLogin, usuario }) {
-    const [fretes, setFretes] = useState([]);
+    const [todos, setFretes] = useState([]);
+    const fretes = useMemo(() => todos.filter((f) => f.tipo !== "pecas"), [todos]);
     const [carregou, setCarregou] = useState(false);
     const [semConexao, setSemConexao] = useState(false);
     const [clientes, setClientes] = useState([]);
@@ -4740,6 +5179,10 @@ Acompanhe aqui: ${link}`
           if (anterior.current) {
             lista.forEach((f) => {
               const antes = anterior.current[f.id];
+              if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "quitado") {
+                flash(`${primeiroNome2(f.clienteNome)} pagou as peças pelo site!`, "pago");
+                if (navigator.vibrate) navigator.vibrate(200);
+              }
               if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "pago") {
                 flash(
                   `${primeiroNome2(f.clienteNome)} pagou${f.forma === "checkout" ? "" : " o frete"}! Já dá para gerar a etiqueta.`,
@@ -4850,8 +5293,8 @@ Acompanhe aqui: ${link}`
       return void 0;
     };
     const devendo = useMemo(
-      () => situacaoDasClientes(dados, fretes).filter((c) => c.faltaCentavos > 0).length,
-      [dados, fretes],
+      () => situacaoDasClientes(dados, todos).filter((c) => c.faltaCentavos > 0).length,
+      [dados, todos],
     );
     const avisos = {
       fretes: fretes.filter((f) => f.status === "pago" || f.status === "etiqueta").length,
@@ -4933,7 +5376,7 @@ Acompanhe aqui: ${link}`
           secao === "pagamentos" &&
             h(Pagamentos, {
               dados,
-              fretes,
+              fretes: todos,
               carregouDados,
               config,
               onCriarLink: (c) => {
@@ -4943,11 +5386,19 @@ Acompanhe aqui: ${link}`
               onMarcarPagas: marcarPagas,
               onFlash: flash,
             }),
-          secao === "relatorios" && h(Relatorios, { dados, fretes, carregouDados, agora }),
+          secao === "relatorios" && h(Relatorios, { dados, fretes: todos, carregouDados, agora }),
           secao === "fretes" &&
             h(
               Fragment,
               null,
+              h(ListaDaSemana, {
+                fretes,
+                ligada: !!(config.central && config.central.listaSemanal),
+                agora,
+                onFlash: flash,
+                abrirFrete,
+                irParaAjustes: () => setFolha({ tipo: "ajustes" }),
+              }),
               h(
                 "div",
                 { style: S2.esteira, role: "tablist", "aria-label": "Etapas" },

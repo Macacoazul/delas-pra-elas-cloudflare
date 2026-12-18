@@ -20,6 +20,7 @@ import siteFretes1 from './site-fretes-1.js';
 import siteFretes2 from './site-fretes-2.js';
 import siteFretes3 from './site-fretes-3.js';
 import siteFretes4 from './site-fretes-4.js';
-import siteCentral from './site-central.js';
+import siteCentral1 from './site-central-1.js';
+import siteCentral2 from './site-central-2.js';
 
-export default servidor_js.criarServidor({ arquivos: site_js.juntarSite([sitePaginas, siteBiblioteca, siteLive1, siteLive2, siteLive3, siteLive4, siteFretes1, siteFretes2, siteFretes3, siteFretes4, siteCentral]) });
+export default servidor_js.criarServidor({ arquivos: site_js.juntarSite([sitePaginas, siteBiblioteca, siteLive1, siteLive2, siteLive3, siteLive4, siteFretes1, siteFretes2, siteFretes3, siteFretes4, siteCentral1, siteCentral2]) });

@@ -76,6 +76,9 @@ const ROTAS = [
   rota('GET', '/api/cliente/painel', 'cliente', Cliente.painel),
   rota('POST', '/api/cliente/perfil', 'cliente', Cliente.salvarPerfil, { corpoMax: 8192 }),
   rota('POST', '/api/cliente/frete', 'cliente', Cliente.pedirFrete, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/pagar-pecas', 'cliente', Cliente.pagarPecas, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/envio', 'cliente', Cliente.pedirEnvio, { corpoMax: 8192 }),
+  rota('POST', '/api/cliente/conferir', 'cliente', Cliente.conferirPagamentos),
   rota('GET', '/api/cliente/preencher/:token', 'cliente', Cliente.preencher),
   rota('GET', '/api/cliente/cep/:cep', 'cliente', Cliente.cep),
 

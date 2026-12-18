@@ -42,8 +42,8 @@ const raizDoProjeto = path.join(path.dirname(fileURLToPath(import.meta.url)), '.
 export const CAMADAS = [
   {
     arquivo: 'base.js',
-    resumo: 'Peças básicas: textos e dinheiro, criptografia, configuração, chamadas a serviços de fora, banco D1 e entrega do site.',
-    modulos: ['util', 'cripto', 'config', 'http', 'dados', 'banco-d1', 'site'],
+    resumo: 'Peças básicas: textos e dinheiro, criptografia, configuração, lista da semana dos envios, chamadas a serviços de fora, banco D1 e entrega do site.',
+    modulos: ['util', 'cripto', 'config', 'http', 'dados', 'listas', 'banco-d1', 'site'],
   },
   {
     arquivo: 'servicos.js',
@@ -52,13 +52,13 @@ export const CAMADAS = [
   },
   {
     arquivo: 'negocio.js',
-    resumo: 'O que a loja faz: os fretes (cotação, Pix, etiqueta, rastreio), o login da equipe e a sincronia do app da live.',
-    modulos: ['fretes', 'acesso', 'app-api'],
+    resumo: 'O que a loja faz: os fretes (cotação, pagamento, etiqueta, rastreio) e a sincronia do app da live.',
+    modulos: ['fretes', 'app-api'],
   },
   {
     arquivo: 'clientes.js',
-    resumo: 'As clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da cliente.',
-    modulos: ['perfis', 'login-cliente', 'central', 'live'],
+    resumo: 'O login da equipe e as clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da cliente.',
+    modulos: ['acesso', 'perfis', 'login-cliente', 'central', 'live'],
   },
   {
     arquivo: 'servidor.js',
@@ -71,13 +71,13 @@ export const CAMADAS = [
 export const GRUPOS_DO_SITE = [
   {
     nome: 'paginas',
-    resumo: 'as páginas e o estilo do site, e o código da página que a cliente abre para escolher o frete (frete.html e frete.js)',
-    arquivos: ['/index.html', '/estilo.css', '/404.html', '/fretes.html', '/frete.html', '/frete.css', '/frete.js'],
+    resumo: 'as páginas e o estilo do site (também central.html e central.css), e o código da página que a cliente abre para escolher o frete (frete.html e frete.js)',
+    arquivos: ['/index.html', '/estilo.css', '/404.html', '/fretes.html', '/frete.html', '/frete.css', '/frete.js', '/central.html', '/central.css'],
   },
   { nome: 'biblioteca', resumo: 'a biblioteca que desenha as telas (Preact 10, licença MIT; código de terceiros, minificado como é distribuído)', arquivos: ['/biblioteca.js'] },
   { nome: 'live', resumo: 'o código do app da live', arquivos: ['/app.js'] },
   { nome: 'fretes', resumo: 'o código da tela de Fretes', arquivos: ['/fretes.js'] },
-  { nome: 'central', resumo: 'a Minha central, a área da cliente (central.html, central.css e central.js)', arquivos: ['/central.html', '/central.css', '/central.js'] },
+  { nome: 'central', resumo: 'o código da Minha central, a área da cliente (central.js)', arquivos: ['/central.js'] },
 ];
 
 /** Cada parte de um arquivo grande do site passa disto (em bytes do texto já pronto e em linhas), para colar sem o editor engasgar. */

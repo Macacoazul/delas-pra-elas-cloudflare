@@ -1,16 +1,16 @@
 /**
  * Delas pra Elas — negocio.js
- * O que a loja faz: os fretes (cotação, Pix, etiqueta, rastreio), o login da equipe e a sincronia do app da live.
+ * O que a loja faz: os fretes (cotação, pagamento, etiqueta, rastreio) e a sincronia do app da live.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome negocio.js no editor do Cloudflare. Não precisa mudar nada nele.
  *
- * Dentro, nesta ordem: fretes.js, acesso.js, app-api.js.
+ * Dentro, nesta ordem: fretes.js, app-api.js.
  * Cada bloco é um arquivo de src/ (o mesmo código, com os comentários); o que um arquivo exporta, o bloco entrega
  * no "return" do fim; o que um arquivo importa, o bloco pega do bloco de origem no começo.
  */
 import { asaas_js, melhor_envio_js, mercado_pago_js, viacep_js } from './servicos.js';
-import { banco_d1_js, cripto_js, dados_js, util_js } from './base.js';
+import { banco_d1_js, cripto_js, dados_js, listas_js, util_js } from './base.js';
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
  * fretes_js  —  o arquivo src/fretes.js (o código abaixo é o do arquivo, sem alteração)
@@ -32,10 +32,13 @@ const AS = asaas_js;
 const ViaCep = viacep_js;
 const U = util_js;
 const Cripto = cripto_js;
+const Listas = listas_js;
 const { ErroNegocio, numeroEntre, lerConfig, normalizarConfig, lerCredenciais, refFrete, refPriv, acharPorToken } = dados_js;
 
 const ANTES_DO_PAGAMENTO = ['criado', 'aguardando_pagamento'];
-const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue'];
+const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue', 'quitado'];
+/* tipo do documento: 'pecas' = só as peças (sem envio, termina em 'quitado'); 'envio' = só o frete de peças já pagas;
+   sem tipo = o link antigo, que pode cobrar peças + frete juntos. */
 const REF_PIX = /^DPE-([A-Za-z0-9]{20})$/;
 const MAX_PECAS = 30;
 
@@ -63,6 +66,23 @@ async function resolverPecas(ctx, clienteId, vendaIds, vendasDaCliente = null) {
     const centavos = v ? Math.round(Number(v.valor) * 100) : 0;
     if (!v || v.pago === true || !(centavos > 0)) throw new ErroNegocio('peca_invalida', 'Uma das peças não é desta cliente, já está paga ou está sem valor. Atualize a lista e tente de novo.');
     return { id, nome: U.texto(v.peca, 80) || 'Peça', centavos };
+  });
+}
+
+/**
+ * Peças JÁ PAGAS que vão no pacote de um envio (não são cobradas de novo; só entram no valor declarado e na lista do pacote).
+ * @returns {Promise<{id:string,nome:string,centavos:number}[]>}
+ */
+async function resolverItensEnvio(ctx, clienteId, ids, vendasDaCliente = null) {
+  if (!Array.isArray(ids) || !ids.length) return [];
+  if (ids.length > MAX_PECAS) throw new ErroNegocio('pecas_invalidas', `Escolha até ${MAX_PECAS} peças.`);
+  if (!clienteId) throw new ErroNegocio('sem_cliente', 'Escolha a cliente.');
+  const docs = vendasDaCliente || (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs;
+  const porId = new Map(docs.map((d) => [d.id, d.data()]));
+  return [...new Set(ids)].map((id) => {
+    const v = porId.get(id);
+    if (!v || v.pago !== true || v.brinde === true) throw new ErroNegocio('peca_invalida', 'Uma das peças não é desta cliente ou ainda não foi paga. Atualize a lista e tente de novo.');
+    return { id, nome: U.texto(v.peca, 80) || 'Peça', centavos: Math.max(0, Math.round(Number(v.valor) * 100) || 0) };
   });
 }
 
@@ -118,6 +138,8 @@ async function criarFrete(ctx, admin, e) {
   const clienteId = U.texto(e.clienteId, 40);
   const vendas = clienteId && Array.isArray(e.vendaIds) && e.vendaIds.length ? (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs : [];
   const pecas = await resolverPecas(ctx, clienteId, e.vendaIds, vendas);
+  const itens = Array.isArray(e.itensIds) && e.itensIds.length ? await resolverItensEnvio(ctx, clienteId, e.itensIds) : [];
+  if (itens.length && pecas.length) throw new ErroNegocio('pecas_invalidas', 'Um envio leva só peças já pagas.');
   const brutoCentavos = pecas.reduce((t, p) => t + p.centavos, 0);
   // Brinde: desconta das peças deste pagamento (só quando há peças no link).
   const abertos = pecas.length ? (await fretesDaCliente(ctx, clienteId)).filter((f) => ANTES_DO_PAGAMENTO.includes(f.status)) : [];
@@ -133,6 +155,7 @@ async function criarFrete(ctx, admin, e) {
     // Com o Asaas, ou com peças no mesmo pagamento, a cliente sempre paga na página (fatura) do provedor: Pix, crédito e débito.
     forma: pecas.length || cfg.provedorPagamento === 'asaas' ? 'checkout' : cfg.formaPagamento,
     provedor: cfg.provedorPagamento,
+    ...(itens.length ? { tipo: 'envio', itens } : {}),
     pecas,
     pecasCentavos,
     brindes,
@@ -143,6 +166,7 @@ async function criarFrete(ctx, admin, e) {
     atualizadoEm: agora,
     criadoPor: U.texto(admin && admin.email, 120),
     pedidoPelaCliente: e.pedidoPelaCliente === true,
+    ...(typeof e.listaId === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(e.listaId) ? { listaId: e.listaId } : {}),
     clienteId,
     clienteNome,
     whatsapp: U.digitos(e.whatsapp).slice(0, 15),
@@ -157,12 +181,98 @@ async function criarFrete(ctx, admin, e) {
   return { id, token };
 }
 
+/**
+ * Cobrança só das peças (pagas na central, sem frete). Usa o mesmo documento e a mesma conciliação dos fretes,
+ * com tipo 'pecas': aprovado o pagamento, as peças viram pagas e o documento termina em 'quitado'.
+ */
+async function criarCobrancaPecas(ctx, { clienteId, clienteNome, whatsapp, vendaIds }) {
+  const cfg = await lerConfig(ctx);
+  const vendas = (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs;
+  const pecas = await resolverPecas(ctx, clienteId, vendaIds, vendas);
+  if (!pecas.length) throw new ErroNegocio('sem_pecas', 'Escolha pelo menos uma peça.');
+  const brutoCentavos = pecas.reduce((t, p) => t + p.centavos, 0);
+  const abertos = (await fretesDaCliente(ctx, clienteId)).filter((f) => ANTES_DO_PAGAMENTO.includes(f.status));
+  const brindes = brindesParaDescontar(vendas, abertos, brutoCentavos);
+  const descontoCentavos = brindes.reduce((t, b) => t + b.centavos, 0);
+  const id = ctx.db.collection('fretes').doc().id;
+  const agora = ctx.now();
+  await refFrete(ctx, id).set({
+    tipo: 'pecas',
+    forma: 'checkout',
+    provedor: cfg.provedorPagamento,
+    pecas,
+    pecasCentavos: brutoCentavos - descontoCentavos,
+    brindes,
+    descontoCentavos,
+    token: Cripto.novoToken(),
+    status: 'criado',
+    criadoEm: agora,
+    atualizadoEm: agora,
+    criadoPor: 'pedido pela cliente',
+    pedidoPelaCliente: true,
+    clienteId,
+    clienteNome: U.texto(clienteNome, 80),
+    whatsapp: U.digitos(whatsapp).slice(0, 15),
+  });
+  await refPriv(ctx, id).set({ criadoEm: agora });
+  return { id };
+}
+
+/**
+ * Abre (ou devolve o que já está aberto) o pagamento das peças, com os dados do cadastro da cliente.
+ * Peças cobertas inteiras pelo brinde: fica quitado na hora, sem passar pelo provedor.
+ * @returns {Promise<{url:string,quitado?:boolean}>}
+ */
+async function pagarCobrancaPecas(ctx, id, dest) {
+  const cfg = await lerConfig(ctx);
+  const cred = await lerCredenciais(ctx);
+  const agora = ctx.now();
+  const fr = refFrete(ctx, id);
+  const pr = refPriv(ctx, id);
+  await limitar(ctx, id, 'pagamentos', 10, 60 * 60 * 1000);
+  const reserva = await ctx.db.runTransaction(async (tx) => {
+    const sf = await tx.get(fr);
+    if (!sf.exists || sf.data().tipo !== 'pecas') throw new ErroNegocio('nao_existe', 'Pagamento não encontrado.', 404);
+    const f = sf.data();
+    if (f.status === 'quitado') return { quitado: true };
+    if (!ANTES_DO_PAGAMENTO.includes(f.status)) throw new ErroNegocio('encerrado', 'Este pagamento foi cancelado. Atualize a página.', 409);
+    const sp = await tx.get(pr);
+    const p = sp.exists ? sp.data() : {};
+    const pag = f.pagamento;
+    if (pag && pag.status === 'pending' && pag.expiraEm > agora && (pag.provedor || 'mercadopago') === cfg.provedorPagamento && p.checkout && p.checkout.url) return { url: p.checkout.url };
+    if (f.pagando && agora - f.pagando < 45000) throw new ErroNegocio('em_andamento', 'Já estamos abrindo o seu pagamento. Aguarde alguns segundos.', 409);
+    if (!(f.pecasCentavos > 0)) {
+      tx.update(fr, { status: 'quitado', pagamento: { provedor: 'brinde', status: 'approved', valorCentavos: 0, criadoEm: agora, pagoEm: agora }, atualizadoEm: agora });
+      return { quitadoAgora: true };
+    }
+    tx.update(fr, { pagando: agora });
+    return {
+      opcao: null,
+      dest,
+      faturaAntiga: pag && pag.status === 'pending' && pag.provedor === 'asaas' ? pag.id : null,
+      pecasCentavos: f.pecasCentavos,
+      pecasQtd: Array.isArray(f.pecas) ? f.pecas.length : 0,
+    };
+  });
+  if (reserva.quitado) return { url: '', quitado: true };
+  if (reserva.quitadoAgora) {
+    await marcarPecasPagas(ctx, id);
+    return { url: '', quitado: true };
+  }
+  if (reserva.url) return { url: reserva.url };
+  const liberar = () => fr.update({ pagando: null }).catch(() => {});
+  if (cfg.provedorPagamento === 'asaas') await pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar });
+  else await pagarNoCheckout(ctx, { token: '', id, cfg, cred, agora, reserva, liberar });
+  const p = await lerPriv(ctx, id);
+  return { url: (p.checkout && p.checkout.url) || '' };
+}
+
 /* --------------------------------------------------------- Visão da cliente */
 
 async function carregar(ctx, token) {
   if (!Cripto.tokenValido(token)) throw new ErroNegocio('link_invalido', 'Este link não é válido. Peça um novo para a loja.', 404);
   const achado = await acharPorToken(ctx, token);
-  if (!achado) throw new ErroNegocio('link_invalido', 'Este link não é válido. Peça um novo para a loja.', 404);
+  if (!achado || achado.frete.tipo === 'pecas') throw new ErroNegocio('link_invalido', 'Este link não é válido. Peça um novo para a loja.', 404);
   return achado;
 }
 
@@ -178,7 +288,7 @@ function urlRastreio(codigo) {
 }
 
 /** O que a cliente pode ver. Nunca devolve CPF, endereço completo, token ou dados internos. */
-function visaoPublica(ctx, frete, priv) {
+function visaoPublica(ctx, frete, priv, lista = null) {
   const agora = ctx.now();
   const pag = frete.pagamento || null;
   const ativo = !!(pag && pag.status === 'pending' && pag.expiraEm > agora);
@@ -191,7 +301,9 @@ function visaoPublica(ctx, frete, priv) {
     nome: U.texto(frete.clienteNome, 80).split(' ')[0] || '',
     status: frete.status,
     pacote: frete.caixa ? { altura: frete.caixa.altura, largura: frete.caixa.largura, comprimento: frete.caixa.comprimento, pesoKg: frete.pesoKg } : null,
+    tipo: frete.tipo === 'envio' ? 'envio' : '',
     pecas: pecas.map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
+    itens: (Array.isArray(frete.itens) ? frete.itens : []).map((p) => ({ nome: p.nome })),
     brindes: (Array.isArray(frete.brindes) ? frete.brindes : []).map((b) => ({ nome: b.nome, valorCentavos: b.centavos })),
     descontoCentavos: frete.descontoCentavos || 0,
     pecasCentavos: frete.pecasCentavos || 0,
@@ -221,6 +333,7 @@ function visaoPublica(ctx, frete, priv) {
         ? { codigo: rastreio.codigo || '', url: rastreio.url || '', status: rastreio.status || '', postadoEm: rastreio.postadoEm || 0, entregueEm: rastreio.entregueEm || 0 }
         : null,
     etiquetaPronta: !!(frete.etiqueta && frete.etiqueta.etapa === 'gerada'),
+    lista: Listas.paraCliente(lista, agora),
   };
 }
 
@@ -232,7 +345,8 @@ async function lerPriv(ctx, id) {
 async function infoPublica(ctx, token) {
   const { id, frete } = await carregar(ctx, token);
   const priv = frete.status === 'aguardando_pagamento' ? await lerPriv(ctx, id) : {};
-  return visaoPublica(ctx, frete, priv);
+  const lista = frete.listaId ? await Listas.ler(ctx, frete.listaId) : null;
+  return visaoPublica(ctx, frete, priv, lista);
 }
 
 /** Limite simples de tentativas por frete (protege as chamadas públicas que acionam serviços externos). */
@@ -257,6 +371,7 @@ async function cotar(ctx, token, cepBruto) {
   if (!ANTES_DO_PAGAMENTO.includes(frete.status)) {
     throw new ErroNegocio('encerrado', frete.status === 'cancelado' ? 'Este link foi cancelado pela loja.' : 'O frete deste link já foi pago.', 409);
   }
+  await Listas.exigirCotacaoLiberada(ctx, frete);
   const cep = U.limparCep(cepBruto);
   if (!cep) throw new ErroNegocio('cep_invalido', 'CEP inválido. Confira os 8 números.', 400);
 
@@ -533,17 +648,38 @@ async function pagar(ctx, token, entrada) {
  * Fase 2 e 3 do pagamento quando a cliente paga na página do Mercado Pago: uma só cobrança com as peças (se houver) + o frete.
  * O valor total é sempre calculado aqui, do que foi gravado no link e da cotação — nunca de algo enviado pela tela.
  */
+/** O que vai no documento sobre a opção de frete escolhida (nada numa cobrança só de peças). */
+function camposDoServico(reserva) {
+  if (!reserva.opcao) return {};
+  return {
+    servico: {
+      opcaoId: reserva.opcao.id,
+      servicoId: reserva.opcao.servicoId,
+      empresaId: reserva.opcao.empresaId || null,
+      empresa: reserva.opcao.empresa,
+      nome: reserva.opcao.nome,
+      precoCentavos: reserva.opcao.precoCentavos,
+      prazoDias: reserva.opcao.prazoDias,
+    },
+    destinatarioNome: reserva.dest.nome,
+    cep: reserva.dest.cep,
+    cidade: reserva.dest.cidade,
+    uf: reserva.dest.uf,
+  };
+}
+
 async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, liberar }) {
   const fr = refFrete(ctx, id);
   const pr = refPriv(ctx, id);
-  const totalCentavos = reserva.pecasCentavos + reserva.opcao.precoCentavos;
+  const freteCentavos = reserva.opcao ? reserva.opcao.precoCentavos : 0;
+  const totalCentavos = reserva.pecasCentavos + freteCentavos;
   const aPartirDe = Math.round(cfg.parcelasAPartirDe * 100);
   const parcelasMax = totalCentavos >= aPartirDe ? cfg.parcelasMax : 1;
   const partes = reserva.dest.nome.split(' ');
   const expiraEmMs = agora + Math.min(43200, Math.max(30, cfg.pixValidadeMin)) * 60000;
   const itens = [];
   if (reserva.pecasCentavos > 0) itens.push({ id: 'pecas', titulo: `Peças da live (${reserva.pecasQtd})`, valorCentavos: reserva.pecasCentavos });
-  itens.push({ id: 'frete', titulo: `Frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`, valorCentavos: reserva.opcao.precoCentavos });
+  if (reserva.opcao) itens.push({ id: 'frete', titulo: `Frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`, valorCentavos: reserva.opcao.precoCentavos });
 
   let r;
   try {
@@ -556,7 +692,7 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
       parcelasMax,
       expiraEmMs,
       notificationUrl: cfg.siteUrl ? `${cfg.siteUrl}/api/mp/webhook` : '',
-      retornoUrl: cfg.siteUrl ? `${cfg.siteUrl}/f/${token}` : '',
+      retornoUrl: cfg.siteUrl ? (token ? `${cfg.siteUrl}/f/${token}` : `${cfg.siteUrl}/minha-central#pagamentos`) : '',
     });
   } catch (e) {
     await liberar();
@@ -573,19 +709,7 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
     const f = sf.data();
     tx.update(fr, {
       status: ANTES_DO_PAGAMENTO.includes(f.status) ? 'aguardando_pagamento' : f.status,
-      servico: {
-        opcaoId: reserva.opcao.id,
-        servicoId: reserva.opcao.servicoId,
-        empresaId: reserva.opcao.empresaId || null,
-        empresa: reserva.opcao.empresa,
-        nome: reserva.opcao.nome,
-        precoCentavos: reserva.opcao.precoCentavos,
-        prazoDias: reserva.opcao.prazoDias,
-      },
-      destinatarioNome: reserva.dest.nome,
-      cep: reserva.dest.cep,
-      cidade: reserva.dest.cidade,
-      uf: reserva.dest.uf,
+      ...camposDoServico(reserva),
       pagamento: {
         provedor: 'mercadopago',
         tipo: 'checkout',
@@ -616,9 +740,13 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
 async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar }) {
   const fr = refFrete(ctx, id);
   const pr = refPriv(ctx, id);
-  const totalCentavos = reserva.pecasCentavos + reserva.opcao.precoCentavos;
+  const totalCentavos = reserva.pecasCentavos + (reserva.opcao ? reserva.opcao.precoCentavos : 0);
   const dias = Math.max(1, Math.ceil(Math.min(43200, Math.max(30, cfg.pixValidadeMin)) / 1440));
-  const descricao = reserva.pecasCentavos > 0 ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) + frete ${reserva.opcao.empresa} ${reserva.opcao.nome}` : `Delas pra Elas: frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`;
+  const descricao = !reserva.opcao
+    ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) da live`
+    : reserva.pecasCentavos > 0
+      ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) + frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`
+      : `Delas pra Elas: frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`;
 
   // Uma fatura antiga ainda pendente seria um segundo pagamento possível: sai do ar antes de criar a nova.
   if (reserva.faturaAntiga) {
@@ -659,19 +787,7 @@ async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar 
     const f = sf.data();
     tx.update(fr, {
       status: ANTES_DO_PAGAMENTO.includes(f.status) ? 'aguardando_pagamento' : f.status,
-      servico: {
-        opcaoId: reserva.opcao.id,
-        servicoId: reserva.opcao.servicoId,
-        empresaId: reserva.opcao.empresaId || null,
-        empresa: reserva.opcao.empresa,
-        nome: reserva.opcao.nome,
-        precoCentavos: reserva.opcao.precoCentavos,
-        prazoDias: reserva.opcao.prazoDias,
-      },
-      destinatarioNome: reserva.dest.nome,
-      cep: reserva.dest.cep,
-      cidade: reserva.dest.cidade,
-      uf: reserva.dest.uf,
+      ...camposDoServico(reserva),
       pagamento: {
         provedor: 'asaas',
         tipo: 'checkout',
@@ -702,7 +818,37 @@ async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar 
 async function aplicarPagamentoRemoto(ctx, remoto) {
   const res = await aplicarPagamentoNoFrete(ctx, remoto);
   if (res.motivo === 'pago') await marcarPecasPagas(ctx, res.freteId).catch((e) => ctx.log.warn('Não foi possível marcar as peças como pagas', { motivo: U.limparParaLog(e && e.message) }));
+  if (res.motivo === 'pago' && res.comEnvio) {
+    await Listas.moverSeAtrasado(ctx, res.freteId).catch((e) => ctx.log.warn('Não foi possível passar o frete para a próxima lista', { motivo: U.limparParaLog(e && e.message) }));
+    await etiquetaAutomatica(ctx, res.freteId);
+  }
   return res;
+}
+
+/** Chamadas ao Melhor Envio que a etiqueta pode gastar (carrinho, compra, até 3 gerações, consulta, impressão). */
+const CUSTO_DA_ETIQUETA = 8;
+
+/**
+ * Frete pago: compra e gera a etiqueta sozinha (Ajustes → "etiqueta automática"), para ela já aparecer para imprimir.
+ * Nunca quebra a conciliação: se falhar (saldo, dados), o erro fica no cartão do frete e a loja toca em "Gerar etiqueta".
+ * Tenta uma vez só por frete; com preço diferente do cobrado, espera a loja confirmar.
+ */
+async function etiquetaAutomatica(ctx, freteId) {
+  try {
+    const cfg = await lerConfig(ctx);
+    if (!cfg.central.etiquetaAutomatica) return { feita: false };
+    if (typeof ctx.chamadasRestantes === 'function' && ctx.chamadasRestantes() < CUSTO_DA_ETIQUETA) return { feita: false, adiada: true };
+    const s = await refFrete(ctx, freteId).get();
+    if (!s.exists) return { feita: false };
+    const f = s.data();
+    if (f.status !== 'pago' || (f.etiqueta && (f.etiqueta.etapa || f.etiqueta.erro || f.etiqueta.automatica))) return { feita: false };
+    await refFrete(ctx, freteId).update({ etiqueta: { ...(f.etiqueta || {}), automatica: ctx.now() } });
+    const r = await gerarEtiqueta(ctx, freteId);
+    return { feita: !!(r && r.ok) };
+  } catch (e) {
+    ctx.log.warn('Etiqueta automática não saiu', { frete: freteId, motivo: U.limparParaLog(e && e.message) });
+    return { feita: false };
+  }
 }
 
 /**
@@ -761,14 +907,14 @@ async function aplicarPagamentoNoFrete(ctx, remoto) {
         tx.update(fr, { alerta: { texto: `Pagamento em duplicidade: o ${nomeDoPagamento} ${remoto.id} também foi aprovado. Devolva um deles no ${nomeProv}.`, em: agora } });
         return { tratado: true, mudou: true, motivo: 'duplicado' };
       }
-      if (f.status === 'aguardando_pagamento' && f.servico && Number.isFinite(esperado) && remoto.valorCentavos === esperado) {
+      if (f.status === 'aguardando_pagamento' && (f.servico || f.tipo === 'pecas') && Number.isFinite(esperado) && remoto.valorCentavos === esperado) {
         tx.update(fr, {
-          status: 'pago',
+          status: f.tipo === 'pecas' ? 'quitado' : 'pago',
           pagamento: { ...atual, id: remoto.id, status: 'approved', valorCentavos: remoto.valorCentavos, pagoEm: agora },
           alerta: null,
           atualizadoEm: agora,
         });
-        return { tratado: true, mudou: true, motivo: 'pago', freteId: id };
+        return { tratado: true, mudou: true, motivo: 'pago', freteId: id, comEnvio: f.tipo !== 'pecas' };
       }
       tx.update(fr, {
         alerta: {
@@ -1232,9 +1378,15 @@ async function rotina(ctx) {
     }
   }
 
+  // Pagos que ainda não tentaram a etiqueta automática (ex.: o pagamento entrou numa rodada sem orçamento para ela).
+  const pagos = await ctx.db.collection('fretes').where('status', '==', 'pago').get();
+  for (const d of pagos.docs.filter((x) => !(x.data().etiqueta && (x.data().etiqueta.automatica || x.data().etiqueta.etapa || x.data().etiqueta.erro))).slice(0, limite)) {
+    fila.push({ quando: d.data().atualizadoEm || 0, ordem: 2, custo: CUSTO_DA_ETIQUETA, conferir: () => etiquetaAutomatica(ctx, d.id) });
+  }
+
   fila.sort((a, b) => a.quando - b.quando || a.ordem - b.ordem);
   for (let i = 0; i < fila.length; i += 1) {
-    if (typeof ctx.chamadasRestantes === 'function' && ctx.chamadasRestantes() < CUSTO_MAXIMO_POR_FRETE) {
+    if (typeof ctx.chamadasRestantes === 'function' && ctx.chamadasRestantes() < (fila[i].custo || CUSTO_MAXIMO_POR_FRETE)) {
       resumo.adiados = fila.length - i;
       break;
     }
@@ -1270,262 +1422,7 @@ async function atualizarAgora(ctx, freteId) {
   return { pagamento: a, rastreio: b };
 }
 
-return { ANTES_DO_PAGAMENTO, fretesDaCliente, brindesParaDescontar, visaoPublica, criarFrete, infoPublica, cotar, pagar, consultarStatus, tratarWebhookMp, tratarWebhookAsaas, sincronizarPagamento, cancelarFrete, gerarEtiqueta, agenciasDoFrete, escolherAgencia, urlEtiqueta, atualizarRastreio, atualizarAgora, rotina };
-})();
-
-/* ────────────────────────────────────────────────────────────────────────────────────────────────────
- * acesso_js  —  o arquivo src/acesso.js (o código abaixo é o do arquivo, sem alteração)
- * ──────────────────────────────────────────────────────────────────────────────────────────────────── */
-export const acesso_js = (() => {
-/**
- * Quem pode entrar: contas (e-mail + senha), sessão por cookie e proteção contra tentativa de adivinhar senha.
- *
- *  - Senhas NUNCA são guardadas: o banco guarda uma assinatura HMAC-SHA256 da senha, feita com uma chave que só existe no
- *    SEGREDO do Worker (fora do banco) e com um "sal" próprio de cada conta. Quem copiar o banco não consegue testar senhas.
- *  - A sessão é um cookie assinado com outra chave do mesmo SEGREDO: HttpOnly (o JavaScript da página não lê),
- *    Secure (só por https) e SameSite=Strict (outros sites não conseguem usá-lo).
- *  - Trocar a senha ou remover a pessoa invalida na hora todas as sessões dela (campo `sv` da conta).
- *  - Errou a senha demais? Fica bloqueado por 15 minutos (por e-mail e por endereço de internet).
- *
- * Papéis: "dono" (tudo, inclusive Fretes e cadastro da equipe) e "equipe" (o app da live).
- */
-const { assinar, assinaturaConfere, bytesAleatorios, chaveDerivada, paraBase64Url, deBase64UrlEstrito, sha256Hex, textosIguais } = cripto_js;
-const { ErroNegocio } = dados_js;
-const { emailValido } = util_js;
-
-const COOKIE_DA_SESSAO = 'dpe_sessao';
-const DURACAO_DA_SESSAO_S = 14 * 24 * 3600;
-const JANELA_MS = 15 * 60 * 1000;
-const MAX_FALHAS_POR_EMAIL = 6;
-const MAX_FALHAS_POR_IP = 40;
-const SENHA_MIN = 8;
-const SENHA_MAX = 200;
-const MAX_PESSOAS = 20;
-const SAL_FALSO = 'AAAAAAAAAAAAAAAAAAAAAA';
-
-/** Versão inicial de uma conta nova: sorteada, para que uma sessão antiga nunca "volte a valer" se alguém for removida e recriada. */
-const novaVersao = () => 1 + (bytesAleatorios(4).reduce((total, byte) => total * 256 + byte, 0) % 1_000_000_000);
-
-const SEM_ACESSO = () => new ErroNegocio('credenciais_invalidas', 'E-mail ou senha não confere.', 401);
-
-/** E-mail limpo e em minúsculas. Só aceita texto: lista, objeto ou número viram '' (e-mail inválido). */
-const normalizarEmail = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
-
-function exigirSenhaBoa(senha, email) {
-  if (typeof senha !== 'string' || senha.length < SENHA_MIN) throw new ErroNegocio('senha_curta', `A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`, 400);
-  if (senha.length > SENHA_MAX) throw new ErroNegocio('senha_longa', 'A senha é grande demais.', 400);
-  if (email && senha.toLowerCase() === email) throw new ErroNegocio('senha_fraca', 'A senha não pode ser igual ao e-mail.', 400);
-}
-
-function exigirEmail(v) {
-  const e = normalizarEmail(v);
-  if (!emailValido(e)) throw new ErroNegocio('email_invalido', 'Esse e-mail não parece válido.', 400);
-  return e;
-}
-
-async function assinaturaDaSenha(ctx, sal, senha) {
-  return assinar(await chaveDerivada(ctx.segredo, 'senha-v1'), `${sal}\u0000${senha}`);
-}
-
-/* ── limite de tentativas ─────────────────────────────────── */
-async function estaBloqueado(ctx, chave, maximo) {
-  const l = await ctx.d1.prepare('SELECT n, ate FROM limites WHERE chave = ?').bind(chave).first();
-  return Boolean(l && l.ate > ctx.now() && l.n >= maximo);
-}
-
-async function registrarFalha(ctx, chave) {
-  const agora = ctx.now();
-  await ctx.d1
-    .prepare(
-      `INSERT INTO limites (chave, n, ate) VALUES (?1, 1, ?2 + ?3)
-       ON CONFLICT (chave) DO UPDATE SET
-         n = CASE WHEN limites.ate <= ?2 THEN 1 ELSE limites.n + 1 END,
-         ate = CASE WHEN limites.ate <= ?2 THEN ?2 + ?3 ELSE limites.ate END`,
-    )
-    .bind(chave, agora, JANELA_MS)
-    .run();
-}
-
-async function zerarFalhas(ctx, chave) {
-  await ctx.d1.prepare('DELETE FROM limites WHERE chave = ?').bind(chave).run();
-}
-
-async function chavesDeLimite(email, ip) {
-  return { porEmail: `login:e:${(await sha256Hex(email)).slice(0, 32)}`, porIp: `login:i:${String(ip || 'sem-ip').slice(0, 64)}` };
-}
-
-async function exigirSemBloqueio(ctx, chaves) {
-  if ((await estaBloqueado(ctx, chaves.porEmail, MAX_FALHAS_POR_EMAIL)) || (await estaBloqueado(ctx, chaves.porIp, MAX_FALHAS_POR_IP))) {
-    throw new ErroNegocio('muitas_tentativas', 'Muitas tentativas. Espere uns 15 minutos e tente de novo.', 429);
-  }
-}
-
-/* ── sessão ───────────────────────────────────────────────── */
-async function criarSessao(ctx, usuario) {
-  const corpo = paraBase64Url(new TextEncoder().encode(JSON.stringify({ e: usuario.email, x: Math.floor(ctx.now() / 1000) + DURACAO_DA_SESSAO_S, v: usuario.sv })));
-  const sessao = `v1.${corpo}`;
-  return `${sessao}.${await assinar(await chaveDerivada(ctx.segredo, 'sessao-v1'), sessao)}`;
-}
-
-function valorDoCookie(cabecalho, nome) {
-  for (const parte of String(cabecalho || '').split(';')) {
-    const i = parte.indexOf('=');
-    if (i > 0 && parte.slice(0, i).trim() === nome) return parte.slice(i + 1).trim();
-  }
-  return '';
-}
-
-/** Quem está logado neste pedido (ou null). Confere assinatura, validade e se a conta ainda existe com a mesma versão.
- *  Devolve também `sv` (versão da conta) e `expira` (segundos desde 1970), usados para renovar a sessão. */
-async function usuarioDaSessao(ctx, cabecalhoCookie) {
-  const m = /^(v1\.[A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{40,50})$/.exec(valorDoCookie(cabecalhoCookie, COOKIE_DA_SESSAO));
-  if (!m) return null;
-  if (!(await assinaturaConfere(await chaveDerivada(ctx.segredo, 'sessao-v1'), m[1], m[2]))) return null;
-  let p;
-  try {
-    p = JSON.parse(new TextDecoder().decode(deBase64UrlEstrito(m[1].slice(3))));
-  } catch {
-    return null;
-  }
-  if (!p || typeof p.e !== 'string' || !Number.isFinite(p.x) || p.x * 1000 < ctx.now()) return null;
-  const u = await ctx.d1.prepare('SELECT email, papel, sv FROM usuarios WHERE email = ?').bind(p.e).first();
-  if (!u || u.sv !== p.v) return null;
-  return { email: u.email, papel: u.papel, sv: u.sv, expira: p.x };
-}
-
-/** Cabeçalho Set-Cookie. `seguro`: só false em teste local (http). */
-function cookieDeSessao(token, seguro) {
-  return `${COOKIE_DA_SESSAO}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${DURACAO_DA_SESSAO_S}${seguro ? '; Secure' : ''}`;
-}
-function cookieDeSaida(seguro) {
-  return `${COOKIE_DA_SESSAO}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${seguro ? '; Secure' : ''}`;
-}
-
-/* ── entrar / primeiro acesso ─────────────────────────────── */
-async function quantasPessoas(ctx) {
-  const r = await ctx.d1.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
-  return Number(r && r.n) || 0;
-}
-
-async function entrar(ctx, { email, senha, ip }) {
-  const e = normalizarEmail(email);
-  if (!emailValido(e) || typeof senha !== 'string' || !senha || senha.length > SENHA_MAX) throw SEM_ACESSO();
-  const chaves = await chavesDeLimite(e, ip);
-  await exigirSemBloqueio(ctx, chaves);
-
-  const u = await ctx.d1.prepare('SELECT email, papel, sal, hash, sv FROM usuarios WHERE email = ?').bind(e).first();
-  const calculada = await assinaturaDaSenha(ctx, u ? u.sal : SAL_FALSO, senha);
-  // Conta que não existe leva o mesmo trabalho que conta que existe (não dá para descobrir quem tem cadastro pelo tempo de resposta).
-  const confere = await textosIguais(calculada, u ? u.hash : `${calculada}x`);
-  if (!u || !confere) {
-    await registrarFalha(ctx, chaves.porEmail);
-    await registrarFalha(ctx, chaves.porIp);
-    throw SEM_ACESSO();
-  }
-  await zerarFalhas(ctx, chaves.porEmail);
-  return { usuario: { email: u.email, papel: u.papel }, token: await criarSessao(ctx, u) };
-}
-
-async function primeiroAcesso(ctx, { email, senha, chave, ip }) {
-  if (!ctx.senhaDeInstalacao) throw new ErroNegocio('sem_senha_de_instalacao', 'O servidor ainda não tem a senha de instalação. Siga o passo do guia sobre os segredos.', 503);
-  const chaves = await chavesDeLimite('primeiro-acesso', ip);
-  await exigirSemBloqueio(ctx, chaves);
-  if ((await quantasPessoas(ctx)) > 0) throw new ErroNegocio('ja_configurado', 'Este app já tem uma conta. Entre com o seu e-mail e senha.', 409);
-  if (typeof chave !== 'string' || !(await textosIguais(chave, ctx.senhaDeInstalacao))) {
-    await registrarFalha(ctx, chaves.porEmail);
-    await registrarFalha(ctx, chaves.porIp);
-    throw new ErroNegocio('chave_errada', 'A senha de instalação não confere.', 403);
-  }
-  const e = exigirEmail(email);
-  exigirSenhaBoa(senha, e);
-  const sal = paraBase64Url(bytesAleatorios(16));
-  const sv = novaVersao();
-  const r = await ctx.d1
-    .prepare("INSERT INTO usuarios (email, papel, sal, hash, sv, criado) SELECT ?, 'dono', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM usuarios)")
-    .bind(e, sal, await assinaturaDaSenha(ctx, sal, senha), sv, ctx.now())
-    .run();
-  if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('ja_configurado', 'Este app já tem uma conta. Entre com o seu e-mail e senha.', 409);
-  await zerarFalhas(ctx, chaves.porEmail);
-  return { usuario: { email: e, papel: 'dono' }, token: await criarSessao(ctx, { email: e, sv }) };
-}
-
-/* ── conta própria e equipe ───────────────────────────────── */
-async function trocarSenha(ctx, eu, { atual, nova, ip }) {
-  const chaves = await chavesDeLimite(eu.email, ip);
-  await exigirSemBloqueio(ctx, chaves);
-  const u = await ctx.d1.prepare('SELECT email, sal, hash FROM usuarios WHERE email = ?').bind(eu.email).first();
-  if (!u || typeof atual !== 'string' || !(await textosIguais(await assinaturaDaSenha(ctx, u.sal, atual), u.hash))) {
-    await registrarFalha(ctx, chaves.porEmail);
-    throw new ErroNegocio('senha_atual_errada', 'A senha atual não confere.', 403);
-  }
-  exigirSenhaBoa(nova, eu.email);
-  const sal = paraBase64Url(bytesAleatorios(16));
-  await ctx.d1.prepare('UPDATE usuarios SET sal = ?, hash = ?, sv = sv + 1 WHERE email = ?').bind(sal, await assinaturaDaSenha(ctx, sal, nova), eu.email).run();
-  const novo = await ctx.d1.prepare('SELECT email, sv FROM usuarios WHERE email = ?').bind(eu.email).first();
-  await zerarFalhas(ctx, chaves.porEmail);
-  return { token: await criarSessao(ctx, novo) };
-}
-
-async function listarEquipe(ctx) {
-  const r = await ctx.d1.prepare("SELECT email, papel, criado FROM usuarios ORDER BY papel = 'dono' DESC, criado, email").all();
-  return (r.results || []).map((u) => ({ email: u.email, papel: u.papel, criado: u.criado }));
-}
-
-const PAPEIS = ['dono', 'equipe'];
-const quantosDonos = async (ctx) => (await ctx.d1.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE papel = 'dono'").first()).n;
-
-/** Adiciona uma pessoa: 'equipe' (app da live) ou 'dono' (admin: tudo, inclusive fretes, ajustes e equipe). */
-async function adicionarPessoa(ctx, { email, senha, papel = 'equipe' }) {
-  if (!PAPEIS.includes(papel)) throw new ErroNegocio('papel_invalido', 'Escolha equipe ou admin.', 400);
-  const e = exigirEmail(email);
-  exigirSenhaBoa(senha, e);
-  if ((await quantasPessoas(ctx)) >= MAX_PESSOAS) throw new ErroNegocio('equipe_cheia', `A equipe pode ter até ${MAX_PESSOAS} pessoas.`, 400);
-  const sal = paraBase64Url(bytesAleatorios(16));
-  const r = await ctx.d1
-    .prepare('INSERT INTO usuarios (email, papel, sal, hash, sv, criado) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING')
-    .bind(e, papel, sal, await assinaturaDaSenha(ctx, sal, senha), novaVersao(), ctx.now())
-    .run();
-  if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('ja_existe', 'Já existe uma conta com esse e-mail.', 409);
-  return { email: e, papel };
-}
-
-/** Torna admin ou volta para equipe. Sempre sobra pelo menos um admin; a pessoa precisa entrar de novo. */
-async function mudarPapel(ctx, { email, papel }) {
-  if (!PAPEIS.includes(papel)) throw new ErroNegocio('papel_invalido', 'Escolha equipe ou admin.', 400);
-  const e = normalizarEmail(email);
-  const alvo = await ctx.d1.prepare('SELECT papel FROM usuarios WHERE email = ?').bind(e).first();
-  if (!alvo) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
-  if (alvo.papel === papel) return { email: e, papel };
-  if (alvo.papel === 'dono' && (await quantosDonos(ctx)) <= 1) throw new ErroNegocio('ultimo_admin', 'Precisa sobrar pelo menos um admin. Torne outra pessoa admin antes.', 400);
-  await ctx.d1.prepare('UPDATE usuarios SET papel = ?, sv = sv + 1 WHERE email = ?').bind(papel, e).run();
-  return { email: e, papel };
-}
-
-async function removerPessoa(ctx, eu, { email }) {
-  const e = normalizarEmail(email);
-  if (e === eu.email) throw new ErroNegocio('nao_remover_a_si', 'Você não pode remover a própria conta.', 400);
-  const alvo = await ctx.d1.prepare('SELECT papel FROM usuarios WHERE email = ?').bind(e).first();
-  if (!alvo) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
-  if (alvo.papel === 'dono' && (await quantosDonos(ctx)) <= 1) throw new ErroNegocio('ultimo_admin', 'Precisa sobrar pelo menos um admin.', 400);
-  await ctx.d1.prepare('DELETE FROM usuarios WHERE email = ?').bind(e).run();
-  return { email: e };
-}
-
-async function redefinirSenha(ctx, { email, senha }) {
-  const e = normalizarEmail(email);
-  exigirSenhaBoa(senha, e);
-  const sal = paraBase64Url(bytesAleatorios(16));
-  const r = await ctx.d1.prepare('UPDATE usuarios SET sal = ?, hash = ?, sv = sv + 1 WHERE email = ?').bind(sal, await assinaturaDaSenha(ctx, sal, senha), e).run();
-  if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
-  return { email: e };
-}
-
-/** Limpeza barata, chamada pela rotina agendada: esquece bloqueios que já venceram. */
-async function limparLimites(ctx) {
-  await ctx.d1.prepare('DELETE FROM limites WHERE ate < ?').bind(ctx.now() - JANELA_MS).run();
-}
-
-return { COOKIE_DA_SESSAO, DURACAO_DA_SESSAO_S, normalizarEmail, estaBloqueado, registrarFalha, zerarFalhas, entrar, primeiroAcesso, usuarioDaSessao, cookieDeSessao, cookieDeSaida, trocarSenha, listarEquipe, adicionarPessoa, mudarPapel, removerPessoa, redefinirSenha, limparLimites, quantasPessoas, criarSessao, valorDoCookie };
+return { ANTES_DO_PAGAMENTO, JA_PAGOS, criarCobrancaPecas, pagarCobrancaPecas, etiquetaAutomatica, fretesDaCliente, brindesParaDescontar, visaoPublica, criarFrete, infoPublica, cotar, pagar, consultarStatus, tratarWebhookMp, tratarWebhookAsaas, sincronizarPagamento, cancelarFrete, gerarEtiqueta, agenciasDoFrete, escolherAgencia, urlEtiqueta, atualizarRastreio, atualizarAgora, rotina };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────

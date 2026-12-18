@@ -14,10 +14,13 @@ import * as AS from './asaas.js';
 import * as ViaCep from './viacep.js';
 import * as U from './util.js';
 import * as Cripto from './cripto.js';
+import * as Listas from './listas.js';
 import { ErroNegocio, numeroEntre, lerConfig, normalizarConfig, lerCredenciais, refFrete, refPriv, acharPorToken } from './dados.js';
 
 const ANTES_DO_PAGAMENTO = ['criado', 'aguardando_pagamento'];
-const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue'];
+const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue', 'quitado'];
+/* tipo do documento: 'pecas' = só as peças (sem envio, termina em 'quitado'); 'envio' = só o frete de peças já pagas;
+   sem tipo = o link antigo, que pode cobrar peças + frete juntos. */
 const REF_PIX = /^DPE-([A-Za-z0-9]{20})$/;
 const MAX_PECAS = 30;
 
@@ -45,6 +48,23 @@ async function resolverPecas(ctx, clienteId, vendaIds, vendasDaCliente = null) {
     const centavos = v ? Math.round(Number(v.valor) * 100) : 0;
     if (!v || v.pago === true || !(centavos > 0)) throw new ErroNegocio('peca_invalida', 'Uma das peças não é desta cliente, já está paga ou está sem valor. Atualize a lista e tente de novo.');
     return { id, nome: U.texto(v.peca, 80) || 'Peça', centavos };
+  });
+}
+
+/**
+ * Peças JÁ PAGAS que vão no pacote de um envio (não são cobradas de novo; só entram no valor declarado e na lista do pacote).
+ * @returns {Promise<{id:string,nome:string,centavos:number}[]>}
+ */
+async function resolverItensEnvio(ctx, clienteId, ids, vendasDaCliente = null) {
+  if (!Array.isArray(ids) || !ids.length) return [];
+  if (ids.length > MAX_PECAS) throw new ErroNegocio('pecas_invalidas', `Escolha até ${MAX_PECAS} peças.`);
+  if (!clienteId) throw new ErroNegocio('sem_cliente', 'Escolha a cliente.');
+  const docs = vendasDaCliente || (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs;
+  const porId = new Map(docs.map((d) => [d.id, d.data()]));
+  return [...new Set(ids)].map((id) => {
+    const v = porId.get(id);
+    if (!v || v.pago !== true || v.brinde === true) throw new ErroNegocio('peca_invalida', 'Uma das peças não é desta cliente ou ainda não foi paga. Atualize a lista e tente de novo.');
+    return { id, nome: U.texto(v.peca, 80) || 'Peça', centavos: Math.max(0, Math.round(Number(v.valor) * 100) || 0) };
   });
 }
 
@@ -100,6 +120,8 @@ async function criarFrete(ctx, admin, e) {
   const clienteId = U.texto(e.clienteId, 40);
   const vendas = clienteId && Array.isArray(e.vendaIds) && e.vendaIds.length ? (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs : [];
   const pecas = await resolverPecas(ctx, clienteId, e.vendaIds, vendas);
+  const itens = Array.isArray(e.itensIds) && e.itensIds.length ? await resolverItensEnvio(ctx, clienteId, e.itensIds) : [];
+  if (itens.length && pecas.length) throw new ErroNegocio('pecas_invalidas', 'Um envio leva só peças já pagas.');
   const brutoCentavos = pecas.reduce((t, p) => t + p.centavos, 0);
   // Brinde: desconta das peças deste pagamento (só quando há peças no link).
   const abertos = pecas.length ? (await fretesDaCliente(ctx, clienteId)).filter((f) => ANTES_DO_PAGAMENTO.includes(f.status)) : [];
@@ -115,6 +137,7 @@ async function criarFrete(ctx, admin, e) {
     // Com o Asaas, ou com peças no mesmo pagamento, a cliente sempre paga na página (fatura) do provedor: Pix, crédito e débito.
     forma: pecas.length || cfg.provedorPagamento === 'asaas' ? 'checkout' : cfg.formaPagamento,
     provedor: cfg.provedorPagamento,
+    ...(itens.length ? { tipo: 'envio', itens } : {}),
     pecas,
     pecasCentavos,
     brindes,
@@ -125,6 +148,7 @@ async function criarFrete(ctx, admin, e) {
     atualizadoEm: agora,
     criadoPor: U.texto(admin && admin.email, 120),
     pedidoPelaCliente: e.pedidoPelaCliente === true,
+    ...(typeof e.listaId === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(e.listaId) ? { listaId: e.listaId } : {}),
     clienteId,
     clienteNome,
     whatsapp: U.digitos(e.whatsapp).slice(0, 15),
@@ -139,12 +163,98 @@ async function criarFrete(ctx, admin, e) {
   return { id, token };
 }
 
+/**
+ * Cobrança só das peças (pagas na central, sem frete). Usa o mesmo documento e a mesma conciliação dos fretes,
+ * com tipo 'pecas': aprovado o pagamento, as peças viram pagas e o documento termina em 'quitado'.
+ */
+async function criarCobrancaPecas(ctx, { clienteId, clienteNome, whatsapp, vendaIds }) {
+  const cfg = await lerConfig(ctx);
+  const vendas = (await ctx.db.collection('vendas').where('clienteId', '==', clienteId).get()).docs;
+  const pecas = await resolverPecas(ctx, clienteId, vendaIds, vendas);
+  if (!pecas.length) throw new ErroNegocio('sem_pecas', 'Escolha pelo menos uma peça.');
+  const brutoCentavos = pecas.reduce((t, p) => t + p.centavos, 0);
+  const abertos = (await fretesDaCliente(ctx, clienteId)).filter((f) => ANTES_DO_PAGAMENTO.includes(f.status));
+  const brindes = brindesParaDescontar(vendas, abertos, brutoCentavos);
+  const descontoCentavos = brindes.reduce((t, b) => t + b.centavos, 0);
+  const id = ctx.db.collection('fretes').doc().id;
+  const agora = ctx.now();
+  await refFrete(ctx, id).set({
+    tipo: 'pecas',
+    forma: 'checkout',
+    provedor: cfg.provedorPagamento,
+    pecas,
+    pecasCentavos: brutoCentavos - descontoCentavos,
+    brindes,
+    descontoCentavos,
+    token: Cripto.novoToken(),
+    status: 'criado',
+    criadoEm: agora,
+    atualizadoEm: agora,
+    criadoPor: 'pedido pela cliente',
+    pedidoPelaCliente: true,
+    clienteId,
+    clienteNome: U.texto(clienteNome, 80),
+    whatsapp: U.digitos(whatsapp).slice(0, 15),
+  });
+  await refPriv(ctx, id).set({ criadoEm: agora });
+  return { id };
+}
+
+/**
+ * Abre (ou devolve o que já está aberto) o pagamento das peças, com os dados do cadastro da cliente.
+ * Peças cobertas inteiras pelo brinde: fica quitado na hora, sem passar pelo provedor.
+ * @returns {Promise<{url:string,quitado?:boolean}>}
+ */
+async function pagarCobrancaPecas(ctx, id, dest) {
+  const cfg = await lerConfig(ctx);
+  const cred = await lerCredenciais(ctx);
+  const agora = ctx.now();
+  const fr = refFrete(ctx, id);
+  const pr = refPriv(ctx, id);
+  await limitar(ctx, id, 'pagamentos', 10, 60 * 60 * 1000);
+  const reserva = await ctx.db.runTransaction(async (tx) => {
+    const sf = await tx.get(fr);
+    if (!sf.exists || sf.data().tipo !== 'pecas') throw new ErroNegocio('nao_existe', 'Pagamento não encontrado.', 404);
+    const f = sf.data();
+    if (f.status === 'quitado') return { quitado: true };
+    if (!ANTES_DO_PAGAMENTO.includes(f.status)) throw new ErroNegocio('encerrado', 'Este pagamento foi cancelado. Atualize a página.', 409);
+    const sp = await tx.get(pr);
+    const p = sp.exists ? sp.data() : {};
+    const pag = f.pagamento;
+    if (pag && pag.status === 'pending' && pag.expiraEm > agora && (pag.provedor || 'mercadopago') === cfg.provedorPagamento && p.checkout && p.checkout.url) return { url: p.checkout.url };
+    if (f.pagando && agora - f.pagando < 45000) throw new ErroNegocio('em_andamento', 'Já estamos abrindo o seu pagamento. Aguarde alguns segundos.', 409);
+    if (!(f.pecasCentavos > 0)) {
+      tx.update(fr, { status: 'quitado', pagamento: { provedor: 'brinde', status: 'approved', valorCentavos: 0, criadoEm: agora, pagoEm: agora }, atualizadoEm: agora });
+      return { quitadoAgora: true };
+    }
+    tx.update(fr, { pagando: agora });
+    return {
+      opcao: null,
+      dest,
+      faturaAntiga: pag && pag.status === 'pending' && pag.provedor === 'asaas' ? pag.id : null,
+      pecasCentavos: f.pecasCentavos,
+      pecasQtd: Array.isArray(f.pecas) ? f.pecas.length : 0,
+    };
+  });
+  if (reserva.quitado) return { url: '', quitado: true };
+  if (reserva.quitadoAgora) {
+    await marcarPecasPagas(ctx, id);
+    return { url: '', quitado: true };
+  }
+  if (reserva.url) return { url: reserva.url };
+  const liberar = () => fr.update({ pagando: null }).catch(() => {});
+  if (cfg.provedorPagamento === 'asaas') await pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar });
+  else await pagarNoCheckout(ctx, { token: '', id, cfg, cred, agora, reserva, liberar });
+  const p = await lerPriv(ctx, id);
+  return { url: (p.checkout && p.checkout.url) || '' };
+}
+
 /* --------------------------------------------------------- Visão da cliente */
 
 async function carregar(ctx, token) {
   if (!Cripto.tokenValido(token)) throw new ErroNegocio('link_invalido', 'Este link não é válido. Peça um novo para a loja.', 404);
   const achado = await acharPorToken(ctx, token);
-  if (!achado) throw new ErroNegocio('link_invalido', 'Este link não é válido. Peça um novo para a loja.', 404);
+  if (!achado || achado.frete.tipo === 'pecas') throw new ErroNegocio('link_invalido', 'Este link não é válido. Peça um novo para a loja.', 404);
   return achado;
 }
 
@@ -160,7 +270,7 @@ function urlRastreio(codigo) {
 }
 
 /** O que a cliente pode ver. Nunca devolve CPF, endereço completo, token ou dados internos. */
-function visaoPublica(ctx, frete, priv) {
+function visaoPublica(ctx, frete, priv, lista = null) {
   const agora = ctx.now();
   const pag = frete.pagamento || null;
   const ativo = !!(pag && pag.status === 'pending' && pag.expiraEm > agora);
@@ -173,7 +283,9 @@ function visaoPublica(ctx, frete, priv) {
     nome: U.texto(frete.clienteNome, 80).split(' ')[0] || '',
     status: frete.status,
     pacote: frete.caixa ? { altura: frete.caixa.altura, largura: frete.caixa.largura, comprimento: frete.caixa.comprimento, pesoKg: frete.pesoKg } : null,
+    tipo: frete.tipo === 'envio' ? 'envio' : '',
     pecas: pecas.map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
+    itens: (Array.isArray(frete.itens) ? frete.itens : []).map((p) => ({ nome: p.nome })),
     brindes: (Array.isArray(frete.brindes) ? frete.brindes : []).map((b) => ({ nome: b.nome, valorCentavos: b.centavos })),
     descontoCentavos: frete.descontoCentavos || 0,
     pecasCentavos: frete.pecasCentavos || 0,
@@ -203,6 +315,7 @@ function visaoPublica(ctx, frete, priv) {
         ? { codigo: rastreio.codigo || '', url: rastreio.url || '', status: rastreio.status || '', postadoEm: rastreio.postadoEm || 0, entregueEm: rastreio.entregueEm || 0 }
         : null,
     etiquetaPronta: !!(frete.etiqueta && frete.etiqueta.etapa === 'gerada'),
+    lista: Listas.paraCliente(lista, agora),
   };
 }
 
@@ -214,7 +327,8 @@ async function lerPriv(ctx, id) {
 async function infoPublica(ctx, token) {
   const { id, frete } = await carregar(ctx, token);
   const priv = frete.status === 'aguardando_pagamento' ? await lerPriv(ctx, id) : {};
-  return visaoPublica(ctx, frete, priv);
+  const lista = frete.listaId ? await Listas.ler(ctx, frete.listaId) : null;
+  return visaoPublica(ctx, frete, priv, lista);
 }
 
 /** Limite simples de tentativas por frete (protege as chamadas públicas que acionam serviços externos). */
@@ -239,6 +353,7 @@ async function cotar(ctx, token, cepBruto) {
   if (!ANTES_DO_PAGAMENTO.includes(frete.status)) {
     throw new ErroNegocio('encerrado', frete.status === 'cancelado' ? 'Este link foi cancelado pela loja.' : 'O frete deste link já foi pago.', 409);
   }
+  await Listas.exigirCotacaoLiberada(ctx, frete);
   const cep = U.limparCep(cepBruto);
   if (!cep) throw new ErroNegocio('cep_invalido', 'CEP inválido. Confira os 8 números.', 400);
 
@@ -515,17 +630,38 @@ async function pagar(ctx, token, entrada) {
  * Fase 2 e 3 do pagamento quando a cliente paga na página do Mercado Pago: uma só cobrança com as peças (se houver) + o frete.
  * O valor total é sempre calculado aqui, do que foi gravado no link e da cotação — nunca de algo enviado pela tela.
  */
+/** O que vai no documento sobre a opção de frete escolhida (nada numa cobrança só de peças). */
+function camposDoServico(reserva) {
+  if (!reserva.opcao) return {};
+  return {
+    servico: {
+      opcaoId: reserva.opcao.id,
+      servicoId: reserva.opcao.servicoId,
+      empresaId: reserva.opcao.empresaId || null,
+      empresa: reserva.opcao.empresa,
+      nome: reserva.opcao.nome,
+      precoCentavos: reserva.opcao.precoCentavos,
+      prazoDias: reserva.opcao.prazoDias,
+    },
+    destinatarioNome: reserva.dest.nome,
+    cep: reserva.dest.cep,
+    cidade: reserva.dest.cidade,
+    uf: reserva.dest.uf,
+  };
+}
+
 async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, liberar }) {
   const fr = refFrete(ctx, id);
   const pr = refPriv(ctx, id);
-  const totalCentavos = reserva.pecasCentavos + reserva.opcao.precoCentavos;
+  const freteCentavos = reserva.opcao ? reserva.opcao.precoCentavos : 0;
+  const totalCentavos = reserva.pecasCentavos + freteCentavos;
   const aPartirDe = Math.round(cfg.parcelasAPartirDe * 100);
   const parcelasMax = totalCentavos >= aPartirDe ? cfg.parcelasMax : 1;
   const partes = reserva.dest.nome.split(' ');
   const expiraEmMs = agora + Math.min(43200, Math.max(30, cfg.pixValidadeMin)) * 60000;
   const itens = [];
   if (reserva.pecasCentavos > 0) itens.push({ id: 'pecas', titulo: `Peças da live (${reserva.pecasQtd})`, valorCentavos: reserva.pecasCentavos });
-  itens.push({ id: 'frete', titulo: `Frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`, valorCentavos: reserva.opcao.precoCentavos });
+  if (reserva.opcao) itens.push({ id: 'frete', titulo: `Frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`, valorCentavos: reserva.opcao.precoCentavos });
 
   let r;
   try {
@@ -538,7 +674,7 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
       parcelasMax,
       expiraEmMs,
       notificationUrl: cfg.siteUrl ? `${cfg.siteUrl}/api/mp/webhook` : '',
-      retornoUrl: cfg.siteUrl ? `${cfg.siteUrl}/f/${token}` : '',
+      retornoUrl: cfg.siteUrl ? (token ? `${cfg.siteUrl}/f/${token}` : `${cfg.siteUrl}/minha-central#pagamentos`) : '',
     });
   } catch (e) {
     await liberar();
@@ -555,19 +691,7 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
     const f = sf.data();
     tx.update(fr, {
       status: ANTES_DO_PAGAMENTO.includes(f.status) ? 'aguardando_pagamento' : f.status,
-      servico: {
-        opcaoId: reserva.opcao.id,
-        servicoId: reserva.opcao.servicoId,
-        empresaId: reserva.opcao.empresaId || null,
-        empresa: reserva.opcao.empresa,
-        nome: reserva.opcao.nome,
-        precoCentavos: reserva.opcao.precoCentavos,
-        prazoDias: reserva.opcao.prazoDias,
-      },
-      destinatarioNome: reserva.dest.nome,
-      cep: reserva.dest.cep,
-      cidade: reserva.dest.cidade,
-      uf: reserva.dest.uf,
+      ...camposDoServico(reserva),
       pagamento: {
         provedor: 'mercadopago',
         tipo: 'checkout',
@@ -598,9 +722,13 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
 async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar }) {
   const fr = refFrete(ctx, id);
   const pr = refPriv(ctx, id);
-  const totalCentavos = reserva.pecasCentavos + reserva.opcao.precoCentavos;
+  const totalCentavos = reserva.pecasCentavos + (reserva.opcao ? reserva.opcao.precoCentavos : 0);
   const dias = Math.max(1, Math.ceil(Math.min(43200, Math.max(30, cfg.pixValidadeMin)) / 1440));
-  const descricao = reserva.pecasCentavos > 0 ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) + frete ${reserva.opcao.empresa} ${reserva.opcao.nome}` : `Delas pra Elas: frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`;
+  const descricao = !reserva.opcao
+    ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) da live`
+    : reserva.pecasCentavos > 0
+      ? `Delas pra Elas: ${reserva.pecasQtd} peça(s) + frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`
+      : `Delas pra Elas: frete ${reserva.opcao.empresa} ${reserva.opcao.nome}`;
 
   // Uma fatura antiga ainda pendente seria um segundo pagamento possível: sai do ar antes de criar a nova.
   if (reserva.faturaAntiga) {
@@ -641,19 +769,7 @@ async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar 
     const f = sf.data();
     tx.update(fr, {
       status: ANTES_DO_PAGAMENTO.includes(f.status) ? 'aguardando_pagamento' : f.status,
-      servico: {
-        opcaoId: reserva.opcao.id,
-        servicoId: reserva.opcao.servicoId,
-        empresaId: reserva.opcao.empresaId || null,
-        empresa: reserva.opcao.empresa,
-        nome: reserva.opcao.nome,
-        precoCentavos: reserva.opcao.precoCentavos,
-        prazoDias: reserva.opcao.prazoDias,
-      },
-      destinatarioNome: reserva.dest.nome,
-      cep: reserva.dest.cep,
-      cidade: reserva.dest.cidade,
-      uf: reserva.dest.uf,
+      ...camposDoServico(reserva),
       pagamento: {
         provedor: 'asaas',
         tipo: 'checkout',
@@ -684,7 +800,37 @@ async function pagarNaFaturaAsaas(ctx, { id, cfg, cred, agora, reserva, liberar 
 async function aplicarPagamentoRemoto(ctx, remoto) {
   const res = await aplicarPagamentoNoFrete(ctx, remoto);
   if (res.motivo === 'pago') await marcarPecasPagas(ctx, res.freteId).catch((e) => ctx.log.warn('Não foi possível marcar as peças como pagas', { motivo: U.limparParaLog(e && e.message) }));
+  if (res.motivo === 'pago' && res.comEnvio) {
+    await Listas.moverSeAtrasado(ctx, res.freteId).catch((e) => ctx.log.warn('Não foi possível passar o frete para a próxima lista', { motivo: U.limparParaLog(e && e.message) }));
+    await etiquetaAutomatica(ctx, res.freteId);
+  }
   return res;
+}
+
+/** Chamadas ao Melhor Envio que a etiqueta pode gastar (carrinho, compra, até 3 gerações, consulta, impressão). */
+const CUSTO_DA_ETIQUETA = 8;
+
+/**
+ * Frete pago: compra e gera a etiqueta sozinha (Ajustes → "etiqueta automática"), para ela já aparecer para imprimir.
+ * Nunca quebra a conciliação: se falhar (saldo, dados), o erro fica no cartão do frete e a loja toca em "Gerar etiqueta".
+ * Tenta uma vez só por frete; com preço diferente do cobrado, espera a loja confirmar.
+ */
+async function etiquetaAutomatica(ctx, freteId) {
+  try {
+    const cfg = await lerConfig(ctx);
+    if (!cfg.central.etiquetaAutomatica) return { feita: false };
+    if (typeof ctx.chamadasRestantes === 'function' && ctx.chamadasRestantes() < CUSTO_DA_ETIQUETA) return { feita: false, adiada: true };
+    const s = await refFrete(ctx, freteId).get();
+    if (!s.exists) return { feita: false };
+    const f = s.data();
+    if (f.status !== 'pago' || (f.etiqueta && (f.etiqueta.etapa || f.etiqueta.erro || f.etiqueta.automatica))) return { feita: false };
+    await refFrete(ctx, freteId).update({ etiqueta: { ...(f.etiqueta || {}), automatica: ctx.now() } });
+    const r = await gerarEtiqueta(ctx, freteId);
+    return { feita: !!(r && r.ok) };
+  } catch (e) {
+    ctx.log.warn('Etiqueta automática não saiu', { frete: freteId, motivo: U.limparParaLog(e && e.message) });
+    return { feita: false };
+  }
 }
 
 /**
@@ -743,14 +889,14 @@ async function aplicarPagamentoNoFrete(ctx, remoto) {
         tx.update(fr, { alerta: { texto: `Pagamento em duplicidade: o ${nomeDoPagamento} ${remoto.id} também foi aprovado. Devolva um deles no ${nomeProv}.`, em: agora } });
         return { tratado: true, mudou: true, motivo: 'duplicado' };
       }
-      if (f.status === 'aguardando_pagamento' && f.servico && Number.isFinite(esperado) && remoto.valorCentavos === esperado) {
+      if (f.status === 'aguardando_pagamento' && (f.servico || f.tipo === 'pecas') && Number.isFinite(esperado) && remoto.valorCentavos === esperado) {
         tx.update(fr, {
-          status: 'pago',
+          status: f.tipo === 'pecas' ? 'quitado' : 'pago',
           pagamento: { ...atual, id: remoto.id, status: 'approved', valorCentavos: remoto.valorCentavos, pagoEm: agora },
           alerta: null,
           atualizadoEm: agora,
         });
-        return { tratado: true, mudou: true, motivo: 'pago', freteId: id };
+        return { tratado: true, mudou: true, motivo: 'pago', freteId: id, comEnvio: f.tipo !== 'pecas' };
       }
       tx.update(fr, {
         alerta: {
@@ -1214,9 +1360,15 @@ async function rotina(ctx) {
     }
   }
 
+  // Pagos que ainda não tentaram a etiqueta automática (ex.: o pagamento entrou numa rodada sem orçamento para ela).
+  const pagos = await ctx.db.collection('fretes').where('status', '==', 'pago').get();
+  for (const d of pagos.docs.filter((x) => !(x.data().etiqueta && (x.data().etiqueta.automatica || x.data().etiqueta.etapa || x.data().etiqueta.erro))).slice(0, limite)) {
+    fila.push({ quando: d.data().atualizadoEm || 0, ordem: 2, custo: CUSTO_DA_ETIQUETA, conferir: () => etiquetaAutomatica(ctx, d.id) });
+  }
+
   fila.sort((a, b) => a.quando - b.quando || a.ordem - b.ordem);
   for (let i = 0; i < fila.length; i += 1) {
-    if (typeof ctx.chamadasRestantes === 'function' && ctx.chamadasRestantes() < CUSTO_MAXIMO_POR_FRETE) {
+    if (typeof ctx.chamadasRestantes === 'function' && ctx.chamadasRestantes() < (fila[i].custo || CUSTO_MAXIMO_POR_FRETE)) {
       resumo.adiados = fila.length - i;
       break;
     }
@@ -1254,6 +1406,10 @@ async function atualizarAgora(ctx, freteId) {
 
 export {
   ANTES_DO_PAGAMENTO,
+  JA_PAGOS,
+  criarCobrancaPecas,
+  pagarCobrancaPecas,
+  etiquetaAutomatica,
   fretesDaCliente,
   brindesParaDescontar,
   visaoPublica,

@@ -27,9 +27,12 @@ const trocarSenha = (ctx, p) => Login.trocarSenha(ctx, p.cliente.clienteId, obje
 const painel = async (ctx, p) => ok(await Central.painel(ctx, p.cliente.clienteId));
 const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.cliente.clienteId, objeto(p.corpo)));
 const pedirFrete = async (ctx, p) => ok(await Central.pedirFrete(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const pagarPecas = async (ctx, p) => ok(await Central.pagarPecas(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const pedirEnvio = async (ctx, p) => ok(await Central.pedirEnvio(ctx, p.cliente.clienteId, objeto(p.corpo)));
+const conferirPagamentos = async (ctx, p) => ok(await Central.conferirPagamentos(ctx, p.cliente.clienteId));
 const preencher = async (ctx, p) => ok(await Central.preencher(ctx, p.cliente.clienteId, p.params.token));
 const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
 const live = async (ctx) => ok(await Live.statusDaLive(ctx));
 const marcarLive = async (ctx, p) => ok(await Live.marcarLive(ctx, p.eu, objeto(p.corpo)));
 
-export { entrarComSenha, primeiroAcesso, criarConta, trocarSenha, metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };
+export { entrarComSenha, primeiroAcesso, criarConta, trocarSenha, metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, pagarPecas, pedirEnvio, conferirPagamentos, preencher, cep, live, marcarLive };

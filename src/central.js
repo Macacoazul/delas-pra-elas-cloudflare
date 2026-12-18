@@ -3,8 +3,10 @@
  *
  *   painel           peças compradas nas lives (a pagar, pagas, brindes), fretes (cotação, pagamento, rastreio) e perfil
  *   salvarPerfil     WhatsApp, CPF e endereço de entrega (o e-mail é o login: só a loja troca)
- *   pedirFrete       cria o link de frete com as peças em aberto (caixa e peso dos ajustes da loja) e devolve o endereço
- *                    da página de frete, onde ela cota no Melhor Envio e paga no Asaas/Mercado Pago, como sempre
+ *   pagarPecas       abre o pagamento SÓ das peças em aberto (Asaas/Mercado Pago), com os dados do cadastro dela
+ *   pedirEnvio       com as peças já pagas, dentro do prazo da loja: cria o link do frete (só o frete é cobrado) e devolve
+ *                    o endereço da página de frete, onde ela cota no Melhor Envio e paga
+ *   pedirFrete       (antigo) peças em aberto + frete num pagamento só
  *   preencher        dados para já vir preenchida a página de frete (só de um frete DELA)
  *   cep              rua, bairro e cidade de um CEP (para o formulário de endereço; só para quem está logada)
  *
@@ -13,12 +15,45 @@
  */
 import * as Fretes from './fretes.js';
 import * as Perfis from './perfis.js';
+import * as Listas from './listas.js';
 import * as ViaCep from './viacep.js';
 import { ErroNegocio, lerConfig, numeroEntre } from './dados.js';
 import * as U from './util.js';
 
 const centavos = (v) => Math.round(Number(v) * 100) || 0;
 const JA_PAGOS = ['pago', 'etiqueta', 'postado', 'entregue'];
+const DIA_MS = 86400000;
+
+/** Último dia (AAAA-MM-DD) para pedir o envio de uma peça da live de `data`; '' = sem prazo. */
+function prazoDoEnvio(data, dias) {
+  if (!dias || !/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return '';
+  return new Date(Date.parse(`${data}T12:00:00Z`) + dias * DIA_MS).toISOString().slice(0, 10);
+}
+const hojeEmBrasilia = (agora) => new Date(agora - 3 * 3600000).toISOString().slice(0, 10);
+
+/**
+ * Onde cada peça está: num pagamento de peças aberto, num envio aberto, ou já enviada (frete pago com ela no pacote).
+ * Vale também para os links antigos (peças + frete juntos): pagas por eles já foram junto no pacote.
+ */
+function mapaDosFretes(fretes) {
+  const pagando = new Map();
+  const noEnvio = new Map();
+  const enviadas = new Set();
+  for (const f of fretes) {
+    const aberto = Fretes.ANTES_DO_PAGAMENTO.includes(f.status);
+    const pecas = Array.isArray(f.pecas) ? f.pecas : [];
+    const itens = Array.isArray(f.itens) ? f.itens : [];
+    if (f.tipo === 'pecas') {
+      if (aberto) for (const p of pecas) pagando.set(p.id, f.id);
+      continue;
+    }
+    for (const p of [...pecas, ...itens]) {
+      if (aberto) noEnvio.set(p.id, f.id);
+      else if (JA_PAGOS.includes(f.status)) enviadas.add(p.id);
+    }
+  }
+  return { pagando, noEnvio, enviadas };
+}
 
 async function fichaDa(ctx, clienteId) {
   const s = await ctx.db.doc(`clientes/${clienteId}`).get();
@@ -37,7 +72,7 @@ async function vendasDa(ctx, clienteId) {
 }
 
 /** O frete como a cliente vê: sem token interno de pagamento, sem CPF, sem nada da loja. */
-function freteParaCliente(f) {
+function freteParaCliente(f, listas = new Map(), agora = 0) {
   const pag = f.pagamento || null;
   const r = f.rastreio || null;
   return {
@@ -46,6 +81,9 @@ function freteParaCliente(f) {
     criadoEm: f.criadoEm || 0,
     atualizadoEm: f.atualizadoEm || 0,
     pedidoPelaCliente: f.pedidoPelaCliente === true,
+    tipo: f.tipo === 'pecas' || f.tipo === 'envio' ? f.tipo : '',
+    pecaIds: f.tipo === 'pecas' && Array.isArray(f.pecas) ? f.pecas.map((p) => p.id) : [],
+    itens: (Array.isArray(f.itens) ? f.itens : []).map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
     pecas: (Array.isArray(f.pecas) ? f.pecas : []).map((p) => ({ nome: p.nome, valorCentavos: p.centavos })),
     descontoCentavos: f.descontoCentavos || 0,
     pecasCentavos: f.pecasCentavos || 0,
@@ -55,16 +93,22 @@ function freteParaCliente(f) {
     pagamento: pag ? { status: pag.status, valorCentavos: pag.valorCentavos || 0, pagoEm: pag.pagoEm || 0, expiraEm: pag.expiraEm || 0 } : null,
     rastreio: r && (r.codigo || r.status) ? { codigo: r.codigo || '', url: r.url || '', status: r.status || '', postadoEm: r.postadoEm || 0, entregueEm: r.entregueEm || 0 } : null,
     // o link da página de frete é dela: a central só mostra enquanto ele serve para alguma coisa
-    link: f.status !== 'cancelado' && f.token ? `/f/${f.token}` : '',
+    link: f.status !== 'cancelado' && f.tipo !== 'pecas' && f.token ? `/f/${f.token}` : '',
+    lista: Listas.paraCliente(listas.get(f.listaId) || null, agora),
   };
 }
 
 async function painel(ctx, clienteId) {
   const ficha = await fichaDa(ctx, clienteId);
   const [perfil, vendas, fretes, cfg] = await Promise.all([Perfis.lerPerfil(ctx, clienteId), vendasDa(ctx, clienteId), Fretes.fretesDaCliente(ctx, clienteId), lerConfig(ctx)]);
-  const abertos = fretes.filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
-  const noLink = new Map();
-  for (const f of abertos) for (const p of Array.isArray(f.pecas) ? f.pecas : []) noLink.set(p.id, f.id);
+  const mapa = mapaDosFretes(fretes);
+  const dias = cfg.central.prazoEnvioDias;
+  const agora = ctx.now();
+  const hoje = hojeEmBrasilia(agora);
+  const listaAtual = await Listas.atual(ctx);
+  const recentes = fretes.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 60);
+  const listas = new Map();
+  for (const id of new Set(recentes.map((f) => f.listaId).filter(Boolean))) listas.set(id, await Listas.ler(ctx, id));
 
   const pecas = vendas
     .map((d) => ({ id: d.id, v: d.data() || {} }))
@@ -78,7 +122,12 @@ async function painel(ctx, clienteId) {
       pago: v.pago === true,
       brinde: v.brinde === true,
       brindeUsado: v.brinde === true && !!v.usadoNoFrete,
-      noFrete: noLink.get(id) || '',
+      noFrete: mapa.noEnvio.get(id) || mapa.pagando.get(id) || '',
+      pagando: mapa.pagando.get(id) || '',
+      noEnvio: mapa.noEnvio.get(id) || '',
+      enviada: mapa.enviadas.has(id),
+      prazoEnvio: prazoDoEnvio(v.data, dias),
+      prazoVencido: !!dias && prazoDoEnvio(v.data, dias) < hoje,
     }))
     .sort((a, b) => b.data.localeCompare(a.data) || a.nome.localeCompare(b.nome));
 
@@ -95,10 +144,13 @@ async function painel(ctx, clienteId) {
       endereco: perfil.endereco,
     },
     pecas,
-    fretes: fretes.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 60).map(freteParaCliente),
+    fretes: recentes.map((f) => freteParaCliente(f, listas, agora)),
     loja: {
       whatsapp: cfg.remetente.telefone || '',
       podePedirFrete: cfg.central.ativa && !!cfg.origemCep,
+      podePagarPecas: cfg.central.ativa,
+      prazoEnvioDias: dias,
+      lista: listaAtual ? Listas.paraCliente(listaAtual, agora) : null,
     },
   };
 }
@@ -176,6 +228,118 @@ async function pedirFrete(ctx, clienteId, entrada) {
   return { link: `/f/${r.token}`, reaproveitado: false };
 }
 
+/** Ela escolheu peças em aberto e quer pagar só elas agora. Devolve o endereço do pagamento (Asaas ou Mercado Pago). */
+async function pagarPecas(ctx, clienteId, entrada) {
+  const cfg = await lerConfig(ctx);
+  if (!cfg.central.ativa) throw new ErroNegocio('central_fechada', 'Por enquanto a loja manda o pagamento pelo WhatsApp.', 403);
+  const ficha = await fichaDa(ctx, clienteId);
+  const perfil = await Perfis.lerPerfil(ctx, clienteId);
+  if (!U.cpfValido(perfil.cpf)) throw new ErroNegocio('sem_cpf', 'Para pagar pelo site, preencha o seu CPF em Meus dados.', 409, { aba: 'perfil' });
+  const vendas = await vendasDa(ctx, clienteId);
+  const emAberto = vendas.filter((d) => {
+    const v = d.data() || {};
+    return v.pago !== true && v.brinde !== true && Number(v.valor) > 0;
+  });
+  const pedidas = Array.isArray(entrada && entrada.vendaIds) && entrada.vendaIds.length ? [...new Set(entrada.vendaIds)] : emAberto.map((d) => d.id);
+  if (!pedidas.length) throw new ErroNegocio('sem_pecas', 'Você não tem peças esperando pagamento.', 409);
+  if (!pedidas.every((id) => emAberto.some((d) => d.id === id))) throw new ErroNegocio('peca_invalida', 'Uma das peças já foi paga ou saiu da sua lista. Atualize a página e tente de novo.', 409);
+
+  // Um pagamento aberto com exatamente essas peças: continua nele. Com parte delas e ainda sem cobrança: refaz.
+  const abertos = (await Fretes.fretesDaCliente(ctx, clienteId)).filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  const agora = ctx.now();
+  let id = '';
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.pecas) ? f.pecas : []).map((p) => p.id);
+    if (!ids.some((x) => pedidas.includes(x))) continue;
+    if (f.tipo === 'pecas' && mesmoConjunto(ids, pedidas)) {
+      id = f.id;
+      continue;
+    }
+    const pagando = f.pagamento && f.pagamento.status === 'pending' && f.pagamento.expiraEm > agora;
+    if (pagando) throw new ErroNegocio('pagamento_aberto', 'Você já tem um pagamento aberto com essas peças. Termine por ele ou escolha as mesmas peças.', 409);
+    await Fretes.cancelarFrete(ctx, f.id);
+  }
+  if (!id) id = (await Fretes.criarCobrancaPecas(ctx, { clienteId, clienteNome: ficha.nome, whatsapp: ficha.whatsapp, vendaIds: pedidas })).id;
+  const email = U.emailValido(perfil.email) ? perfil.email : '';
+  const r = await Fretes.pagarCobrancaPecas(ctx, id, {
+    nome: U.texto(ficha.nome, 80),
+    telefone: U.limparTelefone(ficha.whatsapp) || '',
+    email,
+    cpf: perfil.cpf,
+  });
+  return { url: r.url, quitado: !!r.quitado };
+}
+
+/** Confere na hora os pagamentos de peças em aberto dela (volta do Asaas/Mercado Pago para a central). */
+async function conferirPagamentos(ctx, clienteId) {
+  const abertos = (await Fretes.fretesDaCliente(ctx, clienteId)).filter((f) => f.status === 'aguardando_pagamento');
+  for (const f of abertos.slice(0, 3)) {
+    await Fretes.sincronizarPagamento(ctx, f.id, { minIntervaloMs: 4000 }).catch((e) => ctx.log.warn('Falha ao conferir pagamento da central', { motivo: U.limparParaLog(e && e.message) }));
+  }
+  return painel(ctx, clienteId);
+}
+
+/**
+ * Peças já pagas, dentro do prazo: cria (ou reaproveita) o link de envio. Só o frete é cobrado lá.
+ * Se nenhuma for escolhida, vão todas as que podem ir.
+ */
+async function pedirEnvio(ctx, clienteId, entrada) {
+  const cfg = await lerConfig(ctx);
+  if (!cfg.central.ativa) throw new ErroNegocio('central_fechada', 'Por enquanto a loja combina o envio pelo WhatsApp.', 403);
+  if (!cfg.origemCep) throw new ErroNegocio('sem_origem', 'A loja ainda está configurando os envios. Fale com ela pelo WhatsApp.', 503);
+  const ficha = await fichaDa(ctx, clienteId);
+  const vendas = await vendasDa(ctx, clienteId);
+  const fretes = await Fretes.fretesDaCliente(ctx, clienteId);
+  const mapa = mapaDosFretes(fretes);
+  const dias = cfg.central.prazoEnvioDias;
+  const hoje = hojeEmBrasilia(ctx.now());
+  const prontas = vendas.filter((d) => {
+    const v = d.data() || {};
+    return v.pago === true && v.brinde !== true && !mapa.enviadas.has(d.id) && !mapa.pagando.has(d.id);
+  });
+  const dentroDoPrazo = (d) => !dias || prazoDoEnvio(d.data().data, dias) >= hoje;
+  const pedidas = Array.isArray(entrada && entrada.vendaIds) && entrada.vendaIds.length ? [...new Set(entrada.vendaIds)] : prontas.filter(dentroDoPrazo).map((d) => d.id);
+  if (!pedidas.length) throw new ErroNegocio('sem_pecas', 'Você não tem peças pagas esperando envio.', 409);
+  const escolhidas = pedidas.map((id) => prontas.find((d) => d.id === id));
+  if (escolhidas.some((d) => !d)) throw new ErroNegocio('peca_invalida', 'Uma das peças ainda não foi paga ou já foi enviada. Atualize a página e tente de novo.', 409);
+  if (escolhidas.some((d) => !dentroDoPrazo(d))) throw new ErroNegocio('prazo_vencido', 'O prazo para pedir o envio de uma das peças já passou. Fale com a loja pelo WhatsApp.', 409);
+
+  const abertos = fretes.filter((f) => f.tipo === 'envio' && Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.itens) ? f.itens : []).map((p) => p.id);
+    if (mesmoConjunto(ids, pedidas)) return { link: `/f/${f.token}`, reaproveitado: true };
+  }
+  const agora = ctx.now();
+  for (const f of abertos) {
+    const ids = (Array.isArray(f.itens) ? f.itens : []).map((p) => p.id);
+    if (!ids.some((id) => pedidas.includes(id))) continue;
+    const pagando = f.pagamento && f.pagamento.status === 'pending' && f.pagamento.expiraEm > agora;
+    if (pagando) throw new ErroNegocio('pagamento_aberto', 'Você já tem um frete aberto com essas peças. Termine por ele.', 409, { link: `/f/${f.token}` });
+    await Fretes.cancelarFrete(ctx, f.id);
+  }
+
+  const caixa = cfg.caixas.find((c) => c.id === cfg.central.caixaId) || cfg.caixas[0];
+  const pesoKg = Math.round(Math.min(30, cfg.central.pesoBaseKg + cfg.central.pesoPorPecaKg * pedidas.length) * 1000) / 1000;
+  const soma = escolhidas.reduce((t, d) => t + Number(d.data().valor || 0), 0);
+  const lista = await Listas.atual(ctx);
+  const r = await Fretes.criarFrete(
+    ctx,
+    { email: 'pedido pela cliente' },
+    {
+      clienteId,
+      clienteNome: U.texto(ficha.nome, 80),
+      whatsapp: ficha.whatsapp,
+      caixaId: caixa.id,
+      pesoKg: numeroEntre(pesoKg, 0.01, 30, 0.3),
+      valorDeclarado: Math.min(10000, Math.max(1, Math.round(soma * 100) / 100)),
+      itensIds: pedidas,
+      pedidoPelaCliente: true,
+      ...(lista ? { listaId: lista.id } : {}),
+    },
+  );
+  return { link: `/f/${r.token}`, reaproveitado: false, lista: lista ? Listas.paraCliente(lista, ctx.now()) : null };
+}
+
 /** Dados para preencher a página de frete. Só para um frete DELA; de outra pessoa, nada (como se não estivesse logada). */
 async function preencher(ctx, clienteId, token) {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(token)) return { dados: null };
@@ -212,4 +376,4 @@ async function cep(ctx, bruto) {
   return { cep: c, endereco: { rua: r.endereco.rua, bairro: r.endereco.bairro, cidade: r.endereco.cidade, uf: r.endereco.uf } };
 }
 
-export { painel, salvarPerfil, pedirFrete, preencher, cep, cpfMascarado, JA_PAGOS };
+export { painel, salvarPerfil, pedirFrete, pagarPecas, conferirPagamentos, pedirEnvio, preencher, cep, cpfMascarado, prazoDoEnvio, JA_PAGOS };
