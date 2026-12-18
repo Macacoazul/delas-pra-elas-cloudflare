@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "0e54baff305736c8",
+    etag: "8d81d0278324b906",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -732,6 +732,7 @@ export default {
       ler: (clienteId) => pedirLogada("POST", "/api/admin/perfilCliente", { clienteId }),
       salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
       importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
+      zerarSenha: (clienteId) => pedirLogada("POST", "/api/admin/zerarSenhaCliente", { clienteId }),
     };
     async function foto(idDaVenda) {
       for (let i = fila.length - 1; i >= 0; i -= 1) {
@@ -1417,6 +1418,15 @@ Beijo 🍀♥️😘\`;
       .replace(/^-|-$/g, "") || "exportacao";
   var itemLinha = (v, comCodigo) =>
     v.brinde
+      ? \`• \${v.peca} — desconto de \${brl(Math.abs(v.valor))}\`
+      : \`• \${v.peca}\${comCodigo && v.codigo ? \` (\${v.codigo})\` : ""} — \${brl(v.valor)}\`;
+  var somaPaga = (vendas) =>
+    vendas.filter((v) => (v.brinde ? !!v.usadoNoFrete : v.pago)).reduce((s, v) => s + v.valor, 0);
+  function csvVendas(vendas, clientes) {
+    const mapa = {};
+    clientes.forEach((c) => (mapa[c.id] = c));
+    const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
+    const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
 `,
   },
 };

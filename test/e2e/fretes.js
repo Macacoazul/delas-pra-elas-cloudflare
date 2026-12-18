@@ -142,7 +142,7 @@ export async function testarFretes({ navegador, servidor, passo, capturar }) {
     assert.equal(f.data.whatsapp, '47999998888');
     assert.equal(f.data.token, token);
     await ver(adm, 'Aguardando a cliente abrir o link', 4000); // sem esperar o relógio: a tela confere logo depois de criar
-    await ver(adm, /Ativos · 1/, 4000);
+    await ver(adm, /Em andamento · 1/, 4000);
   });
 
   /* ── a cliente abre o link ── */

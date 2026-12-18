@@ -244,7 +244,7 @@ function AvisoDeLive({ live }) {
 
 /* ── entrada ────────────────────────────────────────────────── */
 const ERROS_DA_VOLTA = {
-  sem_cadastro: 'Esse e-mail do Google não está no cadastro da loja. Entre com o e-mail que você passou para a loja, ou fale com ela no WhatsApp.',
+  sem_cadastro: 'Não deu para criar a conta com esse e-mail do Google. Tente criar a conta com e-mail e senha.',
   google_cancelado: 'A entrada com o Google foi cancelada.',
   google_expirou: 'A entrada com o Google demorou demais. Tente de novo.',
   google_falhou: 'O Google não confirmou a entrada. Tente de novo ou receba um código no e-mail.',
@@ -252,30 +252,74 @@ const ERROS_DA_VOLTA = {
   muitas_tentativas: 'Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.',
 };
 
+const MODOS = [
+  ['entrar', 'Entrar'],
+  ['primeiro', 'Primeiro acesso'],
+  ['criar', 'Criar conta'],
+];
+
 function Entrada({ aoEntrar, erroInicial, live }) {
   const [metodos, setMetodos] = useState(null);
-  const [etapa, setEtapa] = useState('email');
-  const [email, setEmail] = useState('');
+  const [modo, setModo] = useState('entrar'); // entrar | primeiro | criar | codigo-email | codigo
+  const [f, setF] = useState({ identificador: '', senha: '', cpf: '', nome: '', email: '', whatsapp: '', instagram: '', senha2: '' });
   const [codigo, setCodigo] = useState('');
   const [msg, setMsg] = useState(erroInicial ? { tipo: 'erro', texto: erroInicial } : null);
   const [ocupado, setOcupado] = useState(false);
+  const [verSenha, setVerSenha] = useState(false);
   const campoCodigo = useRef(null);
   useEffect(() => {
-    if (etapa === 'codigo' && campoCodigo.current) campoCodigo.current.focus();
-  }, [etapa]);
-
+    if (modo === 'codigo' && campoCodigo.current) campoCodigo.current.focus();
+  }, [modo]);
   useEffect(() => {
-    chamar('GET', '/metodos').then(setMetodos, () => setMetodos({ google: false, email: false }));
+    chamar('GET', '/metodos').then(setMetodos, () => setMetodos({ google: false, email: false, senha: true }));
   }, []);
 
-  async function pedir(ev) {
-    if (ev) ev.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setMsg({ tipo: 'erro', texto: 'Digite o seu e-mail completo.' });
+  const mudar = (campo, mascara) => (e) => {
+    const v = mascara ? mascara(e.currentTarget.value) : e.currentTarget.value;
+    setF((x) => ({ ...x, [campo]: v }));
+  };
+  const irPara = (m) => {
+    setModo(m);
+    setMsg(null);
+  };
+
+  async function enviar(caminho, corpo) {
     setOcupado(true);
     setMsg(null);
     try {
-      const r = await chamar('POST', '/codigo', { email: email.trim() });
-      setEtapa('codigo');
+      await chamar('POST', caminho, corpo);
+      aoEntrar();
+    } catch (e) {
+      const resta = e.extra && e.extra.restantes;
+      setMsg({ tipo: 'erro', texto: resta ? `${e.message} (${plural(resta, 'tentativa restante', 'tentativas restantes')})` : e.message, codigo: e.codigo });
+      setOcupado(false);
+    }
+  }
+
+  const submeter = (ev) => {
+    ev.preventDefault();
+    if (modo === 'entrar') return enviar('/entrar-senha', { identificador: f.identificador.trim(), senha: f.senha });
+    if (modo === 'primeiro') {
+      if (f.senha.length < 8) return setMsg({ tipo: 'erro', texto: 'A senha nova precisa ter pelo menos 8 caracteres.' });
+      if (f.senha !== f.senha2) return setMsg({ tipo: 'erro', texto: 'As duas senhas não estão iguais.' });
+      return enviar('/primeiro-acesso', { identificador: f.identificador.trim(), cpf: soDigitos(f.cpf), senha: f.senha });
+    }
+    if (modo === 'criar') {
+      if (f.senha.length < 8) return setMsg({ tipo: 'erro', texto: 'A senha precisa ter pelo menos 8 caracteres.' });
+      if (f.senha !== f.senha2) return setMsg({ tipo: 'erro', texto: 'As duas senhas não estão iguais.' });
+      return enviar('/criar-conta', { nome: f.nome.trim(), email: f.email.trim(), whatsapp: soDigitos(f.whatsapp), instagram: f.instagram.trim(), senha: f.senha });
+    }
+    return undefined;
+  };
+
+  async function pedirCodigo(ev) {
+    if (ev) ev.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) return setMsg({ tipo: 'erro', texto: 'Digite o seu e-mail completo.' });
+    setOcupado(true);
+    setMsg(null);
+    try {
+      const r = await chamar('POST', '/codigo', { email: f.email.trim() });
+      setModo('codigo');
       setCodigo('');
       setMsg({ tipo: 'ok', texto: r.mensagem });
     } catch (e) {
@@ -283,24 +327,33 @@ function Entrada({ aoEntrar, erroInicial, live }) {
     } finally {
       setOcupado(false);
     }
+    return undefined;
   }
 
-  async function entrar(valor) {
-    const c = soDigitos(valor === undefined ? codigo : valor);
-    if (c.length !== 6) return setMsg({ tipo: 'erro', texto: 'O código tem 6 números.' });
-    setOcupado(true);
-    setMsg(null);
-    try {
-      await chamar('POST', '/entrar', { email: email.trim(), codigo: c });
-      aoEntrar();
-    } catch (e) {
-      const resta = e.extra && e.extra.restantes;
-      setMsg({ tipo: 'erro', texto: resta ? `${e.message} (${plural(resta, 'tentativa restante', 'tentativas restantes')})` : e.message });
-      setOcupado(false);
-    }
-  }
+  const campo = (id, rotulo, valor, onInput, extra = {}) => (
+    <>
+      <label class="rotulo" for={id}>
+        {rotulo}
+      </label>
+      <input id={id} class="campo" value={valor} onInput={onInput} {...extra} />
+    </>
+  );
+  const tipoSenha = verSenha ? 'text' : 'password';
+  const camposSenhaNova = (
+    <>
+      <div class="duas">
+        <div>{campo('e-senha', 'Senha nova', f.senha, mudar('senha'), { type: tipoSenha, autoComplete: 'new-password' })}</div>
+        <div>{campo('e-senha2', 'Repita a senha', f.senha2, mudar('senha2'), { type: tipoSenha, autoComplete: 'new-password' })}</div>
+      </div>
+      <p class="pequeno">
+        Pelo menos 8 caracteres.{' '}
+        <button type="button" class="link" onClick={() => setVerSenha(!verSenha)}>
+          {verSenha ? 'Esconder' : 'Mostrar'} a senha
+        </button>
+      </p>
+    </>
+  );
 
-  const nenhum = metodos && !metodos.google && !metodos.email;
   return (
     <main class="entrada">
       <div class="pendurado">
@@ -310,85 +363,152 @@ function Entrada({ aoEntrar, erroInicial, live }) {
         <AvisoDeLive live={live} />
       </div>
       <section class="cartao-entrada" aria-labelledby="titulo-entrada">
-          <h1 id="titulo-entrada">Minha central</h1>
-          <p class="texto">Veja as peças que você comprou nas lives, peça o frete, pague e acompanhe a entrega.</p>
+        <h1 id="titulo-entrada">Minha central</h1>
+        <p class="texto">As peças que você comprou nas lives, o frete, os pagamentos e a entrega, tudo no seu cadastro.</p>
 
-          {metodos && metodos.google && etapa === 'email' && (
+        {(modo === 'entrar' || modo === 'primeiro' || modo === 'criar') && (
+          <div class="modos" role="tablist" aria-label="Como entrar">
+            {MODOS.map(([id, nome]) => (
+              <button key={id} type="button" role="tab" aria-selected={modo === id} class={modo === id ? 'ativo' : ''} onClick={() => irPara(id)}>
+                {nome}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {modo === 'entrar' && (
+          <form onSubmit={submeter} noValidate>
+            {campo('e-id', 'E-mail, WhatsApp ou Instagram', f.identificador, mudar('identificador'), { autoComplete: 'username', autoCapitalize: 'none', spellCheck: false })}
+            {campo('e-senha-entrar', 'Senha', f.senha, mudar('senha'), { type: tipoSenha, autoComplete: 'current-password' })}
+            <button class="botao" type="submit" disabled={ocupado}>
+              {ocupado ? 'Entrando…' : 'Entrar'}
+            </button>
+            <p class="pequeno">
+              Já comprava com a loja e é a sua primeira vez aqui?{' '}
+              <button type="button" class="link" onClick={() => irPara('primeiro')}>
+                Faça o primeiro acesso
+              </button>
+            </p>
+            <p class="pequeno">
+              Esqueceu a senha?{' '}
+              {metodos && metodos.email ? (
+                <button type="button" class="link" onClick={() => irPara('codigo-email')}>
+                  Entre com um código no e-mail
+                </button>
+              ) : (
+                'Peça para a loja zerar pelo WhatsApp e faça o primeiro acesso de novo.'
+              )}
+            </p>
+          </form>
+        )}
+
+        {modo === 'primeiro' && (
+          <form onSubmit={submeter} noValidate>
+            <p class="pequeno">Para quem já comprava com a loja: o seu cadastro já está aqui. Confirme com o CPF que você passou para a loja (ele é a sua senha de primeiro acesso) e crie a sua senha.</p>
+            {campo('p-id', 'E-mail, WhatsApp ou Instagram', f.identificador, mudar('identificador'), { autoComplete: 'username', autoCapitalize: 'none', spellCheck: false })}
+            {campo('p-cpf', 'Senha de primeiro acesso: o seu CPF', f.cpf, mudar('cpf', mascaraCpf), { inputMode: 'numeric', autoComplete: 'off' })}
+            {camposSenhaNova}
+            <button class="botao" type="submit" disabled={ocupado}>
+              {ocupado ? 'Criando…' : 'Criar minha senha e entrar'}
+            </button>
+          </form>
+        )}
+
+        {modo === 'criar' && (
+          <form onSubmit={submeter} noValidate>
+            <p class="pequeno">Primeira compra com a loja? Crie a sua conta: as peças que você comprar nas lives aparecem aqui.</p>
+            {campo('c-nome', 'Nome', f.nome, mudar('nome'), { autoComplete: 'name' })}
+            {campo('c-email', 'E-mail', f.email, mudar('email'), { type: 'email', inputMode: 'email', autoComplete: 'email', autoCapitalize: 'none' })}
+            <div class="duas">
+              <div>{campo('c-whats', 'WhatsApp', f.whatsapp, mudar('whatsapp', mascaraTel), { type: 'tel', inputMode: 'tel', autoComplete: 'tel-national' })}</div>
+              <div>{campo('c-insta', 'Instagram (opcional)', f.instagram, mudar('instagram'), { autoCapitalize: 'none', spellCheck: false, placeholder: '@seuperfil' })}</div>
+            </div>
+            {camposSenhaNova}
+            <button class="botao" type="submit" disabled={ocupado}>
+              {ocupado ? 'Criando…' : 'Criar conta'}
+            </button>
+          </form>
+        )}
+
+        {modo === 'codigo-email' && (
+          <form onSubmit={pedirCodigo} noValidate>
+            {campo('email', 'Seu e-mail (o mesmo do cadastro)', f.email, mudar('email'), { type: 'email', inputMode: 'email', autoComplete: 'email', autoCapitalize: 'none' })}
+            <button class="botao" type="submit" disabled={ocupado}>
+              {ocupado ? 'Enviando…' : 'Receber código'}
+            </button>
+            <p class="pequeno">
+              <button type="button" class="link" onClick={() => irPara('entrar')}>
+                Voltar para entrar com senha
+              </button>
+            </p>
+          </form>
+        )}
+
+        {modo === 'codigo' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              enviar('/entrar', { email: f.email.trim(), codigo: soDigitos(codigo) });
+            }}
+            noValidate
+          >
+            <label class="rotulo" for="codigo">
+              Código de 6 números que chegou em {f.email.trim()}
+            </label>
+            <input
+              id="codigo"
+              class="campo codigo-input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              ref={campoCodigo}
+              value={codigo}
+              onInput={(e) => {
+                const v = soDigitos(e.currentTarget.value).slice(0, 6);
+                setCodigo(v);
+                if (v.length === 6 && !ocupado) enviar('/entrar', { email: f.email.trim(), codigo: v });
+              }}
+            />
+            <button class="botao" type="submit" disabled={ocupado}>
+              {ocupado ? 'Entrando…' : 'Entrar'}
+            </button>
+            <p class="pequeno">
+              <button type="button" class="link" onClick={() => pedirCodigo()} disabled={ocupado}>
+                Mandar outro código
+              </button>
+              {'  ou  '}
+              <button type="button" class="link" onClick={() => irPara('entrar')}>
+                voltar
+              </button>
+            </p>
+          </form>
+        )}
+
+        {msg && (
+          <p class={`aviso ${msg.tipo}`} role={msg.tipo === 'erro' ? 'alert' : 'status'}>
+            {msg.texto}
+            {msg.codigo === 'ja_cadastrada' || msg.codigo === 'sem_senha' ? (
+              <>
+                {' '}
+                <button type="button" class="link" onClick={() => irPara('primeiro')}>
+                  Ir para o primeiro acesso
+                </button>
+              </>
+            ) : null}
+          </p>
+        )}
+
+        {metodos && metodos.google && (modo === 'entrar' || modo === 'criar') && (
+          <>
+            <p class="ou">ou</p>
             <a class="google" href="/api/cliente/google">
               <Icone.google />
-              Entrar com o Google
+              {modo === 'criar' ? 'Criar conta com o Google' : 'Entrar com o Google'}
             </a>
-          )}
-
-          {metodos && metodos.email && etapa === 'email' && (
-            <form onSubmit={pedir} noValidate>
-              {metodos.google && <p class="ou">ou receba um código no e-mail</p>}
-              <label class="rotulo" for="email">
-                Seu e-mail (o mesmo que você passou para a loja)
-              </label>
-              <input id="email" class="campo" type="email" inputMode="email" autoComplete="email" value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
-              <button class="botao" type="submit" disabled={ocupado}>
-                {ocupado ? 'Enviando…' : 'Receber código'}
-              </button>
-            </form>
-          )}
-
-          {etapa === 'codigo' && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                entrar();
-              }}
-              noValidate
-            >
-              <label class="rotulo" for="codigo">
-                Código de 6 números que chegou em {email.trim()}
-              </label>
-              <input
-                id="codigo"
-                class="campo codigo-input"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                ref={campoCodigo}
-                value={codigo}
-                onInput={(e) => {
-                  const v = soDigitos(e.currentTarget.value).slice(0, 6);
-                  setCodigo(v);
-                  if (v.length === 6 && !ocupado) entrar(v);
-                }}
-              />
-              <button class="botao" type="submit" disabled={ocupado}>
-                {ocupado ? 'Entrando…' : 'Entrar'}
-              </button>
-              <p class="pequeno">
-                <button type="button" class="link" onClick={() => pedir()} disabled={ocupado}>
-                  Mandar outro código
-                </button>
-                {'  ou  '}
-                <button
-                  type="button"
-                  class="link"
-                  onClick={() => {
-                    setEtapa('email');
-                    setMsg(null);
-                  }}
-                >
-                  usar outro e-mail
-                </button>
-              </p>
-            </form>
-          )}
-
-          {nenhum && <p class="aviso atencao">A loja ainda está ligando a entrada da central. Enquanto isso, o link do frete chega pelo WhatsApp.</p>}
-          {!metodos && <p class="pequeno">Carregando…</p>}
-          {msg && (
-            <p class={`aviso ${msg.tipo}`} role={msg.tipo === 'erro' ? 'alert' : 'status'}>
-              {msg.texto}
-            </p>
-          )}
+          </>
+        )}
       </section>
-      <p class="rodape-entrada">Só entra quem tem o e-mail no cadastro da loja. Nenhuma senha para lembrar: a cada entrada, um código novo.</p>
+      <p class="rodape-entrada">A sua senha fica só com você: a loja não consegue ver.</p>
       <svg class="coracao" viewBox="-13 -17 26 24" aria-hidden="true">
         <path d={CORACAO} />
       </svg>
@@ -922,6 +1042,7 @@ function Perfil({ dados, aoSalvar, aoSair }) {
           </p>
         )}
       </form>
+      <TrocarSenha />
       <h2 class="secao">Precisa de ajuda?</h2>
       <p class="texto">Dúvida sobre uma peça, troca ou envio: fale direto com a loja.</p>
       {whats && (
@@ -933,6 +1054,59 @@ function Perfil({ dados, aoSalvar, aoSair }) {
         Sair da central
       </button>
     </>
+  );
+}
+
+function TrocarSenha() {
+  const [f, setF] = useState({ atual: '', nova: '', nova2: '' });
+  const [msg, setMsg] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const mudar = (c) => (e) => setF({ ...f, [c]: e.currentTarget.value });
+  async function salvar(ev) {
+    ev.preventDefault();
+    if (f.nova.length < 8) return setMsg({ tipo: 'erro', texto: 'A senha nova precisa ter pelo menos 8 caracteres.' });
+    if (f.nova !== f.nova2) return setMsg({ tipo: 'erro', texto: 'As duas senhas novas não estão iguais.' });
+    setOcupado(true);
+    try {
+      await chamar('POST', '/senha', { atual: f.atual, nova: f.nova });
+      setF({ atual: '', nova: '', nova2: '' });
+      setMsg({ tipo: 'ok', texto: 'Senha trocada. Nos outros aparelhos, entre de novo com a senha nova.' });
+    } catch (e) {
+      setMsg({ tipo: 'erro', texto: e.message });
+    }
+    setOcupado(false);
+    return undefined;
+  }
+  return (
+    <form onSubmit={salvar} noValidate>
+      <h2 class="secao">Senha</h2>
+      <label class="rotulo" for="s-atual">
+        Senha atual (em branco se você entrou com Google ou código e ainda não tem senha)
+      </label>
+      <input id="s-atual" class="campo" type="password" autoComplete="current-password" value={f.atual} onInput={mudar('atual')} />
+      <div class="duas">
+        <div>
+          <label class="rotulo" for="s-nova">
+            Senha nova
+          </label>
+          <input id="s-nova" class="campo" type="password" autoComplete="new-password" value={f.nova} onInput={mudar('nova')} />
+        </div>
+        <div>
+          <label class="rotulo" for="s-nova2">
+            Repita
+          </label>
+          <input id="s-nova2" class="campo" type="password" autoComplete="new-password" value={f.nova2} onInput={mudar('nova2')} />
+        </div>
+      </div>
+      <button class="botao secundario" type="submit" disabled={ocupado}>
+        {ocupado ? 'Salvando…' : 'Trocar a senha'}
+      </button>
+      {msg && (
+        <p class={`aviso ${msg.tipo}`} role={msg.tipo === 'erro' ? 'alert' : 'status'}>
+          {msg.texto}
+        </p>
+      )}
+    </form>
   );
 }
 
@@ -1017,6 +1191,7 @@ function Raiz() {
 
   async function sair() {
     await chamar('POST', '/sair', {}).catch(() => {});
+    history.replaceState(null, '', location.pathname); // quem entrar depois começa pela sacolinha
     setEstado({ tela: 'entrada' });
   }
 

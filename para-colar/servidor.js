@@ -25,6 +25,7 @@ export const acoes_js = (() => {
 const Fretes = fretes_js;
 const Cred = credenciais_js;
 const Perfis = perfis_js;
+const LoginCliente = login_cliente_js;
 const { ErroNegocio, lerConfig, normalizarConfig } = dados_js;
 const { mudancasEmJson } = banco_d1_js;
 
@@ -70,7 +71,11 @@ const acoes = {
   gerarEtiqueta: (ctx, _u, d) => Fretes.gerarEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId'), { confirmarDiferenca: !!(d && d.confirmarDiferenca) }),
   urlEtiqueta: (ctx, _u, d) => Fretes.urlEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId')),
   atualizarFrete: (ctx, _u, d) => Fretes.atualizarAgora(ctx, exigirTexto(d && d.freteId, 'freteId')),
-  perfilCliente: (ctx, _u, d) => Perfis.lerPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
+  perfilCliente: async (ctx, _u, d) => {
+    const id = exigirTexto(d && d.clienteId, 'clienteId');
+    return { ...(await Perfis.lerPerfil(ctx, id)), temSenha: await LoginCliente.temSenha(ctx, id) };
+  },
+  zerarSenhaCliente: (ctx, _u, d) => LoginCliente.zerarSenha(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
   salvarPerfilCliente: (ctx, _u, d) => Perfis.salvarPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId'), (d && d.perfil) || {}),
   importarClientes: async (ctx) => {
     // algumas rodadas por chamada (cada uma processa um pedaço); o resto fica para a próxima chamada ou para a rotina
@@ -261,6 +266,10 @@ const entrar = (ctx, p) => Login.entrarComCodigo(ctx, { email: objeto(p.corpo).e
 const google = (ctx, p) => Login.iniciarGoogle(ctx, { origem: p.origem });
 const googleRetorno = (ctx, p) => Login.voltarDoGoogle(ctx, { consulta: p.consulta, cabecalhoCookie: p.cabecalhos.cookie, origem: p.origem, ip: p.ip });
 const sair = async () => Login.sair();
+const entrarComSenha = (ctx, p) => Login.entrarComSenha(ctx, { identificador: objeto(p.corpo).identificador, senha: objeto(p.corpo).senha, ip: p.ip });
+const primeiroAcesso = (ctx, p) => { const c = objeto(p.corpo); return Login.primeiroAcesso(ctx, { identificador: c.identificador, cpf: c.cpf, senha: c.senha, ip: p.ip }); };
+const criarConta = (ctx, p) => { const c = objeto(p.corpo); return Login.criarConta(ctx, { nome: c.nome, email: c.email, whatsapp: c.whatsapp, instagram: c.instagram, senha: c.senha, ip: p.ip }); };
+const trocarSenha = (ctx, p) => Login.trocarSenha(ctx, p.cliente.clienteId, objeto(p.corpo));
 
 const painel = async (ctx, p) => ok(await Central.painel(ctx, p.cliente.clienteId));
 const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.cliente.clienteId, objeto(p.corpo)));
@@ -270,7 +279,7 @@ const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
 const live = async (ctx) => ok(await Live.statusDaLive(ctx));
 const marcarLive = async (ctx, p) => ok(await Live.marcarLive(ctx, p.eu, objeto(p.corpo)));
 
-return { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };
+return { entrarComSenha, primeiroAcesso, criarConta, trocarSenha, metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -406,6 +415,10 @@ const ROTAS = [
   rota('GET', '/api/cliente/google', 'publica', Cliente.google),
   rota('GET', '/api/cliente/google/retorno', 'publica', Cliente.googleRetorno),
   rota('POST', '/api/cliente/sair', 'publica', Cliente.sair),
+  rota('POST', '/api/cliente/entrar-senha', 'publica', Cliente.entrarComSenha, { corpoMax: 2048 }),
+  rota('POST', '/api/cliente/primeiro-acesso', 'publica', Cliente.primeiroAcesso, { corpoMax: 2048 }),
+  rota('POST', '/api/cliente/criar-conta', 'publica', Cliente.criarConta, { corpoMax: 4096 }),
+  rota('POST', '/api/cliente/senha', 'cliente', Cliente.trocarSenha, { corpoMax: 2048 }),
   rota('GET', '/api/cliente/painel', 'cliente', Cliente.painel),
   rota('POST', '/api/cliente/perfil', 'cliente', Cliente.salvarPerfil, { corpoMax: 8192 }),
   rota('POST', '/api/cliente/frete', 'cliente', Cliente.pedirFrete, { corpoMax: 8192 }),

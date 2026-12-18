@@ -43,21 +43,23 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
   cel.problemas.permitir(/status of 401/); // a página pergunta o painel antes de entrar
   const p = cel.pagina;
 
-  await passo('central: abre na tela de entrada (etiqueta pendurada), sem Google quando ele não está ligado', async () => {
+  await passo('central: abre na tela de entrada (Entrar, Primeiro acesso, Criar conta), sem Google quando ele não está ligado', async () => {
     await p.goto(`${servidor.url}/minha-central`);
     await ver(p, 'Minha central');
-    await ver(p, 'Receber código');
+    await ver(p, 'E-mail, WhatsApp ou Instagram');
+    await ver(p, 'Entre com um código no e-mail');
     assert.equal(await p.getByText('Entrar com o Google').count(), 0);
     await capturar(p, 'central-01-entrada');
   });
 
-  await passo('central: pede o código, digita o que chegou no e-mail e entra', async () => {
-    await p.getByLabel(/Seu e-mail/).fill('Ana@Exemplo.com');
-    await p.getByRole('button', { name: 'Receber código' }).click();
-    await ver(p, /Código de 6 números/);
-    const codigo = eco.mocks.ultimoCodigo('ana@exemplo.com');
-    assert.match(codigo, /^\d{6}$/);
-    await p.getByLabel(/Código de 6 números/).fill(codigo);
+  await passo('central: cliente da planilha faz o primeiro acesso com o CPF, cria a senha e entra', async () => {
+    await p.getByRole('tab', { name: 'Primeiro acesso' }).click();
+    await p.getByLabel('E-mail, WhatsApp ou Instagram').fill('(47) 99999-0000');
+    await p.getByLabel(/o seu CPF/).fill(CPF_CLIENTE);
+    await p.getByLabel('Senha nova').fill('senha-da-ana-1');
+    await p.getByLabel('Repita a senha').fill('senha-da-ana-1');
+    await capturar(p, 'central-01b-primeiro-acesso');
+    await p.getByRole('button', { name: 'Criar minha senha e entrar' }).click();
     await ver(p, 'Oi, Ana');
   });
 
@@ -120,12 +122,33 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await pc.contexto.close();
   });
 
-  await passo('central: sair volta para a entrada e o painel fica fechado', async () => {
+  await passo('central: sair volta para a entrada; entra de novo com e-mail e senha', async () => {
     await p.getByRole('button', { name: 'Perfil' }).click();
     await p.getByRole('button', { name: 'Sair da central' }).click();
-    await ver(p, 'Receber código');
+    await ver(p, 'E-mail, WhatsApp ou Instagram');
     const r = await cel.contexto.request.get(`${servidor.url}/api/cliente/painel`);
     assert.equal(r.status(), 401);
+    await p.getByLabel('E-mail, WhatsApp ou Instagram').fill('ana@exemplo.com');
+    await p.getByLabel('Senha').fill('senha-da-ana-1');
+    await p.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await ver(p, 'Oi, Ana');
+  });
+
+  await passo('central: uma pessoa nova cria a conta sozinha e já entra', async () => {
+    const nova = await abrirPagina(navegador);
+    nova.problemas.permitir(/status of 401/);
+    await nova.pagina.goto(`${servidor.url}/minha-central`);
+    await nova.pagina.getByRole('tab', { name: 'Criar conta' }).click();
+    await nova.pagina.getByLabel('Nome').fill('Bruna Nova');
+    await nova.pagina.getByLabel('E-mail').fill('bruna@exemplo.com');
+    await nova.pagina.getByLabel('WhatsApp').fill('48988887777');
+    await nova.pagina.getByLabel('Senha nova').fill('senha-bruna-1');
+    await nova.pagina.getByLabel('Repita a senha').fill('senha-bruna-1');
+    await nova.pagina.getByRole('button', { name: 'Criar conta' }).click();
+    await ver(nova.pagina, 'Oi, Bruna');
+    await ver(nova.pagina, 'Sua sacolinha está vazia por enquanto.');
+    assert.deepEqual(await nova.problemas.lista(), []);
+    await nova.contexto.close();
   });
 
   await passo('central: sem erro de JavaScript nem violação da política de segurança', async () => {
@@ -161,8 +184,8 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await menu.getByRole('link', { name: 'Relatórios' }).click();
     await ver(q, 'Lives do mês');
     await ver(q, 'Quem mais comprou');
-    await menu.getByRole('link', { name: /Postagens/ }).click();
-    await ver(q, 'Falta gerar a etiqueta');
+    await menu.getByRole('link', { name: /Fretes e postagens/ }).click();
+    await ver(q, 'Levar para postar');
 
     // Painel: liga o aviso de live; a cliente vê na tela de entrada da central, sem estar logada
     await menu.getByRole('link', { name: 'Painel' }).click();

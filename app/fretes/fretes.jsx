@@ -5,7 +5,7 @@ import {
   dataHora, diaMes, httpsOuVazio, waLink, preencher, configDoBanco, CONFIG_FRETE_PADRAO, linkDoFrete,
 } from './base.js';
 import { chamar, quemSou, listarClientes, acompanharFretes, lerDadosDaLive, gravarNoApp, statusDaLive, marcarLive } from './dados.js';
-import { PainelLoja, Pagamentos, Postagens, Relatorios, situacaoDasClientes } from './secoes.jsx';
+import { PainelLoja, Pagamentos, Relatorios, situacaoDasClientes } from './secoes.jsx';
 import { carregarFontes } from '../estilos.js';
 import { Folha, LinhaCopiavel, ChipStatus, BotaoAcao, ConfirmarDuplo } from './componentes.jsx';
 import { SheetAjustes, SheetConexoes } from './ajustes.jsx';
@@ -39,15 +39,33 @@ function situacao(f, agora) {
 }
 
 /* As seções da loja: no computador, pelo menu da esquerda; no celular, pela fileira de abas abaixo do título. */
-const SECOES_DA_LOJA = ['painel', 'pagamentos', 'fretes', 'postagens', 'relatorios'];
-const TITULOS_DA_LOJA = { painel: 'Painel', pagamentos: 'Pagamentos', fretes: 'Fretes', postagens: 'Postagens', relatorios: 'Relatórios' };
+const SECOES_DA_LOJA = ['painel', 'pagamentos', 'fretes', 'relatorios'];
+const TITULOS_DA_LOJA = { painel: 'Painel', pagamentos: 'Pagamentos', fretes: 'Fretes e postagens', relatorios: 'Relatórios' };
 
+/* Fretes e postagens numa esteira só: do link enviado até a entrega. Cada etapa é um filtro. */
 const FILTROS = [
-  ['ativos', 'Ativos', (f) => f.status !== 'entregue' && f.status !== 'cancelado'],
-  ['aguardando', 'Aguardando', (f) => f.status === 'criado' || f.status === 'aguardando_pagamento'],
-  ['enviar', 'Para enviar', (f) => f.status === 'pago' || f.status === 'etiqueta'],
+  ['ativos', 'Em andamento', (f) => f.status !== 'entregue' && f.status !== 'cancelado'],
+  ['aguardando', 'Com a cliente', (f) => f.status === 'criado' || f.status === 'aguardando_pagamento'],
+  ['etiqueta', 'Gerar etiqueta', (f) => f.status === 'pago'],
+  ['postar', 'Levar para postar', (f) => f.status === 'etiqueta'],
   ['caminho', 'A caminho', (f) => f.status === 'postado'],
+  ['entregues', 'Entregues', (f) => f.status === 'entregue'],
   ['todos', 'Todos', () => true],
+];
+const ESTEIRA = [
+  ['aguardando', 'Com a cliente', 'escolhendo o frete ou pagando'],
+  ['etiqueta', 'Gerar etiqueta', 'já pagaram'],
+  ['postar', 'Levar para postar', 'etiqueta pronta'],
+  ['caminho', 'A caminho', 'postados'],
+  ['entregues', 'Entregues', 'chegaram'],
+];
+/* Em andamento: o que pede ação primeiro. */
+const GRUPOS_ANDAMENTO = [
+  ['pago', 'Gerar a etiqueta'],
+  ['etiqueta', 'Levar para postar'],
+  ['aguardando_pagamento', 'Esperando o pagamento'],
+  ['criado', 'Esperando escolher o frete'],
+  ['postado', 'A caminho'],
 ];
 
 function textoPagamento(f, agora) {
@@ -680,6 +698,10 @@ function Fretes({ aoPerderLogin, usuario }) {
     const h = location.hash.replace('#', '');
     return SECOES_DA_LOJA.includes(h) ? h : 'fretes';
   });
+  // endereço antigo de Postagens: cai na esteira, filtrando o que falta enviar
+  useEffect(() => {
+    if (location.hash === '#postagens') setFiltro('etiqueta');
+  }, []);
   const [dados, setDados] = useState({ clientes: [], vendas: [], estampas: [] });
   const [carregouDados, setCarregouDados] = useState(false);
   const [live, setLive] = useState(null);
@@ -831,7 +853,7 @@ function Fretes({ aoPerderLogin, usuario }) {
     return undefined;
   };
   const devendo = useMemo(() => situacaoDasClientes(dados, fretes).filter((c) => c.faltaCentavos > 0).length, [dados, fretes]);
-  const avisos = { postagens: fretes.filter((f) => f.status === 'pago' || f.status === 'etiqueta').length, pagamentos: carregouDados ? devendo : 0 };
+  const avisos = { fretes: fretes.filter((f) => f.status === 'pago' || f.status === 'etiqueta').length, pagamentos: carregouDados ? devendo : 0 };
   const abrirFrete = (id) => setFolha({ tipo: 'detalhe', id });
 
   return (
@@ -896,12 +918,21 @@ function Fretes({ aoPerderLogin, usuario }) {
             onFlash={flash}
           />
         )}
-        {secao === 'postagens' && <Postagens fretes={fretes} agora={agora} cartao={CartaoFrete} abrirFrete={abrirFrete} />}
         {secao === 'relatorios' && <Relatorios dados={dados} fretes={fretes} carregouDados={carregouDados} agora={agora} />}
         {secao === 'fretes' && (
           <>
+          <div style={S.esteira} role="tablist" aria-label="Etapas">
+            {ESTEIRA.map(([id, nome, ajuda], i) => (
+              <button key={id} role="tab" aria-selected={filtro === id} style={{ ...S.etapa, ...(filtro === id ? S.etapaOn : {}) }} onClick={() => setFiltro(filtro === id ? 'ativos' : id)}>
+                <span style={S.etapaNumero}>{contagem[id] || 0}</span>
+                <span style={S.etapaNome}>{nome}</span>
+                <span style={S.etapaAjuda}>{ajuda}</span>
+                {i < ESTEIRA.length - 1 && <span style={S.etapaSeta} aria-hidden="true">›</span>}
+              </button>
+            ))}
+          </div>
           <div style={S.chips} role="tablist" aria-label="Filtro">
-            {FILTROS.map(([id, nome]) => (
+            {[FILTROS[0], FILTROS[FILTROS.length - 1]].map(([id, nome]) => (
               <button key={id} style={{ ...S.chip, ...(filtro === id ? S.chipOn : {}) }} onClick={() => setFiltro(id)} aria-pressed={filtro === id}>
                 {nome} {contagem[id] ? `· ${contagem[id]}` : ''}
               </button>
@@ -921,7 +952,20 @@ function Fretes({ aoPerderLogin, usuario }) {
                 </p>
               </div>
             ) : (
-              visiveis.map((f) => <CartaoFrete key={f.id} f={f} agora={agora} onAbrir={(id) => setFolha({ tipo: 'detalhe', id })} />)
+              filtro === 'ativos'
+                ? GRUPOS_ANDAMENTO.map(([status, titulo]) => {
+                    const lista = visiveis.filter((f) => f.status === status);
+                    if (!lista.length) return null;
+                    return (
+                      <section key={status} aria-label={titulo}>
+                        <h2 style={S.grupoTitulo}>
+                          {titulo} <span style={S.grupoConta}>{lista.length}</span>
+                        </h2>
+                        {lista.map((f) => <CartaoFrete key={f.id} f={f} agora={agora} onAbrir={abrirFrete} />)}
+                      </section>
+                    );
+                  })
+                : visiveis.map((f) => <CartaoFrete key={f.id} f={f} agora={agora} onAbrir={abrirFrete} />)
             )}
           </div>
           </>

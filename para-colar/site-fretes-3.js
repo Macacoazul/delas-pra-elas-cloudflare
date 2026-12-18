@@ -12,10 +12,132 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "b2a9548aa74290da",
+    etag: "9cfb06eeba6e36ab",
     parte: 3,
     de: 4,
-    corpo: `              ].map(([campo, rot]) =>
+    corpo: `      const site = d.siteUrl.trim().replace(/\\/+$/, "");
+      if (site && !SITE_OK.test(site))
+        return setErro(
+          "O endereço do site deve começar com https:// e não ter nada depois do nome (ex.: https://delas-fretes.seu-usuario.workers.dev). Só para teste no seu computador vale http://localhost:8787.",
+        );
+      const declarado = lerNumero(d.valorDeclaradoPadrao);
+      if (!Number.isFinite(declarado) || declarado < 1 || declarado > 1e4)
+        return setErro("O valor declarado padrão deve ficar entre R$ 1 e R$ 10.000.");
+      const pesoBase = lerNumero(d.central.pesoBaseKg);
+      const pesoPeca = lerNumero(d.central.pesoPorPecaKg);
+      if (!Number.isFinite(pesoBase) || pesoBase < 0 || pesoBase > 30)
+        return setErro("Área das clientes: o peso da caixa vazia vai de 0 a 30 kg.");
+      if (!Number.isFinite(pesoPeca) || pesoPeca < 0.01 || pesoPeca > 30)
+        return setErro("Área das clientes: o peso por peça vai de 0,01 a 30 kg.");
+      const emailDe = d.central.emailDe.trim();
+      if (
+        emailDe &&
+        !/^(?:[^<>@\\r\\n"]{1,60} <[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}>|[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})$/.test(
+          emailDe,
+        )
+      ) {
+        return setErro(
+          "Área das clientes: o remetente do e-mail fica assim: Delas pra Elas <acesso@seudominio.com.br>",
+        );
+      }
+      const r = d.remetente;
+      const uf = String(r.uf || "")
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "")
+        .slice(0, 2);
+      const payload = {
+        origemCep: cep,
+        caixas,
+        transportadoras,
+        mostrarOutras: d.mostrarOutras,
+        pixValidadeMin: d.pixMin,
+        provedorPagamento: d.provedorPagamento,
+        formaPagamento: d.formaPagamento,
+        parcelasMax: Number(d.parcelasMax),
+        parcelasAPartirDe: lerNumero(d.parcelasAPartirDe),
+        siteUrl: site,
+        etiquetaPublica: d.etiquetaPublica,
+        naoComercial: d.naoComercial,
+        valorDeclaradoPadrao: declarado,
+        conteudoPadrao: d.conteudoPadrao.trim() || "Roupas",
+        remetente: {
+          nome: (r.nome || "").trim(),
+          telefone: soDigitos(r.telefone),
+          email: (r.email || "").trim(),
+          cep: soDigitos(r.cep),
+          endereco: (r.endereco || "").trim(),
+          numero: (r.numero || "").trim(),
+          complemento: (r.complemento || "").trim(),
+          bairro: (r.bairro || "").trim(),
+          cidade: (r.cidade || "").trim(),
+          uf,
+        },
+        mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
+        central: {
+          ativa: d.central.ativa,
+          caixaId: d.central.caixaId,
+          pesoBaseKg: pesoBase,
+          pesoPorPecaKg: pesoPeca,
+          emailDe,
+          instagram: d.central.instagram.trim(),
+        },
+      };
+      setSalvando(true);
+      try {
+        onSalvo(await chamar("salvarAjustes", payload));
+        onFlash("Ajustes salvos");
+        onClose();
+      } catch (e) {
+        if (e.semLogin) return aoPerderLogin();
+        setErro(e.message);
+      }
+      setSalvando(false);
+    };
+    return h(
+      Folha,
+      { titulo: "Ajustes dos fretes", onClose },
+      h(
+        Campo,
+        { rotulo: "CEP de onde você envia", ajuda: "O frete é calculado a partir deste CEP até o CEP da cliente." },
+        h("input", {
+          style: S2.input,
+          inputMode: "numeric",
+          placeholder: "00000-000",
+          value: d.origemCep,
+          onChange: (e) => mudar("origemCep", mascaraCep(e.target.value)),
+        }),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Caixas (medidas fixas)"),
+        h(
+          "p",
+          { style: { ...S2.ajuda, margin: "0 0 8px" } },
+          "Na hora de criar o frete você escolhe uma destas e digita só o peso.",
+        ),
+        d.caixas.map((c, i) =>
+          h(
+            "div",
+            {
+              key: c.id,
+              style: { borderTop: i ? \`1px solid \${t.line}\` : "none", paddingTop: i ? 12 : 0, marginTop: i ? 12 : 0 },
+            },
+            h("input", {
+              style: S2.input,
+              value: c.nome,
+              placeholder: "Nome da caixa",
+              onChange: (e) => mudarCaixa(i, "nome", e.target.value),
+              "aria-label": \`Nome da caixa \${i + 1}\`,
+            }),
+            h(
+              "div",
+              { style: { display: "flex", gap: 8, marginTop: 8 } },
+              [
+                ["comprimento", "Comprim. (cm)"],
+                ["largura", "Largura (cm)"],
+                ["altura", "Altura (cm)"],
+              ].map(([campo, rot]) =>
                 h(
                   "div",
                   { key: campo, style: { flex: 1, minWidth: 0 } },
@@ -1054,8 +1176,7 @@ export default {
           href: "/fretes.html#pagamentos",
           pagina: "fretes",
         },
-        { id: "fretes", nome: "Fretes", icone: "fretes", href: "/fretes.html", pagina: "fretes" },
-        { id: "postagens", nome: "Postagens", icone: "postagens", href: "/fretes.html#postagens", pagina: "fretes" },
+        { id: "fretes", nome: "Fretes e postagens", icone: "postagens", href: "/fretes.html", pagina: "fretes" },
         {
           id: "relatorios",
           nome: "Relatórios",
@@ -1181,46 +1302,11 @@ export default {
         return { txt: f.status || "—", cor: "neutral" };
     }
   }
-  var SECOES_DA_LOJA = ["painel", "pagamentos", "fretes", "postagens", "relatorios"];
+  var SECOES_DA_LOJA = ["painel", "pagamentos", "fretes", "relatorios"];
   var TITULOS_DA_LOJA = {
     painel: "Painel",
     pagamentos: "Pagamentos",
-    fretes: "Fretes",
-    postagens: "Postagens",
-    relatorios: "Relatórios",
-  };
-  var FILTROS = [
-    ["ativos", "Ativos", (f) => f.status !== "entregue" && f.status !== "cancelado"],
-    ["aguardando", "Aguardando", (f) => f.status === "criado" || f.status === "aguardando_pagamento"],
-    ["enviar", "Para enviar", (f) => f.status === "pago" || f.status === "etiqueta"],
-    ["caminho", "A caminho", (f) => f.status === "postado"],
-    ["todos", "Todos", () => true],
-  ];
-  function textoPagamento(f, agora) {
-    const p = f.pagamento;
-    if (!p) return f.status === "cancelado" ? "—" : "A cliente ainda não escolheu o frete";
-    if (p.status === "approved") return \`Pago em \${dataHora(p.pagoEm)}\`;
-    if (p.status === "pending") {
-      const nome = p.tipo === "checkout" ? "o pagamento" : "o Pix";
-      return p.expiraEm > agora
-        ? \`Aguardando \${nome} (vale até \${dataHora(p.expiraEm)})\`
-        : p.tipo === "checkout"
-          ? "Link de pagamento venceu"
-          : "Pix venceu sem pagamento";
-    }
-    if (p.status === "refunded") return "Pagamento estornado";
-    return { expired: "Venceu", cancelled: "Cancelado", rejected: "Recusado" }[p.status] || String(p.status);
-  }
-  function CartaoFrete({ f, agora, onAbrir }) {
-    const s = situacao(f, agora);
-    const preco = f.servico ? brlCentavos(f.servico.precoCentavos) : "";
-    const pacote = f.caixa ? \`\${f.caixa.nome} · \${pesoTexto(f.pesoKg)}\` : "";
-    const destino = f.cidade ? \`\${f.cidade}/\${f.uf}\` : "";
-    return h(
-      "button",
-      { style: { ...S2.card, ...(f.status === "pago" ? { borderColor: t.green } : {}) }, onClick: () => onAbrir(f.id) },
-      h(
-        "div",
+    fretes: "Fretes e postagens",
 `,
   },
 };

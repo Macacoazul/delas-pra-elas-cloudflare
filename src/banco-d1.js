@@ -347,7 +347,7 @@ class BancoD1 {
    * @param {string} [opcoes.segredo]   chave-mestra (env.SEGREDO), usada para cifrar as coleções privadas
    * @param {string[]} [opcoes.privadas] coleções gravadas cifradas
    */
-  constructor(d1, { segredo = '', privadas = ['privado', 'fretes_privado', 'clientes_privado'] } = {}) {
+  constructor(d1, { segredo = '', privadas = ['privado', 'fretes_privado', 'clientes_privado', 'clientes_senha'] } = {}) {
     this._d1 = d1;
     this._cofre = new Cofre(segredo);
     this._privadas = new Set(privadas);

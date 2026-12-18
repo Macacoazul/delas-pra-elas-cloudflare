@@ -36,7 +36,7 @@ export default {
   },
   "/central.css": {
     tipo: "text/css; charset=utf-8",
-    etag: "56175a973a94b1e1",
+    etag: "8ed146ce789a9f9f",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Minha central (área da cliente) — Delas para Elas, brechó & outlet
    Estilo da logo do Instagram: marfim, dourado e marrom, serifa clássica e a flor de pétalas em coração.
@@ -231,11 +231,17 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
 .ao-vivo-acao { flex: 0 0 auto; background: var(--tijolo); color: #fff; font-size: 14px; font-weight: 500; padding: 8px 14px; border-radius: 10px; }
 .ao-vivo-entrada { width: 100%; max-width: 400px; }
 .ao-vivo-entrada .ao-vivo { margin-top: 22px; }
+
+/* ── entrar / primeiro acesso / criar conta ─────────────── */
+.modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--papel); border: 1px solid var(--linha); border-radius: 12px; padding: 4px; margin: 18px 0 4px; }
+.modos button { border: 0; background: none; border-radius: 9px; padding: 9px 2px; font-size: 13px; white-space: nowrap; color: var(--tinta-suave); }
+.modos button.ativo { background: var(--branco); color: var(--tinta); font-weight: 500; box-shadow: 0 1px 3px rgba(69, 46, 16, .14); }
+.aviso .link { padding: 0; font-size: inherit; }
 `,
   },
   "/central.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "4f264572f7fbf7d1",
+    etag: "378173671049f682",
     corpo: `/* central.js — a Minha central (área da cliente)
    ARQUIVO GERADO por "npm run site" a partir da pasta app/. Não edite aqui: o código-fonte comentado fica lá. */
 (() => {
@@ -509,37 +515,101 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
     );
   }
   var ERROS_DA_VOLTA = {
-    sem_cadastro:
-      "Esse e-mail do Google não está no cadastro da loja. Entre com o e-mail que você passou para a loja, ou fale com ela no WhatsApp.",
+    sem_cadastro: "Não deu para criar a conta com esse e-mail do Google. Tente criar a conta com e-mail e senha.",
     google_cancelado: "A entrada com o Google foi cancelada.",
     google_expirou: "A entrada com o Google demorou demais. Tente de novo.",
     google_falhou: "O Google não confirmou a entrada. Tente de novo ou receba um código no e-mail.",
     google_desligado: "A entrada com o Google ainda não foi ligada pela loja. Use o código no e-mail.",
     muitas_tentativas: "Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.",
   };
+  var MODOS = [
+    ["entrar", "Entrar"],
+    ["primeiro", "Primeiro acesso"],
+    ["criar", "Criar conta"],
+  ];
   function Entrada({ aoEntrar, erroInicial, live }) {
     const [metodos, setMetodos] = useState(null);
-    const [etapa, setEtapa] = useState("email");
-    const [email, setEmail] = useState("");
+    const [modo, setModo] = useState("entrar");
+    const [f, setF] = useState({
+      identificador: "",
+      senha: "",
+      cpf: "",
+      nome: "",
+      email: "",
+      whatsapp: "",
+      instagram: "",
+      senha2: "",
+    });
     const [codigo, setCodigo] = useState("");
     const [msg, setMsg] = useState(erroInicial ? { tipo: "erro", texto: erroInicial } : null);
     const [ocupado, setOcupado] = useState(false);
+    const [verSenha, setVerSenha] = useState(false);
     const campoCodigo = useRef(null);
     useEffect(() => {
-      if (etapa === "codigo" && campoCodigo.current) campoCodigo.current.focus();
-    }, [etapa]);
+      if (modo === "codigo" && campoCodigo.current) campoCodigo.current.focus();
+    }, [modo]);
     useEffect(() => {
-      chamar("GET", "/metodos").then(setMetodos, () => setMetodos({ google: false, email: false }));
+      chamar("GET", "/metodos").then(setMetodos, () => setMetodos({ google: false, email: false, senha: true }));
     }, []);
-    async function pedir(ev) {
+    const mudar = (campo2, mascara) => (e) => {
+      const v = mascara ? mascara(e.currentTarget.value) : e.currentTarget.value;
+      setF((x) => ({ ...x, [campo2]: v }));
+    };
+    const irPara = (m) => {
+      setModo(m);
+      setMsg(null);
+    };
+    async function enviar(caminho, corpo) {
+      setOcupado(true);
+      setMsg(null);
+      try {
+        await chamar("POST", caminho, corpo);
+        aoEntrar();
+      } catch (e) {
+        const resta = e.extra && e.extra.restantes;
+        setMsg({
+          tipo: "erro",
+          texto: resta ? \`\${e.message} (\${plural(resta, "tentativa restante", "tentativas restantes")})\` : e.message,
+          codigo: e.codigo,
+        });
+        setOcupado(false);
+      }
+    }
+    const submeter = (ev) => {
+      ev.preventDefault();
+      if (modo === "entrar") return enviar("/entrar-senha", { identificador: f.identificador.trim(), senha: f.senha });
+      if (modo === "primeiro") {
+        if (f.senha.length < 8)
+          return setMsg({ tipo: "erro", texto: "A senha nova precisa ter pelo menos 8 caracteres." });
+        if (f.senha !== f.senha2) return setMsg({ tipo: "erro", texto: "As duas senhas não estão iguais." });
+        return enviar("/primeiro-acesso", {
+          identificador: f.identificador.trim(),
+          cpf: soDigitos(f.cpf),
+          senha: f.senha,
+        });
+      }
+      if (modo === "criar") {
+        if (f.senha.length < 8) return setMsg({ tipo: "erro", texto: "A senha precisa ter pelo menos 8 caracteres." });
+        if (f.senha !== f.senha2) return setMsg({ tipo: "erro", texto: "As duas senhas não estão iguais." });
+        return enviar("/criar-conta", {
+          nome: f.nome.trim(),
+          email: f.email.trim(),
+          whatsapp: soDigitos(f.whatsapp),
+          instagram: f.instagram.trim(),
+          senha: f.senha,
+        });
+      }
+      return void 0;
+    };
+    async function pedirCodigo(ev) {
       if (ev) ev.preventDefault();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email.trim()))
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(f.email.trim()))
         return setMsg({ tipo: "erro", texto: "Digite o seu e-mail completo." });
       setOcupado(true);
       setMsg(null);
       try {
-        const r = await chamar("POST", "/codigo", { email: email.trim() });
-        setEtapa("codigo");
+        const r = await chamar("POST", "/codigo", { email: f.email.trim() });
+        setModo("codigo");
         setCodigo("");
         setMsg({ tipo: "ok", texto: r.mensagem });
       } catch (e) {
@@ -547,25 +617,49 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
       } finally {
         setOcupado(false);
       }
+      return void 0;
     }
-    async function entrar(valor) {
-      const c = soDigitos(valor === void 0 ? codigo : valor);
-      if (c.length !== 6) return setMsg({ tipo: "erro", texto: "O código tem 6 números." });
-      setOcupado(true);
-      setMsg(null);
-      try {
-        await chamar("POST", "/entrar", { email: email.trim(), codigo: c });
-        aoEntrar();
-      } catch (e) {
-        const resta = e.extra && e.extra.restantes;
-        setMsg({
-          tipo: "erro",
-          texto: resta ? \`\${e.message} (\${plural(resta, "tentativa restante", "tentativas restantes")})\` : e.message,
-        });
-        setOcupado(false);
-      }
-    }
-    const nenhum = metodos && !metodos.google && !metodos.email;
+    const campo = (id, rotulo, valor, onInput, extra = {}) =>
+      h(
+        Fragment,
+        null,
+        h("label", { class: "rotulo", for: id }, rotulo),
+        h("input", { id, class: "campo", value: valor, onInput, ...extra }),
+      );
+    const tipoSenha = verSenha ? "text" : "password";
+    const camposSenhaNova = h(
+      Fragment,
+      null,
+      h(
+        "div",
+        { class: "duas" },
+        h(
+          "div",
+          null,
+          campo("e-senha", "Senha nova", f.senha, mudar("senha"), { type: tipoSenha, autoComplete: "new-password" }),
+        ),
+        h(
+          "div",
+          null,
+          campo("e-senha2", "Repita a senha", f.senha2, mudar("senha2"), {
+            type: tipoSenha,
+            autoComplete: "new-password",
+          }),
+        ),
+      ),
+      h(
+        "p",
+        { class: "pequeno" },
+        "Pelo menos 8 caracteres.",
+        " ",
+        h(
+          "button",
+          { type: "button", class: "link", onClick: () => setVerSenha(!verSenha) },
+          verSenha ? "Esconder" : "Mostrar",
+          " a senha",
+        ),
+      ),
+    );
     return h(
       "main",
       { class: "entrada" },
@@ -578,46 +672,168 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
         h(
           "p",
           { class: "texto" },
-          "Veja as peças que você comprou nas lives, peça o frete, pague e acompanhe a entrega.",
+          "As peças que você comprou nas lives, o frete, os pagamentos e a entrega, tudo no seu cadastro.",
         ),
-        metodos &&
-          metodos.google &&
-          etapa === "email" &&
-          h("a", { class: "google", href: "/api/cliente/google" }, h(Icone.google, null), "Entrar com o Google"),
-        metodos &&
-          metodos.email &&
-          etapa === "email" &&
+        (modo === "entrar" || modo === "primeiro" || modo === "criar") &&
+          h(
+            "div",
+            { class: "modos", role: "tablist", "aria-label": "Como entrar" },
+            MODOS.map(([id, nome]) =>
+              h(
+                "button",
+                {
+                  key: id,
+                  type: "button",
+                  role: "tab",
+                  "aria-selected": modo === id,
+                  class: modo === id ? "ativo" : "",
+                  onClick: () => irPara(id),
+                },
+                nome,
+              ),
+            ),
+          ),
+        modo === "entrar" &&
           h(
             "form",
-            { onSubmit: pedir, noValidate: true },
-            metodos.google && h("p", { class: "ou" }, "ou receba um código no e-mail"),
-            h("label", { class: "rotulo", for: "email" }, "Seu e-mail (o mesmo que você passou para a loja)"),
-            h("input", {
-              id: "email",
-              class: "campo",
+            { onSubmit: submeter, noValidate: true },
+            campo("e-id", "E-mail, WhatsApp ou Instagram", f.identificador, mudar("identificador"), {
+              autoComplete: "username",
+              autoCapitalize: "none",
+              spellCheck: false,
+            }),
+            campo("e-senha-entrar", "Senha", f.senha, mudar("senha"), {
+              type: tipoSenha,
+              autoComplete: "current-password",
+            }),
+            h("button", { class: "botao", type: "submit", disabled: ocupado }, ocupado ? "Entrando…" : "Entrar"),
+            h(
+              "p",
+              { class: "pequeno" },
+              "Já comprava com a loja e é a sua primeira vez aqui?",
+              " ",
+              h(
+                "button",
+                { type: "button", class: "link", onClick: () => irPara("primeiro") },
+                "Faça o primeiro acesso",
+              ),
+            ),
+            h(
+              "p",
+              { class: "pequeno" },
+              "Esqueceu a senha?",
+              " ",
+              metodos && metodos.email
+                ? h(
+                    "button",
+                    { type: "button", class: "link", onClick: () => irPara("codigo-email") },
+                    "Entre com um código no e-mail",
+                  )
+                : "Peça para a loja zerar pelo WhatsApp e faça o primeiro acesso de novo.",
+            ),
+          ),
+        modo === "primeiro" &&
+          h(
+            "form",
+            { onSubmit: submeter, noValidate: true },
+            h(
+              "p",
+              { class: "pequeno" },
+              "Para quem já comprava com a loja: o seu cadastro já está aqui. Confirme com o CPF que você passou para a loja (ele é a sua senha de primeiro acesso) e crie a sua senha.",
+            ),
+            campo("p-id", "E-mail, WhatsApp ou Instagram", f.identificador, mudar("identificador"), {
+              autoComplete: "username",
+              autoCapitalize: "none",
+              spellCheck: false,
+            }),
+            campo("p-cpf", "Senha de primeiro acesso: o seu CPF", f.cpf, mudar("cpf", mascaraCpf), {
+              inputMode: "numeric",
+              autoComplete: "off",
+            }),
+            camposSenhaNova,
+            h(
+              "button",
+              { class: "botao", type: "submit", disabled: ocupado },
+              ocupado ? "Criando…" : "Criar minha senha e entrar",
+            ),
+          ),
+        modo === "criar" &&
+          h(
+            "form",
+            { onSubmit: submeter, noValidate: true },
+            h(
+              "p",
+              { class: "pequeno" },
+              "Primeira compra com a loja? Crie a sua conta: as peças que você comprar nas lives aparecem aqui.",
+            ),
+            campo("c-nome", "Nome", f.nome, mudar("nome"), { autoComplete: "name" }),
+            campo("c-email", "E-mail", f.email, mudar("email"), {
               type: "email",
               inputMode: "email",
               autoComplete: "email",
-              value: email,
-              onInput: (e) => setEmail(e.currentTarget.value),
+              autoCapitalize: "none",
+            }),
+            h(
+              "div",
+              { class: "duas" },
+              h(
+                "div",
+                null,
+                campo("c-whats", "WhatsApp", f.whatsapp, mudar("whatsapp", mascaraTel), {
+                  type: "tel",
+                  inputMode: "tel",
+                  autoComplete: "tel-national",
+                }),
+              ),
+              h(
+                "div",
+                null,
+                campo("c-insta", "Instagram (opcional)", f.instagram, mudar("instagram"), {
+                  autoCapitalize: "none",
+                  spellCheck: false,
+                  placeholder: "@seuperfil",
+                }),
+              ),
+            ),
+            camposSenhaNova,
+            h("button", { class: "botao", type: "submit", disabled: ocupado }, ocupado ? "Criando…" : "Criar conta"),
+          ),
+        modo === "codigo-email" &&
+          h(
+            "form",
+            { onSubmit: pedirCodigo, noValidate: true },
+            campo("email", "Seu e-mail (o mesmo do cadastro)", f.email, mudar("email"), {
+              type: "email",
+              inputMode: "email",
+              autoComplete: "email",
+              autoCapitalize: "none",
             }),
             h(
               "button",
               { class: "botao", type: "submit", disabled: ocupado },
               ocupado ? "Enviando…" : "Receber código",
             ),
+            h(
+              "p",
+              { class: "pequeno" },
+              h(
+                "button",
+                { type: "button", class: "link", onClick: () => irPara("entrar") },
+                "Voltar para entrar com senha",
+              ),
+            ),
           ),
-        etapa === "codigo" &&
+        modo === "codigo" &&
           h(
             "form",
             {
               onSubmit: (e) => {
                 e.preventDefault();
-                entrar();
+                enviar("/entrar", { email: f.email.trim(), codigo: soDigitos(codigo) });
               },
               noValidate: true,
             },
-            h("label", { class: "rotulo", for: "codigo" }, "Código de 6 números que chegou em ", email.trim()),
+            h("label", { class: "rotulo", for: "codigo" }, "Código de 6 números que chegou em ", f.email.trim()),
             h("input", {
               id: "codigo",
               class: "campo codigo-input",
@@ -629,7 +845,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
               onInput: (e) => {
                 const v = soDigitos(e.currentTarget.value).slice(0, 6);
                 setCodigo(v);
-                if (v.length === 6 && !ocupado) entrar(v);
+                if (v.length === 6 && !ocupado) enviar("/entrar", { email: f.email.trim(), codigo: v });
               },
             }),
             h("button", { class: "botao", type: "submit", disabled: ocupado }, ocupado ? "Entrando…" : "Entrar"),
@@ -638,38 +854,47 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
               { class: "pequeno" },
               h(
                 "button",
-                { type: "button", class: "link", onClick: () => pedir(), disabled: ocupado },
+                { type: "button", class: "link", onClick: () => pedirCodigo(), disabled: ocupado },
                 "Mandar outro código",
               ),
               "  ou  ",
-              h(
-                "button",
-                {
-                  type: "button",
-                  class: "link",
-                  onClick: () => {
-                    setEtapa("email");
-                    setMsg(null);
-                  },
-                },
-                "usar outro e-mail",
-              ),
+              h("button", { type: "button", class: "link", onClick: () => irPara("entrar") }, "voltar"),
             ),
           ),
-        nenhum &&
+        msg &&
           h(
             "p",
-            { class: "aviso atencao" },
-            "A loja ainda está ligando a entrada da central. Enquanto isso, o link do frete chega pelo WhatsApp.",
+            { class: \`aviso \${msg.tipo}\`, role: msg.tipo === "erro" ? "alert" : "status" },
+            msg.texto,
+            msg.codigo === "ja_cadastrada" || msg.codigo === "sem_senha"
+              ? h(
+                  Fragment,
+                  null,
+                  " ",
+                  h(
+                    "button",
+                    { type: "button", class: "link", onClick: () => irPara("primeiro") },
+                    "Ir para o primeiro acesso",
+                  ),
+                )
+              : null,
           ),
-        !metodos && h("p", { class: "pequeno" }, "Carregando…"),
-        msg && h("p", { class: \`aviso \${msg.tipo}\`, role: msg.tipo === "erro" ? "alert" : "status" }, msg.texto),
+        metodos &&
+          metodos.google &&
+          (modo === "entrar" || modo === "criar") &&
+          h(
+            Fragment,
+            null,
+            h("p", { class: "ou" }, "ou"),
+            h(
+              "a",
+              { class: "google", href: "/api/cliente/google" },
+              h(Icone.google, null),
+              modo === "criar" ? "Criar conta com o Google" : "Entrar com o Google",
+            ),
+          ),
       ),
-      h(
-        "p",
-        { class: "rodape-entrada" },
-        "Só entra quem tem o e-mail no cadastro da loja. Nenhuma senha para lembrar: a cada entrada, um código novo.",
-      ),
+      h("p", { class: "rodape-entrada" }, "A sua senha fica só com você: a loja não consegue ver."),
       h("svg", { class: "coracao", viewBox: "-13 -17 26 24", "aria-hidden": "true" }, h("path", { d: CORACAO })),
     );
   }
@@ -1255,6 +1480,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
         h("button", { class: "botao", type: "submit", disabled: ocupado }, ocupado ? "Salvando…" : "Salvar dados"),
         msg && h("p", { class: \`aviso \${msg.tipo}\`, role: msg.tipo === "erro" ? "alert" : "status" }, msg.texto),
       ),
+      h(TrocarSenha, null),
       h("h2", { class: "secao" }, "Precisa de ajuda?"),
       h("p", { class: "texto" }, "Dúvida sobre uma peça, troca ou envio: fale direto com a loja."),
       whats &&
@@ -1264,6 +1490,82 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
           "Falar com a loja no WhatsApp",
         ),
       h("button", { class: "botao secundario", type: "button", onClick: aoSair }, "Sair da central"),
+    );
+  }
+  function TrocarSenha() {
+    const [f, setF] = useState({ atual: "", nova: "", nova2: "" });
+    const [msg, setMsg] = useState(null);
+    const [ocupado, setOcupado] = useState(false);
+    const mudar = (c) => (e) => setF({ ...f, [c]: e.currentTarget.value });
+    async function salvar(ev) {
+      ev.preventDefault();
+      if (f.nova.length < 8)
+        return setMsg({ tipo: "erro", texto: "A senha nova precisa ter pelo menos 8 caracteres." });
+      if (f.nova !== f.nova2) return setMsg({ tipo: "erro", texto: "As duas senhas novas não estão iguais." });
+      setOcupado(true);
+      try {
+        await chamar("POST", "/senha", { atual: f.atual, nova: f.nova });
+        setF({ atual: "", nova: "", nova2: "" });
+        setMsg({ tipo: "ok", texto: "Senha trocada. Nos outros aparelhos, entre de novo com a senha nova." });
+      } catch (e) {
+        setMsg({ tipo: "erro", texto: e.message });
+      }
+      setOcupado(false);
+      return void 0;
+    }
+    return h(
+      "form",
+      { onSubmit: salvar, noValidate: true },
+      h("h2", { class: "secao" }, "Senha"),
+      h(
+        "label",
+        { class: "rotulo", for: "s-atual" },
+        "Senha atual (em branco se você entrou com Google ou código e ainda não tem senha)",
+      ),
+      h("input", {
+        id: "s-atual",
+        class: "campo",
+        type: "password",
+        autoComplete: "current-password",
+        value: f.atual,
+        onInput: mudar("atual"),
+      }),
+      h(
+        "div",
+        { class: "duas" },
+        h(
+          "div",
+          null,
+          h("label", { class: "rotulo", for: "s-nova" }, "Senha nova"),
+          h("input", {
+            id: "s-nova",
+            class: "campo",
+            type: "password",
+            autoComplete: "new-password",
+            value: f.nova,
+            onInput: mudar("nova"),
+          }),
+        ),
+        h(
+          "div",
+          null,
+          h("label", { class: "rotulo", for: "s-nova2" }, "Repita"),
+          h("input", {
+            id: "s-nova2",
+            class: "campo",
+            type: "password",
+            autoComplete: "new-password",
+            value: f.nova2,
+            onInput: mudar("nova2"),
+          }),
+        ),
+      ),
+      h(
+        "button",
+        { class: "botao secundario", type: "submit", disabled: ocupado },
+        ocupado ? "Salvando…" : "Trocar a senha",
+      ),
+      msg && h("p", { class: \`aviso \${msg.tipo}\`, role: msg.tipo === "erro" ? "alert" : "status" }, msg.texto),
     );
   }
   var ABAS = [
@@ -1350,6 +1652,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
     }, []);
     async function sair() {
       await chamar("POST", "/sair", {}).catch(() => {});
+      history.replaceState(null, "", location.pathname);
       setEstado({ tela: "entrada" });
     }
     if (estado.tela === "abrindo") return h("p", { class: "abrindo" }, "Abrindo a sua central…");

@@ -101,7 +101,7 @@ class D1Falso {
 }
 
 /* ── atalhos síncronos para os testes ── */
-const PRIVADAS = new Set(['privado', 'fretes_privado']);
+const PRIVADAS = new Set(['privado', 'fretes_privado', 'clientes_privado', 'clientes_senha']);
 const separar = (caminho) => {
   const [colecao, id] = caminho.split('/');
   return { colecao, id };

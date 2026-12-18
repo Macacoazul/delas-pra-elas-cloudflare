@@ -19,6 +19,10 @@ const entrar = (ctx, p) => Login.entrarComCodigo(ctx, { email: objeto(p.corpo).e
 const google = (ctx, p) => Login.iniciarGoogle(ctx, { origem: p.origem });
 const googleRetorno = (ctx, p) => Login.voltarDoGoogle(ctx, { consulta: p.consulta, cabecalhoCookie: p.cabecalhos.cookie, origem: p.origem, ip: p.ip });
 const sair = async () => Login.sair();
+const entrarComSenha = (ctx, p) => Login.entrarComSenha(ctx, { identificador: objeto(p.corpo).identificador, senha: objeto(p.corpo).senha, ip: p.ip });
+const primeiroAcesso = (ctx, p) => { const c = objeto(p.corpo); return Login.primeiroAcesso(ctx, { identificador: c.identificador, cpf: c.cpf, senha: c.senha, ip: p.ip }); };
+const criarConta = (ctx, p) => { const c = objeto(p.corpo); return Login.criarConta(ctx, { nome: c.nome, email: c.email, whatsapp: c.whatsapp, instagram: c.instagram, senha: c.senha, ip: p.ip }); };
+const trocarSenha = (ctx, p) => Login.trocarSenha(ctx, p.cliente.clienteId, objeto(p.corpo));
 
 const painel = async (ctx, p) => ok(await Central.painel(ctx, p.cliente.clienteId));
 const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.cliente.clienteId, objeto(p.corpo)));
@@ -28,4 +32,4 @@ const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
 const live = async (ctx) => ok(await Live.statusDaLive(ctx));
 const marcarLive = async (ctx, p) => ok(await Live.marcarLive(ctx, p.eu, objeto(p.corpo)));
 
-export { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };
+export { entrarComSenha, primeiroAcesso, criarConta, trocarSenha, metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };

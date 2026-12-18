@@ -12,66 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "b2a9548aa74290da",
+    etag: "9cfb06eeba6e36ab",
     parte: 2,
     de: 4,
-    corpo: `      }
-    };
-    function parar() {
-      rodando = false;
-      clearTimeout(relogio);
-      if (janela) {
-        janela.removeEventListener("online", aoVoltar);
-        janela.removeEventListener("focus", aoVoltar);
-      }
-      if (documento) documento.removeEventListener("visibilitychange", aoVoltar);
-    }
-    if (janela) {
-      janela.addEventListener("online", aoVoltar);
-      janela.addEventListener("focus", aoVoltar);
-    }
-    if (documento) documento.addEventListener("visibilitychange", aoVoltar);
-    ciclo();
-    return { parar, conferirAgora };
-  }
-
-  // app/fretes/componentes.jsx
-  function Folha({ titulo, onClose, children }) {
-    return h(
-      "div",
-      { class: "painel-fundo-folha", style: S2.overlay, onClick: onClose },
-      h(
-        "div",
-        {
-          class: "painel-folha",
-          style: S2.sheet,
-          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": titulo,
-        },
-        h(
-          "div",
-          { style: S2.sheetHead },
-          h("span", { style: S2.sheetTitle }, titulo),
-          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h("div", { style: S2.sheetBody }, children),
-      ),
-    );
-  }
-  async function copiarTexto(texto) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(texto);
-        return true;
-      }
-    } catch {}
-    try {
-      const a = document.createElement("textarea");
-      a.value = texto;
-      a.setAttribute("readonly", "");
-      a.style.position = "fixed";
+    corpo: `      a.style.position = "fixed";
       a.style.opacity = "0";
       document.body.appendChild(a);
       a.select();
@@ -407,13 +351,13 @@ export default {
           rotulo: "Falta enviar",
           valor: paraEtiqueta.length + paraPostar.length,
           detalhe: \`\${paraEtiqueta.length} sem etiqueta, \${paraPostar.length} para postar\`,
-          onClick: () => irPara("postagens"),
+          onClick: () => irPara("fretes", paraEtiqueta.length ? "etiqueta" : "postar"),
         }),
         h(Numero, {
           rotulo: "A caminho",
           valor: caminho.length,
           detalhe: "postados, ainda não entregues",
-          onClick: () => irPara("postagens"),
+          onClick: () => irPara("fretes", "caminho"),
         }),
         h(Numero, {
           rotulo: \`Vendido em \${MESES[Number(mes.slice(5)) - 1]}\`,
@@ -658,44 +602,6 @@ export default {
       ),
     );
   }
-  var GRUPOS_POSTAGEM = [
-    ["pago", "Falta gerar a etiqueta", "Pagaram o frete: gere a etiqueta e separe o pacote."],
-    ["etiqueta", "Falta postar", "Etiqueta pronta: é só levar à agência ou esperar a coleta."],
-    ["postado", "A caminho", "Já postados; o rastreio atualiza sozinho."],
-    ["entregue", "Entregues", "Os últimos 30 dias."],
-  ];
-  function Postagens({ fretes, agora, cartao, abrirFrete }) {
-    const Cartao = cartao;
-    const limite = agora - 30 * 864e5;
-    return h(
-      "div",
-      { style: S2.list },
-      GRUPOS_POSTAGEM.map(([status, titulo, ajuda]) => {
-        const lista = fretes.filter(
-          (f) => f.status === status && (status !== "entregue" || (f.atualizadoEm || f.criadoEm) > limite),
-        );
-        return h(
-          "section",
-          { key: status, "aria-label": titulo },
-          h(
-            "h2",
-            { style: { ...E.secao, marginTop: status === "pago" ? 6 : 26 } },
-            titulo,
-            " ",
-            h(
-              "span",
-              { style: { fontFamily: "inherit", fontSize: 15, color: t.inkFaint, fontWeight: 400 } },
-              lista.length,
-            ),
-          ),
-          h("p", { style: { ...E.subtitulo, fontSize: 13.5 } }, ajuda),
-          lista.length
-            ? lista.map((f) => h(Cartao, { key: f.id, f, agora, onAbrir: abrirFrete }))
-            : h("p", { style: { ...E.subtitulo, color: t.inkFaint } }, "Nenhum."),
-        );
-      }),
-    );
-  }
   function baixarCsv(texto, nome) {
     const url = URL.createObjectURL(new Blob(["\\uFEFF" + texto], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -706,17 +612,196 @@ export default {
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
   }
+  function BarrasDasLives({ lives }) {
+    const dados = [...lives].sort((a, b) => a.data.localeCompare(b.data));
+    const max = Math.max(1, ...dados.map((l) => l.total));
+    const larg = Math.max(dados.length * 64, 320);
+    const alt = 190;
+    const base = 150;
+    return h(
+      "div",
+      { style: { overflowX: "auto", marginTop: 6 } },
+      h(
+        "svg",
+        { viewBox: \`0 0 \${larg} \${alt}\`, width: larg, height: alt, role: "img", "aria-label": "Vendas por live" },
+        [0.25, 0.5, 0.75, 1].map((q) =>
+          h("line", {
+            key: q,
+            x1: "0",
+            x2: larg,
+            y1: base - q * 120,
+            y2: base - q * 120,
+            stroke: t.line,
+            strokeWidth: "1",
+          }),
+        ),
+        dados.map((l, i) => {
+          const x = i * 64 + 14;
+          const hTotal = (l.total / max) * 120;
+          const hPago = ((l.total - l.aberto) / max) * 120;
+          return h(
+            "g",
+            { key: l.data },
+            h(
+              "title",
+              null,
+              \`Live \${diaMes(l.data)}: \${brlCentavos(l.total)} (\${brlCentavos(l.total - l.aberto)} pago)\`,
+            ),
+            h("rect", {
+              x,
+              y: base - hTotal,
+              width: "36",
+              height: hTotal,
+              rx: "6",
+              fill: t.roseSoft,
+              stroke: t.gold,
+              strokeWidth: "1",
+            }),
+            hPago > 0 && h("rect", { x, y: base - hPago, width: "36", height: hPago, rx: "6", fill: t.gold }),
+            h(
+              "text",
+              { x: x + 18, y: base - hTotal - 7, textAnchor: "middle", fontSize: "11", fill: t.inkSoft },
+              Math.round(l.total / 100),
+            ),
+            h("text", { x: x + 18, y: base + 18, textAnchor: "middle", fontSize: "12", fill: t.ink }, diaMes(l.data)),
+            h(
+              "text",
+              { x: x + 18, y: base + 33, textAnchor: "middle", fontSize: "10.5", fill: t.inkFaint },
+              l.pecas,
+              " pç",
+            ),
+          );
+        }),
+      ),
+      h(
+        "div",
+        { style: { display: "flex", gap: 16, fontSize: 12.5, color: t.inkSoft, marginTop: 2 } },
+        h(
+          "span",
+          null,
+          h("span", {
+            style: {
+              display: "inline-block",
+              width: 10,
+              height: 10,
+              borderRadius: 3,
+              background: t.gold,
+              marginRight: 6,
+            },
+          }),
+          "pago",
+        ),
+        h(
+          "span",
+          null,
+          h("span", {
+            style: {
+              display: "inline-block",
+              width: 10,
+              height: 10,
+              borderRadius: 3,
+              background: t.roseSoft,
+              border: \`1px solid \${t.gold}\`,
+              marginRight: 6,
+            },
+          }),
+          "falta pagar (valores em R$)",
+        ),
+      ),
+    );
+  }
+  function Anel({ parte, total, rotulo }) {
+    const p = total ? Math.min(1, parte / total) : 0;
+    const r = 44;
+    const c = 2 * Math.PI * r;
+    return h(
+      "svg",
+      { viewBox: "0 0 110 110", width: "110", height: "110", role: "img", "aria-label": rotulo },
+      h("circle", { cx: "55", cy: "55", r, fill: "none", stroke: t.roseSoft, strokeWidth: "12" }),
+      h("circle", {
+        cx: "55",
+        cy: "55",
+        r,
+        fill: "none",
+        stroke: t.gold,
+        strokeWidth: "12",
+        strokeLinecap: "round",
+        strokeDasharray: \`\${c * p} \${c}\`,
+        transform: "rotate(-90 55 55)",
+      }),
+      h(
+        "text",
+        {
+          x: "55",
+          y: "61",
+          textAnchor: "middle",
+          fontSize: "20",
+          fontWeight: "600",
+          fill: t.ink,
+          style: { fontFamily: display },
+        },
+        Math.round(p * 100),
+        "%",
+      ),
+    );
+  }
+  function BarraHorizontal({ nome, valor, max, detalhe }) {
+    return h(
+      "div",
+      { style: { padding: "8px 0" } },
+      h(
+        "div",
+        { style: { display: "flex", justifyContent: "space-between", fontSize: 14.5, gap: 10 } },
+        h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, nome),
+        h("span", { style: { color: t.inkSoft, whiteSpace: "nowrap" } }, detalhe),
+      ),
+      h(
+        "div",
+        { style: { height: 8, background: t.roseSoft, borderRadius: 4, marginTop: 6 } },
+        h("div", {
+          style: {
+            height: 8,
+            width: \`\${Math.max(3, (valor / Math.max(1, max)) * 100)}%\`,
+            background: t.gold,
+            borderRadius: 4,
+          },
+        }),
+      ),
+    );
+  }
+  function Variacao({ atual, anterior }) {
+    if (!anterior) return h("span", { style: { color: t.inkFaint } }, "sem mês anterior para comparar");
+    const v = Math.round(((atual - anterior) / anterior) * 100);
+    return h(
+      "span",
+      { style: { color: v >= 0 ? t.green : t.red } },
+      \`\${v >= 0 ? "▲" : "▼"} \${Math.abs(v)}% em relação ao mês anterior\`,
+    );
+  }
+  var cartao = {
+    background: t.surface,
+    border: \`1px solid \${t.line}\`,
+    borderRadius: 18,
+    padding: "16px 18px",
+    marginTop: 14,
+  };
   function Relatorios({ dados, fretes, carregouDados, agora }) {
     const [mes, setMes] = useState(() => new Date(agora - 3 * 36e5).toISOString().slice(0, 7));
+    const mesAnterior = (() => {
+      const [a2, m2] = mes.split("-").map(Number);
+      return new Date(Date.UTC(a2, m2 - 2, 1)).toISOString().slice(0, 7);
+    })();
     const andar = (n) => {
-      const [a, m2] = mes.split("-").map(Number);
-      const d = new Date(Date.UTC(a, m2 - 1 + n, 1));
-      setMes(d.toISOString().slice(0, 7));
+      const [a2, m2] = mes.split("-").map(Number);
+      setMes(new Date(Date.UTC(a2, m2 - 1 + n, 1)).toISOString().slice(0, 7));
     };
     const r = useMemo(() => {
+      const pecasDe = (mm) =>
+        (dados.vendas || []).filter((v) => v.data && v.data.startsWith(mm) && !v.brinde && Number(v.valor) > 0);
       const vendas = (dados.vendas || []).filter((v) => v.data && v.data.startsWith(mes));
-      const pecas = vendas.filter((v) => !v.brinde && Number(v.valor) > 0);
+      const pecas = pecasDe(mes);
       const vendido = pecas.reduce((x, v) => x + centavos(v.valor), 0);
+      const vendidoAntes = pecasDe(mesAnterior).reduce((x, v) => x + centavos(v.valor), 0);
       const recebido = pecas.filter((v) => v.pago).reduce((x, v) => x + centavos(v.valor), 0);
       const brindes = vendas.filter((v) => v.brinde).reduce((x, v) => x - centavos(v.valor), 0);
       const compradoras = new Set(pecas.map((v) => v.clienteId));
@@ -740,11 +825,16 @@ export default {
         porLive.set(v.data, l);
       }
       const porCliente = /* @__PURE__ */ new Map();
-      for (const v of pecas) porCliente.set(v.clienteId, (porCliente.get(v.clienteId) || 0) + centavos(v.valor));
+      for (const v of pecas) {
+        const c = porCliente.get(v.clienteId) || { total: 0, n: 0 };
+        c.total += centavos(v.valor);
+        c.n += 1;
+        porCliente.set(v.clienteId, c);
+      }
       const top = [...porCliente.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([id, total]) => ({ nome: (clientes.get(id) || {}).nome || "(apagada)", total }));
+        .sort((a, b) => b[1].total - a[1].total)
+        .slice(0, 6)
+        .map(([id, c]) => ({ nome: (clientes.get(id) || {}).nome || "(apagada)", ...c }));
       const estampas = new Map((dados.estampas || []).map((e) => [e.id, e]));
       const farm = /* @__PURE__ */ new Map();
       for (const v of pecas.filter((x) => x.estampaId)) {
@@ -762,11 +852,10 @@ export default {
           .toISOString()
           .startsWith(mes);
       const pagos = fretes.filter((f) => ["pago", "etiqueta", "postado", "entregue"].includes(f.status) && doMes(f));
-      const freteCobrado = pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0);
-      const online = pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0);
       return {
         vendas,
         vendido,
+        vendidoAntes,
         recebido,
         brindes,
         compradoras: compradoras.size,
@@ -777,33 +866,38 @@ export default {
         top,
         farm: [...farm.values()].sort((a, b) => b.n - a.n),
         pagos: pagos.length,
-        freteCobrado,
-        online,
+        freteCobrado: pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0),
+        online: pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0),
       };
     }, [dados, fretes, mes]);
     const [ano, m] = mes.split("-");
-    const nomeMes = \`\${MESES[Number(m) - 1]} de \${ano}\`;
+    const nomeDoMes = MESES[Number(m) - 1];
+    const nomeMes = \`\${nomeDoMes[0].toUpperCase()}\${nomeDoMes.slice(1)} de \${ano}\`;
     const atual = mes >= new Date(agora - 3 * 36e5).toISOString().slice(0, 7);
     return h(
       "div",
       { style: E.pagina },
       h(
         "div",
-        { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 } },
+        { style: { display: "flex", alignItems: "center", gap: 12, marginTop: 4 } },
         h(
           "button",
-          { style: { ...S2.linkBtn, fontSize: 22 }, onClick: () => andar(-1), "aria-label": "Mês anterior" },
+          {
+            style: { ...E.botaoPequeno, padding: "6px 12px", fontSize: 18 },
+            onClick: () => andar(-1),
+            "aria-label": "Mês anterior",
+          },
           "‹",
         ),
         h(
           "span",
-          { style: { fontFamily: display, fontWeight: 600, fontSize: 24, textTransform: "capitalize" } },
+          { style: { fontFamily: display, fontWeight: 600, fontSize: 26, flex: 1, textAlign: "center" } },
           nomeMes,
         ),
         h(
           "button",
           {
-            style: { ...S2.linkBtn, fontSize: 22, opacity: atual ? 0.25 : 1 },
+            style: { ...E.botaoPequeno, padding: "6px 12px", fontSize: 18, opacity: atual ? 0.3 : 1 },
             disabled: atual,
             onClick: () => andar(1),
             "aria-label": "Próximo mês",
@@ -813,37 +907,175 @@ export default {
       ),
       !carregouDados
         ? h("p", { style: E.subtitulo }, "Carregando as vendas…")
-        : h(
-            Fragment,
-            null,
-            h(
+        : !r.pecas
+          ? h(
               "div",
-              { style: E.grade },
-              h(Numero, {
-                rotulo: "Vendido",
-                valor: brlCentavos(r.vendido),
-                detalhe: \`\${plural(r.pecas, "peça", "peças")} em \${plural(r.lives.length, "live", "lives")}\`,
-              }),
-              h(Numero, {
-                rotulo: "Já pago",
-                valor: brlCentavos(r.recebido),
-                detalhe: \`falta \${brlCentavos(r.vendido - r.recebido)}\`,
-              }),
-              h(Numero, {
-                rotulo: "Clientes que compraram",
-                valor: r.compradoras,
-                detalhe: \`\${plural(r.novas, "nova", "novas")}, gasto médio \${brlCentavos(r.ticket)}\`,
-              }),
-              h(Numero, {
-                rotulo: "Pagos pelo site",
-                valor: brlCentavos(r.online),
-                detalhe: \`\${plural(r.pagos, "pacote", "pacotes")}, \${brlCentavos(r.freteCobrado)} de frete\`,
-              }),
-              h(Numero, { rotulo: "Brindes dados", valor: brlCentavos(r.brindes), detalhe: "em desconto" }),
-            ),
-            h("h2", { style: E.secao }, "Lives do mês"),
-            r.lives.length
-              ? h(
+              { style: { ...cartao, textAlign: "center", padding: "36px 18px" } },
+              h("p", { style: S2.emptyTitle }, "Nenhuma venda em ", MESES[Number(m) - 1]),
+              h("p", { style: S2.emptyTxt }, "As peças lançadas nas lives deste mês aparecem aqui."),
+            )
+          : h(
+              Fragment,
+              null,
+              h(
+                "div",
+                {
+                  style: {
+                    ...cartao,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 20,
+                    flexWrap: "wrap",
+                    background: t.ink,
+                    borderColor: t.ink,
+                    color: "#FFFEFB",
+                  },
+                },
+                h(
+                  "div",
+                  { style: { flex: "1 1 220px" } },
+                  h("div", { style: { fontSize: 14, opacity: 0.75 } }, "Vendido no mês"),
+                  h(
+                    "div",
+                    {
+                      style: { fontFamily: display, fontWeight: 600, fontSize: 46, lineHeight: 1.05, color: "#E2BE84" },
+                    },
+                    brlCentavos(r.vendido),
+                  ),
+                  h(
+                    "div",
+                    {
+                      style: {
+                        fontSize: 13.5,
+                        marginTop: 4,
+                        background: "#FFFEFB",
+                        display: "inline-block",
+                        padding: "3px 9px",
+                        borderRadius: 8,
+                      },
+                    },
+                    h(Variacao, { atual: r.vendido, anterior: r.vendidoAntes }),
+                  ),
+                ),
+                h(
+                  "div",
+                  {
+                    style: { display: "grid", gridTemplateColumns: "repeat(3, auto)", gap: "6px 24px", fontSize: 13.5 },
+                  },
+                  [
+                    [r.pecas, "peças"],
+                    [r.lives.length, r.lives.length === 1 ? "live" : "lives"],
+                    [r.compradoras, "clientes"],
+                  ].map(([n, rot]) =>
+                    h(
+                      "div",
+                      { key: rot },
+                      h("div", { style: { fontFamily: display, fontWeight: 600, fontSize: 30, lineHeight: 1 } }, n),
+                      h("div", { style: { opacity: 0.75 } }, rot),
+                    ),
+                  ),
+                ),
+              ),
+              h(
+                "div",
+                { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 } },
+                h(
+                  "div",
+                  { style: { ...cartao, display: "flex", alignItems: "center", gap: 16 } },
+                  h(Anel, { parte: r.recebido, total: r.vendido, rotulo: "Parte já paga" }),
+                  h(
+                    "div",
+                    null,
+                    h("div", { style: { fontSize: 13.5, color: t.inkSoft } }, "Já pago"),
+                    h(
+                      "div",
+                      { style: { fontFamily: display, fontWeight: 600, fontSize: 26 } },
+                      brlCentavos(r.recebido),
+                    ),
+                    h(
+                      "div",
+                      { style: { fontSize: 13, color: r.vendido - r.recebido ? t.amber : t.green } },
+                      "falta ",
+                      brlCentavos(r.vendido - r.recebido),
+                    ),
+                  ),
+                ),
+                h(
+                  "div",
+                  { style: cartao },
+                  h("div", { style: { fontSize: 13.5, color: t.inkSoft } }, "Gasto médio por cliente"),
+                  h("div", { style: { fontFamily: display, fontWeight: 600, fontSize: 26 } }, brlCentavos(r.ticket)),
+                  h(
+                    "div",
+                    { style: { fontSize: 13, color: t.inkSoft } },
+                    plural(r.novas, "cliente nova", "clientes novas"),
+                    " no mês",
+                  ),
+                  h(
+                    "div",
+                    { style: { fontSize: 13, color: t.inkSoft } },
+                    r.brindes ? \`\${brlCentavos(r.brindes)} em brindes\` : "nenhum brinde",
+                  ),
+                ),
+                h(
+                  "div",
+                  { style: cartao },
+                  h("div", { style: { fontSize: 13.5, color: t.inkSoft } }, "Pago pelo site"),
+                  h("div", { style: { fontFamily: display, fontWeight: 600, fontSize: 26 } }, brlCentavos(r.online)),
+                  h(
+                    "div",
+                    { style: { fontSize: 13, color: t.inkSoft } },
+                    plural(r.pagos, "pacote", "pacotes"),
+                    ", ",
+                    brlCentavos(r.freteCobrado),
+                    " de frete",
+                  ),
+                ),
+              ),
+              h(
+                "div",
+                { style: cartao },
+                h("h2", { style: { ...E.secao, margin: "0 0 4px" } }, "Vendas por live"),
+                h(BarrasDasLives, { lives: r.lives }),
+              ),
+              h(
+                "div",
+                { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 } },
+                h(
+                  "div",
+                  { style: cartao },
+                  h("h2", { style: { ...E.secao, margin: "0 0 4px" } }, "Quem mais comprou"),
+                  r.top.map((c, i) =>
+                    h(BarraHorizontal, {
+                      key: i,
+                      nome: \`\${i + 1}. \${c.nome}\`,
+                      valor: c.total,
+                      max: r.top[0].total,
+                      detalhe: \`\${brlCentavos(c.total)} · \${plural(c.n, "peça", "peças")}\`,
+                    }),
+                  ),
+                ),
+                r.farm.length > 0 &&
+                  h(
+                    "div",
+                    { style: cartao },
+                    h("h2", { style: { ...E.secao, margin: "0 0 4px" } }, "Farm: estampas vendidas"),
+                    r.farm.map((e, i) =>
+                      h(BarraHorizontal, {
+                        key: i,
+                        nome: e.nome,
+                        valor: e.n,
+                        max: r.farm[0].n,
+                        detalhe: \`\${plural(e.n, "peça", "peças")} · \${brlCentavos(e.total)}\`,
+                      }),
+                    ),
+                  ),
+              ),
+              h(
+                "div",
+                { style: cartao },
+                h("h2", { style: { ...E.secao, margin: "0 0 4px" } }, "Lives do mês"),
+                h(
                   "table",
                   { style: E.tabela },
                   h(
@@ -874,42 +1106,18 @@ export default {
                       ),
                     ),
                   ),
-                )
-              : h("p", { style: E.subtitulo }, "Nenhuma venda neste mês."),
-            r.top.length > 0 &&
-              h(
-                Fragment,
-                null,
-                h("h2", { style: E.secao }, "Quem mais comprou"),
-                r.top.map((c, i) =>
-                  h("div", { key: i, style: E.linha }, h("span", null, c.nome), h("span", null, brlCentavos(c.total))),
+                ),
+                h(
+                  "button",
+                  {
+                    style: { ...S2.ctaGhost, marginTop: 16 },
+                    onClick: () => baixarCsv(csvVendas(r.vendas, dados.clientes || []), \`vendas-\${mes}.csv\`),
+                  },
+                  "Baixar a planilha de ",
+                  MESES[Number(m) - 1],
                 ),
               ),
-            r.farm.length > 0 &&
-              h(
-                Fragment,
-                null,
-                h("h2", { style: E.secao }, "Farm: estampas vendidas"),
-                r.farm.map((e, i) =>
-                  h(
-                    "div",
-                    { key: i, style: E.linha },
-                    h("span", null, e.nome),
-                    h("span", null, plural(e.n, "peça", "peças"), " · ", brlCentavos(e.total)),
-                  ),
-                ),
-              ),
-            r.vendas.length > 0 &&
-              h(
-                "button",
-                {
-                  style: { ...S2.ctaGhost, marginTop: 22 },
-                  onClick: () => baixarCsv(csvVendas(r.vendas, dados.clientes || []), \`vendas-\${mes}.csv\`),
-                },
-                "Baixar a planilha de ",
-                MESES[Number(m) - 1],
-              ),
-          ),
+            ),
       h("div", { style: { height: 40 } }),
     );
   }
@@ -1099,128 +1307,6 @@ export default {
         .map((s) => s.trim())
         .filter(Boolean);
       if (!transportadoras.length) return setErro("Escreva ao menos uma transportadora (ex.: Correios, Jadlog).");
-      const site = d.siteUrl.trim().replace(/\\/+$/, "");
-      if (site && !SITE_OK.test(site))
-        return setErro(
-          "O endereço do site deve começar com https:// e não ter nada depois do nome (ex.: https://delas-fretes.seu-usuario.workers.dev). Só para teste no seu computador vale http://localhost:8787.",
-        );
-      const declarado = lerNumero(d.valorDeclaradoPadrao);
-      if (!Number.isFinite(declarado) || declarado < 1 || declarado > 1e4)
-        return setErro("O valor declarado padrão deve ficar entre R$ 1 e R$ 10.000.");
-      const pesoBase = lerNumero(d.central.pesoBaseKg);
-      const pesoPeca = lerNumero(d.central.pesoPorPecaKg);
-      if (!Number.isFinite(pesoBase) || pesoBase < 0 || pesoBase > 30)
-        return setErro("Área das clientes: o peso da caixa vazia vai de 0 a 30 kg.");
-      if (!Number.isFinite(pesoPeca) || pesoPeca < 0.01 || pesoPeca > 30)
-        return setErro("Área das clientes: o peso por peça vai de 0,01 a 30 kg.");
-      const emailDe = d.central.emailDe.trim();
-      if (
-        emailDe &&
-        !/^(?:[^<>@\\r\\n"]{1,60} <[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}>|[^\\s@<>]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})$/.test(
-          emailDe,
-        )
-      ) {
-        return setErro(
-          "Área das clientes: o remetente do e-mail fica assim: Delas pra Elas <acesso@seudominio.com.br>",
-        );
-      }
-      const r = d.remetente;
-      const uf = String(r.uf || "")
-        .toUpperCase()
-        .replace(/[^A-Z]/g, "")
-        .slice(0, 2);
-      const payload = {
-        origemCep: cep,
-        caixas,
-        transportadoras,
-        mostrarOutras: d.mostrarOutras,
-        pixValidadeMin: d.pixMin,
-        provedorPagamento: d.provedorPagamento,
-        formaPagamento: d.formaPagamento,
-        parcelasMax: Number(d.parcelasMax),
-        parcelasAPartirDe: lerNumero(d.parcelasAPartirDe),
-        siteUrl: site,
-        etiquetaPublica: d.etiquetaPublica,
-        naoComercial: d.naoComercial,
-        valorDeclaradoPadrao: declarado,
-        conteudoPadrao: d.conteudoPadrao.trim() || "Roupas",
-        remetente: {
-          nome: (r.nome || "").trim(),
-          telefone: soDigitos(r.telefone),
-          email: (r.email || "").trim(),
-          cep: soDigitos(r.cep),
-          endereco: (r.endereco || "").trim(),
-          numero: (r.numero || "").trim(),
-          complemento: (r.complemento || "").trim(),
-          bairro: (r.bairro || "").trim(),
-          cidade: (r.cidade || "").trim(),
-          uf,
-        },
-        mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
-        central: {
-          ativa: d.central.ativa,
-          caixaId: d.central.caixaId,
-          pesoBaseKg: pesoBase,
-          pesoPorPecaKg: pesoPeca,
-          emailDe,
-          instagram: d.central.instagram.trim(),
-        },
-      };
-      setSalvando(true);
-      try {
-        onSalvo(await chamar("salvarAjustes", payload));
-        onFlash("Ajustes salvos");
-        onClose();
-      } catch (e) {
-        if (e.semLogin) return aoPerderLogin();
-        setErro(e.message);
-      }
-      setSalvando(false);
-    };
-    return h(
-      Folha,
-      { titulo: "Ajustes dos fretes", onClose },
-      h(
-        Campo,
-        { rotulo: "CEP de onde você envia", ajuda: "O frete é calculado a partir deste CEP até o CEP da cliente." },
-        h("input", {
-          style: S2.input,
-          inputMode: "numeric",
-          placeholder: "00000-000",
-          value: d.origemCep,
-          onChange: (e) => mudar("origemCep", mascaraCep(e.target.value)),
-        }),
-      ),
-      h(
-        "div",
-        { style: S2.bloco },
-        h("p", { style: S2.blocoTitulo }, "Caixas (medidas fixas)"),
-        h(
-          "p",
-          { style: { ...S2.ajuda, margin: "0 0 8px" } },
-          "Na hora de criar o frete você escolhe uma destas e digita só o peso.",
-        ),
-        d.caixas.map((c, i) =>
-          h(
-            "div",
-            {
-              key: c.id,
-              style: { borderTop: i ? \`1px solid \${t.line}\` : "none", paddingTop: i ? 12 : 0, marginTop: i ? 12 : 0 },
-            },
-            h("input", {
-              style: S2.input,
-              value: c.nome,
-              placeholder: "Nome da caixa",
-              onChange: (e) => mudarCaixa(i, "nome", e.target.value),
-              "aria-label": \`Nome da caixa \${i + 1}\`,
-            }),
-            h(
-              "div",
-              { style: { display: "flex", gap: 8, marginTop: 8 } },
-              [
-                ["comprimento", "Comprim. (cm)"],
-                ["largura", "Largura (cm)"],
-                ["altura", "Altura (cm)"],
 `,
   },
 };

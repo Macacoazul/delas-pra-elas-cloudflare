@@ -298,7 +298,7 @@ test('Google: a ida leva PKCE (S256), state e nonce; o cookie da volta é curto,
   assert.equal(q.get('client_id'), eco.mocks.googleClientId);
   assert.equal(q.get('redirect_uri'), 'https://loja.exemplo/api/cliente/google/retorno');
   assert.equal(q.get('response_type'), 'code');
-  assert.equal(q.get('scope'), 'openid email');
+  assert.equal(q.get('scope'), 'openid email profile');
   assert.equal(q.get('code_challenge_method'), 'S256');
   assert.match(q.get('state'), /^[A-Za-z0-9_-]{32}$/);
   assert.match(q.get('nonce'), /^[A-Za-z0-9_-]{32}$/);
@@ -331,7 +331,6 @@ test('Google: state errado, nonce errado, e-mail não verificado, ID de outro ap
     ['e-mail não verificado', (q) => ({ prox: { email: 'nina@exemplo.com', nonce: q.get('nonce'), email_verified: false } }), 'google_falhou'],
     ['token de outro app', (q) => ({ prox: { email: 'nina@exemplo.com', nonce: q.get('nonce'), aud: 'outro.apps.googleusercontent.com' } }), 'google_falhou'],
     ['token vencido', (q) => ({ prox: { email: 'nina@exemplo.com', nonce: q.get('nonce'), exp: Math.floor(Date.now() / 1000) - 10 } }), 'google_falhou'],
-    ['fora do cadastro', (q) => ({ prox: { email: 'estranha@exemplo.com', nonce: q.get('nonce') } }), 'sem_cadastro'],
   ];
   for (const [nome, montar, erro] of casos) {
     const n = navegador();
@@ -355,7 +354,7 @@ test('página: /minha-central entrega a central; métodos dizem só o que está 
   assert.equal(p.status, 200);
   assert.match(p.texto, /central\.js/);
   const m = await navegador().pedir('GET', '/api/cliente/metodos');
-  assert.deepEqual(m.json, { google: true, email: true });
+  assert.deepEqual(m.json, { google: true, email: true, senha: true });
 });
 
 test('aviso de live: a equipe liga e desliga; qualquer pessoa vê (sem dados de ninguém); some sozinho e pede login para mudar', async () => {
@@ -384,4 +383,79 @@ test('Instagram da loja nos ajustes: aceita @perfil ou o endereço e guarda semp
     assert.equal(normalizarConfig({ central: { instagram: v } }).central.instagram, 'https://www.instagram.com/delasparaelas/', v);
   }
   assert.equal(normalizarConfig({ central: { instagram: 'javascript:alert(1)' } }).central.instagram, '');
+});
+
+/* ── login com senha ─────────────────────────────────────── */
+
+test('primeiro acesso: cliente da planilha confirma com o CPF, cria a senha e depois entra com e-mail, WhatsApp ou Instagram', async () => {
+  await novaCliente('clientePA1', 'olga@exemplo.com', [['vpa1', { peca: 'Vestido', valor: 70 }]]);
+  eco.banco.gravar('clientes/clientePA1', { nome: 'Olga Lima', whatsapp: '47991112222', instagram: 'olga.lima', preExistente: true, criadaEm: '2026-12-01' });
+  const n = navegador();
+  const semSenha = await n.pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'olga@exemplo.com', senha: 'qualquercoisa' } });
+  assert.equal(semSenha.json.codigo, 'sem_senha');
+  const cpfErrado = await n.pedir('POST', '/api/cliente/primeiro-acesso', { corpo: { identificador: 'olga@exemplo.com', cpf: '52998224725', senha: 'minhasenha123' } });
+  assert.equal(cpfErrado.status, 401);
+  const ok = await n.pedir('POST', '/api/cliente/primeiro-acesso', { corpo: { identificador: '(47) 99111-2222', cpf: '111.444.777-35', senha: 'minhasenha123' } });
+  assert.equal(ok.status, 200, ok.texto);
+  assert.equal((await n.pedir('GET', '/api/cliente/painel')).json.pecas[0].id, 'vpa1');
+  const denovo = await navegador().pedir('POST', '/api/cliente/primeiro-acesso', { corpo: { identificador: 'olga@exemplo.com', cpf: CPF_CLIENTE, senha: 'outrasenha999' } });
+  assert.equal(denovo.json.codigo, 'ja_tem_senha', 'primeiro acesso só uma vez');
+  assert.ok(!JSON.stringify(eco.banco.listar('clientes_senha')).includes('minhasenha123'), 'a senha não fica guardada');
+  for (const id of ['olga@exemplo.com', '47 99111-2222', '@olga.lima']) {
+    const m = navegador();
+    const r = await m.pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: id, senha: 'minhasenha123' } });
+    assert.equal(r.status, 200, `${id}: ${r.texto}`);
+    assert.equal((await m.pedir('GET', '/api/cliente/painel')).status, 200);
+  }
+  const errada = await navegador().pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'olga@exemplo.com', senha: 'senhaerrada1' } });
+  assert.equal(errada.json.codigo, 'login_invalido');
+});
+
+test('senha: trocar derruba as outras sessões; a loja zera e ela volta ao primeiro acesso; erro demais bloqueia', async () => {
+  await novaCliente('clientePA2', 'paula@exemplo.com');
+  const a = navegador();
+  await a.pedir('POST', '/api/cliente/primeiro-acesso', { corpo: { identificador: 'paula@exemplo.com', cpf: CPF_CLIENTE, senha: 'senha-um-111' } });
+  const b = navegador();
+  await b.pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'paula@exemplo.com', senha: 'senha-um-111' } });
+  const t1 = await a.pedir('POST', '/api/cliente/senha', { corpo: { atual: 'senha-um-111', nova: 'senha-dois-222' } });
+  assert.equal(t1.status, 200, t1.texto);
+  assert.equal((await a.pedir('GET', '/api/cliente/painel')).status, 200, 'quem trocou continua');
+  assert.equal((await b.pedir('GET', '/api/cliente/painel')).status, 401, 'a outra sessão cai');
+  const z = await dona.admin('zerarSenhaCliente', { clienteId: 'clientePA2' });
+  assert.equal(z.status, 200, z.texto);
+  assert.equal((await a.pedir('GET', '/api/cliente/painel')).status, 401);
+  const perfil = await dona.admin('perfilCliente', { clienteId: 'clientePA2' });
+  assert.equal(perfil.json.data.temSenha, false);
+  const c = navegador();
+  const st = [];
+  for (let i = 0; i < 8; i += 1) st.push((await c.pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'paula@exemplo.com', senha: `errada-${i}xx` } })).status);
+  assert.equal(st.at(-1), 429);
+});
+
+test('criar conta: qualquer pessoa cria e entra; vira cliente no app; e-mail ou WhatsApp de quem já é cliente vai para o primeiro acesso', async () => {
+  await novaCliente('clientePA3', 'quel@exemplo.com');
+  const n = navegador();
+  const ja = await n.pedir('POST', '/api/cliente/criar-conta', { corpo: { nome: 'Quel', email: 'quel@exemplo.com', whatsapp: '11988887777', senha: 'senhaboa123' } });
+  assert.equal(ja.json.codigo, 'ja_cadastrada');
+  const r = await n.pedir('POST', '/api/cliente/criar-conta', { corpo: { nome: 'Rita Nova', email: 'rita.nova@exemplo.com', whatsapp: '(48) 98877-6655', instagram: '@ritanova', senha: 'senhaboa123' } });
+  assert.equal(r.status, 200, r.texto);
+  const p = await n.pedir('GET', '/api/cliente/painel');
+  assert.equal(p.json.cliente.nome, 'Rita Nova');
+  assert.deepEqual(p.json.pecas, []);
+  const ficha = eco.banco.listar('clientes').find((c) => c.data.nome === 'Rita Nova');
+  assert.equal(ficha.data.whatsapp, '48988776655');
+  assert.equal(ficha.data.instagram, 'ritanova');
+  const curta = await navegador().pedir('POST', '/api/cliente/criar-conta', { corpo: { nome: 'X', email: 'x@exemplo.com', whatsapp: '48988776600', senha: '123' } });
+  assert.equal(curta.status, 400);
+});
+
+test('Google com e-mail fora do cadastro: a conta nasce na hora (com o nome do Google) e ela entra', async () => {
+  const n = navegador();
+  const { q } = await irAoGoogle(n);
+  eco.mocks.googleProximo = { email: 'sofia.nova@gmail.com', name: 'Sofia Nova', nonce: q.get('nonce') };
+  const r = await n.pedir('GET', `/api/cliente/google/retorno?state=${q.get('state')}&code=4/codigo-de-teste-123`);
+  assert.equal(r.headers.get('location'), '/minha-central');
+  const p = await n.pedir('GET', '/api/cliente/painel');
+  assert.equal(p.json.cliente.nome, 'Sofia Nova');
+  assert.equal(p.json.cliente.email, 'sofia.nova@gmail.com');
 });

@@ -12,10 +12,60 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "b2a9548aa74290da",
+    etag: "9cfb06eeba6e36ab",
     parte: 4,
     de: 4,
-    corpo: `        { style: S2.cardTop },
+    corpo: `    relatorios: "Relatórios",
+  };
+  var FILTROS = [
+    ["ativos", "Em andamento", (f) => f.status !== "entregue" && f.status !== "cancelado"],
+    ["aguardando", "Com a cliente", (f) => f.status === "criado" || f.status === "aguardando_pagamento"],
+    ["etiqueta", "Gerar etiqueta", (f) => f.status === "pago"],
+    ["postar", "Levar para postar", (f) => f.status === "etiqueta"],
+    ["caminho", "A caminho", (f) => f.status === "postado"],
+    ["entregues", "Entregues", (f) => f.status === "entregue"],
+    ["todos", "Todos", () => true],
+  ];
+  var ESTEIRA = [
+    ["aguardando", "Com a cliente", "escolhendo o frete ou pagando"],
+    ["etiqueta", "Gerar etiqueta", "já pagaram"],
+    ["postar", "Levar para postar", "etiqueta pronta"],
+    ["caminho", "A caminho", "postados"],
+    ["entregues", "Entregues", "chegaram"],
+  ];
+  var GRUPOS_ANDAMENTO = [
+    ["pago", "Gerar a etiqueta"],
+    ["etiqueta", "Levar para postar"],
+    ["aguardando_pagamento", "Esperando o pagamento"],
+    ["criado", "Esperando escolher o frete"],
+    ["postado", "A caminho"],
+  ];
+  function textoPagamento(f, agora) {
+    const p = f.pagamento;
+    if (!p) return f.status === "cancelado" ? "—" : "A cliente ainda não escolheu o frete";
+    if (p.status === "approved") return \`Pago em \${dataHora(p.pagoEm)}\`;
+    if (p.status === "pending") {
+      const nome = p.tipo === "checkout" ? "o pagamento" : "o Pix";
+      return p.expiraEm > agora
+        ? \`Aguardando \${nome} (vale até \${dataHora(p.expiraEm)})\`
+        : p.tipo === "checkout"
+          ? "Link de pagamento venceu"
+          : "Pix venceu sem pagamento";
+    }
+    if (p.status === "refunded") return "Pagamento estornado";
+    return { expired: "Venceu", cancelled: "Cancelado", rejected: "Recusado" }[p.status] || String(p.status);
+  }
+  function CartaoFrete({ f, agora, onAbrir }) {
+    const s = situacao(f, agora);
+    const preco = f.servico ? brlCentavos(f.servico.precoCentavos) : "";
+    const pacote = f.caixa ? \`\${f.caixa.nome} · \${pesoTexto(f.pesoKg)}\` : "";
+    const destino = f.cidade ? \`\${f.cidade}/\${f.uf}\` : "";
+    return h(
+      "button",
+      { style: { ...S2.card, ...(f.status === "pago" ? { borderColor: t.green } : {}) }, onClick: () => onAbrir(f.id) },
+      h(
+        "div",
+        { style: S2.cardTop },
         h(
           "div",
           { style: { minWidth: 0 } },
@@ -805,6 +855,9 @@ Acompanhe aqui: \${link}\`
       const h2 = location.hash.replace("#", "");
       return SECOES_DA_LOJA.includes(h2) ? h2 : "fretes";
     });
+    useEffect(() => {
+      if (location.hash === "#postagens") setFiltro("etiqueta");
+    }, []);
     const [dados, setDados] = useState({ clientes: [], vendas: [], estampas: [] });
     const [carregouDados, setCarregouDados] = useState(false);
     const [live, setLive] = useState(null);
@@ -942,7 +995,7 @@ Acompanhe aqui: \${link}\`
       [dados, fretes],
     );
     const avisos = {
-      postagens: fretes.filter((f) => f.status === "pago" || f.status === "etiqueta").length,
+      fretes: fretes.filter((f) => f.status === "pago" || f.status === "etiqueta").length,
       pagamentos: carregouDados ? devendo : 0,
     };
     const abrirFrete = (id) => setFolha({ tipo: "detalhe", id });
@@ -1031,7 +1084,6 @@ Acompanhe aqui: \${link}\`
               onMarcarPagas: marcarPagas,
               onFlash: flash,
             }),
-          secao === "postagens" && h(Postagens, { fretes, agora, cartao: CartaoFrete, abrirFrete }),
           secao === "relatorios" && h(Relatorios, { dados, fretes, carregouDados, agora }),
           secao === "fretes" &&
             h(
@@ -1039,8 +1091,28 @@ Acompanhe aqui: \${link}\`
               null,
               h(
                 "div",
+                { style: S2.esteira, role: "tablist", "aria-label": "Etapas" },
+                ESTEIRA.map(([id, nome, ajuda], i) =>
+                  h(
+                    "button",
+                    {
+                      key: id,
+                      role: "tab",
+                      "aria-selected": filtro === id,
+                      style: { ...S2.etapa, ...(filtro === id ? S2.etapaOn : {}) },
+                      onClick: () => setFiltro(filtro === id ? "ativos" : id),
+                    },
+                    h("span", { style: S2.etapaNumero }, contagem[id] || 0),
+                    h("span", { style: S2.etapaNome }, nome),
+                    h("span", { style: S2.etapaAjuda }, ajuda),
+                    i < ESTEIRA.length - 1 && h("span", { style: S2.etapaSeta, "aria-hidden": "true" }, "›"),
+                  ),
+                ),
+              ),
+              h(
+                "div",
                 { style: S2.chips, role: "tablist", "aria-label": "Filtro" },
-                FILTROS.map(([id, nome]) =>
+                [FILTROS[0], FILTROS[FILTROS.length - 1]].map(([id, nome]) =>
                   h(
                     "button",
                     {
@@ -1073,9 +1145,24 @@ Acompanhe aqui: \${link}\`
                             : "Nenhum frete nesta lista agora.",
                         ),
                       )
-                    : visiveis.map((f) =>
-                        h(CartaoFrete, { key: f.id, f, agora, onAbrir: (id) => setFolha({ tipo: "detalhe", id }) }),
-                      ),
+                    : filtro === "ativos"
+                      ? GRUPOS_ANDAMENTO.map(([status, titulo]) => {
+                          const lista = visiveis.filter((f) => f.status === status);
+                          if (!lista.length) return null;
+                          return h(
+                            "section",
+                            { key: status, "aria-label": titulo },
+                            h(
+                              "h2",
+                              { style: S2.grupoTitulo },
+                              titulo,
+                              " ",
+                              h("span", { style: S2.grupoConta }, lista.length),
+                            ),
+                            lista.map((f) => h(CartaoFrete, { key: f.id, f, agora, onAbrir: abrirFrete })),
+                          );
+                        })
+                      : visiveis.map((f) => h(CartaoFrete, { key: f.id, f, agora, onAbrir: abrirFrete })),
               ),
             ),
           secao !== "relatorios" &&

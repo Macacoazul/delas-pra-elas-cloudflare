@@ -12,7 +12,7 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "b2a9548aa74290da",
+    etag: "9cfb06eeba6e36ab",
     parte: 1,
     de: 4,
     corpo: `/* fretes.js — a tela de Fretes
@@ -781,6 +781,36 @@ export default {
       cursor: "pointer",
     },
     chipOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
+    esteira: {
+      display: "grid",
+      gridTemplateColumns: "repeat(5, minmax(118px, 1fr))",
+      gap: 8,
+      overflowX: "auto",
+      padding: "14px 20px 2px",
+      scrollbarWidth: "none",
+    },
+    etapa: {
+      position: "relative",
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "flex-start",
+      textAlign: "left",
+      background: t.surface,
+      border: \`1px solid \${t.line}\`,
+      borderRadius: 14,
+      padding: "11px 12px",
+      fontFamily: "inherit",
+      color: t.ink,
+      cursor: "pointer",
+      minWidth: 118,
+    },
+    etapaOn: { background: t.ink, borderColor: t.ink, color: "#FFFEFB" },
+    etapaNumero: { fontFamily: display, fontWeight: 600, fontSize: 30, lineHeight: 1 },
+    etapaNome: { fontSize: 14, fontWeight: 500, marginTop: 6 },
+    etapaAjuda: { fontSize: 12, opacity: 0.7, marginTop: 1 },
+    etapaSeta: { position: "absolute", right: 8, top: 8, fontSize: 18, opacity: 0.35 },
+    grupoTitulo: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "16px 0 8px" },
+    grupoConta: { fontFamily: "inherit", fontSize: 14, fontWeight: 400, color: t.inkFaint },
     secaoAba: {
       flexShrink: 0,
       background: "none",
@@ -1221,6 +1251,62 @@ export default {
       if (!documento || documento.visibilityState !== "hidden") {
         falhasSeguidas = 0;
         conferirAgora();
+      }
+    };
+    function parar() {
+      rodando = false;
+      clearTimeout(relogio);
+      if (janela) {
+        janela.removeEventListener("online", aoVoltar);
+        janela.removeEventListener("focus", aoVoltar);
+      }
+      if (documento) documento.removeEventListener("visibilitychange", aoVoltar);
+    }
+    if (janela) {
+      janela.addEventListener("online", aoVoltar);
+      janela.addEventListener("focus", aoVoltar);
+    }
+    if (documento) documento.addEventListener("visibilitychange", aoVoltar);
+    ciclo();
+    return { parar, conferirAgora };
+  }
+
+  // app/fretes/componentes.jsx
+  function Folha({ titulo, onClose, children }) {
+    return h(
+      "div",
+      { class: "painel-fundo-folha", style: S2.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          class: "painel-folha",
+          style: S2.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": titulo,
+        },
+        h(
+          "div",
+          { style: S2.sheetHead },
+          h("span", { style: S2.sheetTitle }, titulo),
+          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h("div", { style: S2.sheetBody }, children),
+      ),
+    );
+  }
+  async function copiarTexto(texto) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(texto);
+        return true;
+      }
+    } catch {}
+    try {
+      const a = document.createElement("textarea");
+      a.value = texto;
+      a.setAttribute("readonly", "");
 `,
   },
 };

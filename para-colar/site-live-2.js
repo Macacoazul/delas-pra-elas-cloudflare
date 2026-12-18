@@ -12,19 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "0e54baff305736c8",
+    etag: "8d81d0278324b906",
     parte: 2,
     de: 4,
-    corpo: `      ? \`• \${v.peca} — desconto de \${brl(Math.abs(v.valor))}\`
-      : \`• \${v.peca}\${comCodigo && v.codigo ? \` (\${v.codigo})\` : ""} — \${brl(v.valor)}\`;
-  var somaPaga = (vendas) =>
-    vendas.filter((v) => (v.brinde ? !!v.usadoNoFrete : v.pago)).reduce((s, v) => s + v.valor, 0);
-  function csvVendas(vendas, clientes) {
-    const mapa = {};
-    clientes.forEach((c) => (mapa[c.id] = c));
-    const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
-    const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
-    [...vendas]
+    corpo: `    [...vendas]
       .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
       .forEach((v) => {
         const c = mapa[v.clienteId] || {};
@@ -1417,6 +1408,25 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
       const q = norm(buscaM);
       return clientes.filter((x) => x.id !== c.id && (!q || norm(x.nome).includes(q))).slice(0, 6);
     }, [clientes, buscaM, c.id]);
+    if (mesclando) {
+      return h(
+        "div",
+        { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
+        h(
+          "div",
+          { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
+          h(
+            "div",
+            { style: S.sheetHead },
+            h("span", { style: S.sheetTitle }, "Juntar cadastros"),
+            h("button", { style: S.linkBtn, onClick: () => setMesclando(false) }, "Voltar"),
+          ),
+          h(
+            "div",
+            { style: { padding: "4px 20px 20px", overflowY: "auto" } },
+            alvo
+              ? h(
+                  Fragment,
 `,
   },
 };

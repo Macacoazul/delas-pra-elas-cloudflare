@@ -12,10 +12,20 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "0e54baff305736c8",
+    etag: "8d81d0278324b906",
     parte: 4,
     de: 4,
-    corpo: `            { style: { ...S.cta, marginTop: 16, opacity: salvando ? 0.6 : 1 }, disabled: salvando, onClick: salvar },
+    corpo: `          h(
+            "p",
+            { style: { ...S.notaPequena, marginTop: 8 } },
+            "Aparece na lista dela como desconto",
+            parseMoney(valor) > 0 ? \` de \${brl(parseMoney(valor))}\` : "",
+            " e diminui o valor a pagar. Não conta como peça vendida.",
+          ),
+          erro && h("p", { style: S.erro }, erro),
+          h(
+            "button",
+            { style: { ...S.cta, marginTop: 16, opacity: salvando ? 0.6 : 1 }, disabled: salvando, onClick: salvar },
             editando ? "Salvar alterações" : "Dar brinde",
           ),
           editando && h("button", { style: { ...S.ctaGhost, color: t.rose }, onClick: onTirar }, "Tirar o brinde"),
@@ -574,8 +584,7 @@ export default {
           href: "/fretes.html#pagamentos",
           pagina: "fretes",
         },
-        { id: "fretes", nome: "Fretes", icone: "fretes", href: "/fretes.html", pagina: "fretes" },
-        { id: "postagens", nome: "Postagens", icone: "postagens", href: "/fretes.html#postagens", pagina: "fretes" },
+        { id: "fretes", nome: "Fretes e postagens", icone: "postagens", href: "/fretes.html", pagina: "fretes" },
         {
           id: "relatorios",
           nome: "Relatórios",

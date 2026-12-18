@@ -192,3 +192,9 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
 .ao-vivo-acao { flex: 0 0 auto; background: var(--tijolo); color: #fff; font-size: 14px; font-weight: 500; padding: 8px 14px; border-radius: 10px; }
 .ao-vivo-entrada { width: 100%; max-width: 400px; }
 .ao-vivo-entrada .ao-vivo { margin-top: 22px; }
+
+/* ── entrar / primeiro acesso / criar conta ─────────────── */
+.modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--papel); border: 1px solid var(--linha); border-radius: 12px; padding: 4px; margin: 18px 0 4px; }
+.modos button { border: 0; background: none; border-radius: 9px; padding: 9px 2px; font-size: 13px; white-space: nowrap; color: var(--tinta-suave); }
+.modos button.ativo { background: var(--branco); color: var(--tinta); font-weight: 500; box-shadow: 0 1px 3px rgba(69, 46, 16, .14); }
+.aviso .link { padding: 0; font-size: inherit; }

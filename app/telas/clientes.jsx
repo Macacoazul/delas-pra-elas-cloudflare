@@ -374,12 +374,24 @@ function DadosDeEntrega({ clienteId, perfis, onFlash }) {
     setEstado('salvando');
     setErro('');
     try {
-      setP(await perfis.salvar(clienteId, p));
+      const { temSenha, ...dados } = p;
+      setP({ ...(await perfis.salvar(clienteId, dados)), temSenha });
       onFlash('Dados de entrega salvos');
       setEstado('aberto');
     } catch (e) {
       setErro(e.message || 'Não consegui salvar.');
       setEstado('aberto');
+    }
+  };
+
+  const zerar = async () => {
+    if (!window.confirm('Zerar a senha? Ela vai entrar de novo pelo “Primeiro acesso”, confirmando com o CPF.')) return;
+    try {
+      await perfis.zerarSenha(clienteId);
+      setP({ ...p, temSenha: false });
+      onFlash('Senha zerada');
+    } catch (e) {
+      setErro(e.message || 'Não consegui zerar a senha.');
     }
   };
 
@@ -402,7 +414,16 @@ function DadosDeEntrega({ clienteId, perfis, onFlash }) {
   );
   return (
     <div style={{ ...S.histBox, marginTop: 16, textAlign: 'left' }}>
-      <div style={{ fontSize: 13, color: t.inkSoft, lineHeight: 1.5 }}>Dados de entrega · guardados cifrados. O e-mail é o que ela usa para entrar na área da cliente.</div>
+      <div style={{ fontSize: 13, color: t.inkSoft, lineHeight: 1.5 }}>Dados de entrega · guardados cifrados.</div>
+      <div style={{ fontSize: 13.5, color: t.ink, lineHeight: 1.5, marginTop: 10, padding: '10px 12px', background: t.surface, border: `1px solid ${t.line}`, borderRadius: 10 }}>
+        <strong style={{ fontWeight: 500 }}>Área da cliente: </strong>
+        {p.temSenha ? 'ela já criou a senha e entra com e-mail, WhatsApp ou Instagram.' : p.cpf ? 'ainda não entrou. No “Primeiro acesso” ela confirma com o CPF e cria a senha.' : 'sem CPF aqui, ela não consegue fazer o primeiro acesso: preencha o CPF ou ela entra com o Google.'}
+        {p.temSenha && (
+          <button style={{ ...S.linkBtn, display: 'block', padding: '6px 0 0', color: t.rose }} onClick={zerar}>
+            Ela esqueceu a senha: zerar
+          </button>
+        )}
+      </div>
       {campo('E-mail', p.email, (v) => mudar('email', v), { type: 'email', autoCapitalize: 'none', inputMode: 'email' })}
       {campo('CPF', p.cpf, (v) => mudar('cpf', v), { inputMode: 'numeric' })}
       {campo('CEP', e.cep, (v) => mudarEnd('cep', v), { inputMode: 'numeric' })}

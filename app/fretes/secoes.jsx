@@ -1,6 +1,6 @@
 /*
- * As seções da loja (só a dona): Painel, Pagamentos, Postagens e Relatórios.
- * A lista de Fretes (links) continua em fretes.jsx. Aqui tudo é calculado no navegador, com os dados que a tela já tem:
+ * As seções da loja (só a dona): Painel, Pagamentos e Relatórios.
+ * Fretes e postagens (a esteira do link até a entrega) ficam em fretes.jsx. Aqui tudo é calculado no navegador, com os dados que a tela já tem:
  * os fretes (do servidor) e as clientes, vendas e estampas do app da live (lidos uma vez ao abrir).
  */
 import React, { useState, useMemo } from 'react';
@@ -139,8 +139,8 @@ export function PainelLoja({ fretes, dados, carregouDados, live, onLive, irPara,
       <div style={E.grade}>
         <Numero rotulo="Falta pagar" valor={carregouDados ? brlCentavos(falta) : '…'} detalhe={carregouDados ? plural(devendo.length, 'cliente', 'clientes') : ''} onClick={() => irPara('pagamentos')} />
         <Numero rotulo="Links esperando pagamento" valor={aguardando.length} detalhe="clientes com link aberto" onClick={() => irPara('fretes', 'aguardando')} />
-        <Numero rotulo="Falta enviar" valor={paraEtiqueta.length + paraPostar.length} detalhe={`${paraEtiqueta.length} sem etiqueta, ${paraPostar.length} para postar`} onClick={() => irPara('postagens')} />
-        <Numero rotulo="A caminho" valor={caminho.length} detalhe="postados, ainda não entregues" onClick={() => irPara('postagens')} />
+        <Numero rotulo="Falta enviar" valor={paraEtiqueta.length + paraPostar.length} detalhe={`${paraEtiqueta.length} sem etiqueta, ${paraPostar.length} para postar`} onClick={() => irPara('fretes', paraEtiqueta.length ? 'etiqueta' : 'postar')} />
+        <Numero rotulo="A caminho" valor={caminho.length} detalhe="postados, ainda não entregues" onClick={() => irPara('fretes', 'caminho')} />
         <Numero rotulo={`Vendido em ${MESES[Number(mes.slice(5)) - 1]}`} valor={carregouDados ? brlCentavos(vendidoMes) : '…'} detalhe={carregouDados ? plural(doMes.length, 'peça', 'peças') : ''} onClick={() => irPara('relatorios')} />
       </div>
 
@@ -280,36 +280,6 @@ export function Pagamentos({ dados, fretes, carregouDados, config, onCriarLink, 
   );
 }
 
-/* ── Postagens ───────────────────────────────────────────────────────────────────────────────────────────────── */
-
-const GRUPOS_POSTAGEM = [
-  ['pago', 'Falta gerar a etiqueta', 'Pagaram o frete: gere a etiqueta e separe o pacote.'],
-  ['etiqueta', 'Falta postar', 'Etiqueta pronta: é só levar à agência ou esperar a coleta.'],
-  ['postado', 'A caminho', 'Já postados; o rastreio atualiza sozinho.'],
-  ['entregue', 'Entregues', 'Os últimos 30 dias.'],
-];
-
-export function Postagens({ fretes, agora, cartao, abrirFrete }) {
-  const Cartao = cartao; // o cartão do frete é o mesmo da lista de Fretes (vem de fretes.jsx)
-  const limite = agora - 30 * 86400e3;
-  return (
-    <div style={S.list}>
-      {GRUPOS_POSTAGEM.map(([status, titulo, ajuda]) => {
-        const lista = fretes.filter((f) => f.status === status && (status !== 'entregue' || (f.atualizadoEm || f.criadoEm) > limite));
-        return (
-          <section key={status} aria-label={titulo}>
-            <h2 style={{ ...E.secao, marginTop: status === 'pago' ? 6 : 26 }}>
-              {titulo} <span style={{ fontFamily: 'inherit', fontSize: 15, color: t.inkFaint, fontWeight: 400 }}>{lista.length}</span>
-            </h2>
-            <p style={{ ...E.subtitulo, fontSize: 13.5 }}>{ajuda}</p>
-            {lista.length ? lista.map((f) => <Cartao key={f.id} f={f} agora={agora} onAbrir={abrirFrete} />) : <p style={{ ...E.subtitulo, color: t.inkFaint }}>Nenhum.</p>}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
 /* ── Relatórios ──────────────────────────────────────────────────────────────────────────────────────────────── */
 
 function baixarCsv(texto, nome) {
@@ -323,17 +293,108 @@ function baixarCsv(texto, nome) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/* gráficos simples em SVG, nas cores da logo */
+function BarrasDasLives({ lives }) {
+  const dados = [...lives].sort((a, b) => a.data.localeCompare(b.data));
+  const max = Math.max(1, ...dados.map((l) => l.total));
+  const larg = Math.max(dados.length * 64, 320);
+  const alt = 190;
+  const base = 150;
+  return (
+    <div style={{ overflowX: 'auto', marginTop: 6 }}>
+      <svg viewBox={`0 0 ${larg} ${alt}`} width={larg} height={alt} role="img" aria-label="Vendas por live">
+        {[0.25, 0.5, 0.75, 1].map((q) => (
+          <line key={q} x1="0" x2={larg} y1={base - q * 120} y2={base - q * 120} stroke={t.line} strokeWidth="1" />
+        ))}
+        {dados.map((l, i) => {
+          const x = i * 64 + 14;
+          const hTotal = (l.total / max) * 120;
+          const hPago = ((l.total - l.aberto) / max) * 120;
+          return (
+            <g key={l.data}>
+              <title>{`Live ${diaMes(l.data)}: ${brlCentavos(l.total)} (${brlCentavos(l.total - l.aberto)} pago)`}</title>
+              <rect x={x} y={base - hTotal} width="36" height={hTotal} rx="6" fill={t.roseSoft} stroke={t.gold} strokeWidth="1" />
+              {hPago > 0 && <rect x={x} y={base - hPago} width="36" height={hPago} rx="6" fill={t.gold} />}
+              <text x={x + 18} y={base - hTotal - 7} textAnchor="middle" fontSize="11" fill={t.inkSoft}>
+                {Math.round(l.total / 100)}
+              </text>
+              <text x={x + 18} y={base + 18} textAnchor="middle" fontSize="12" fill={t.ink}>
+                {diaMes(l.data)}
+              </text>
+              <text x={x + 18} y={base + 33} textAnchor="middle" fontSize="10.5" fill={t.inkFaint}>
+                {l.pecas} pç
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <div style={{ display: 'flex', gap: 16, fontSize: 12.5, color: t.inkSoft, marginTop: 2 }}>
+        <span>
+          <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: t.gold, marginRight: 6 }} />
+          pago
+        </span>
+        <span>
+          <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: t.roseSoft, border: `1px solid ${t.gold}`, marginRight: 6 }} />
+          falta pagar (valores em R$)
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Anel({ parte, total, rotulo }) {
+  const p = total ? Math.min(1, parte / total) : 0;
+  const r = 44;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 110 110" width="110" height="110" role="img" aria-label={rotulo}>
+      <circle cx="55" cy="55" r={r} fill="none" stroke={t.roseSoft} strokeWidth="12" />
+      <circle cx="55" cy="55" r={r} fill="none" stroke={t.gold} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${c * p} ${c}`} transform="rotate(-90 55 55)" />
+      <text x="55" y="61" textAnchor="middle" fontSize="20" fontWeight="600" fill={t.ink} style={{ fontFamily: display }}>
+        {Math.round(p * 100)}%
+      </text>
+    </svg>
+  );
+}
+
+function BarraHorizontal({ nome, valor, max, detalhe }) {
+  return (
+    <div style={{ padding: '8px 0' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, gap: 10 }}>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nome}</span>
+        <span style={{ color: t.inkSoft, whiteSpace: 'nowrap' }}>{detalhe}</span>
+      </div>
+      <div style={{ height: 8, background: t.roseSoft, borderRadius: 4, marginTop: 6 }}>
+        <div style={{ height: 8, width: `${Math.max(3, (valor / Math.max(1, max)) * 100)}%`, background: t.gold, borderRadius: 4 }} />
+      </div>
+    </div>
+  );
+}
+
+function Variacao({ atual, anterior }) {
+  if (!anterior) return <span style={{ color: t.inkFaint }}>sem mês anterior para comparar</span>;
+  const v = Math.round(((atual - anterior) / anterior) * 100);
+  return <span style={{ color: v >= 0 ? t.green : t.red }}>{`${v >= 0 ? '▲' : '▼'} ${Math.abs(v)}% em relação ao mês anterior`}</span>;
+}
+
+const cartao = { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 18, padding: '16px 18px', marginTop: 14 };
+
 export function Relatorios({ dados, fretes, carregouDados, agora }) {
   const [mes, setMes] = useState(() => new Date(agora - 3 * 3600e3).toISOString().slice(0, 7));
+  const mesAnterior = (() => {
+    const [a2, m2] = mes.split('-').map(Number);
+    return new Date(Date.UTC(a2, m2 - 2, 1)).toISOString().slice(0, 7);
+  })();
   const andar = (n) => {
-    const [a, m] = mes.split('-').map(Number);
-    const d = new Date(Date.UTC(a, m - 1 + n, 1));
-    setMes(d.toISOString().slice(0, 7));
+    const [a2, m2] = mes.split('-').map(Number);
+    setMes(new Date(Date.UTC(a2, m2 - 1 + n, 1)).toISOString().slice(0, 7));
   };
   const r = useMemo(() => {
+    const pecasDe = (mm) => (dados.vendas || []).filter((v) => v.data && v.data.startsWith(mm) && !v.brinde && Number(v.valor) > 0);
     const vendas = (dados.vendas || []).filter((v) => v.data && v.data.startsWith(mes));
-    const pecas = vendas.filter((v) => !v.brinde && Number(v.valor) > 0);
+    const pecas = pecasDe(mes);
     const vendido = pecas.reduce((x, v) => x + centavos(v.valor), 0);
+    const vendidoAntes = pecasDe(mesAnterior).reduce((x, v) => x + centavos(v.valor), 0);
     const recebido = pecas.filter((v) => v.pago).reduce((x, v) => x + centavos(v.valor), 0);
     const brindes = vendas.filter((v) => v.brinde).reduce((x, v) => x - centavos(v.valor), 0);
     const compradoras = new Set(pecas.map((v) => v.clienteId));
@@ -349,8 +410,13 @@ export function Relatorios({ dados, fretes, carregouDados, agora }) {
       porLive.set(v.data, l);
     }
     const porCliente = new Map();
-    for (const v of pecas) porCliente.set(v.clienteId, (porCliente.get(v.clienteId) || 0) + centavos(v.valor));
-    const top = [...porCliente.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, total]) => ({ nome: (clientes.get(id) || {}).nome || '(apagada)', total }));
+    for (const v of pecas) {
+      const c = porCliente.get(v.clienteId) || { total: 0, n: 0 };
+      c.total += centavos(v.valor);
+      c.n += 1;
+      porCliente.set(v.clienteId, c);
+    }
+    const top = [...porCliente.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 6).map(([id, c]) => ({ nome: (clientes.get(id) || {}).nome || '(apagada)', ...c }));
     const estampas = new Map((dados.estampas || []).map((e) => [e.id, e]));
     const farm = new Map();
     for (const v of pecas.filter((x) => x.estampaId)) {
@@ -361,40 +427,105 @@ export function Relatorios({ dados, fretes, carregouDados, agora }) {
     }
     const doMes = (f) => new Date((f.pagamento && f.pagamento.pagoEm) || f.atualizadoEm || f.criadoEm || 0).toISOString().startsWith(mes);
     const pagos = fretes.filter((f) => ['pago', 'etiqueta', 'postado', 'entregue'].includes(f.status) && doMes(f));
-    const freteCobrado = pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0);
-    const online = pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0);
     return {
-      vendas, vendido, recebido, brindes, compradoras: compradoras.size, novas, pecas: pecas.length,
+      vendas, vendido, vendidoAntes, recebido, brindes, compradoras: compradoras.size, novas, pecas: pecas.length,
       ticket: compradoras.size ? Math.round(vendido / compradoras.size) : 0,
       lives: [...porLive.values()].sort((a, b) => b.data.localeCompare(a.data)),
-      top, farm: [...farm.values()].sort((a, b) => b.n - a.n), pagos: pagos.length, freteCobrado, online,
+      top, farm: [...farm.values()].sort((a, b) => b.n - a.n),
+      pagos: pagos.length,
+      freteCobrado: pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0),
+      online: pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0),
     };
   }, [dados, fretes, mes]);
   const [ano, m] = mes.split('-');
-  const nomeMes = `${MESES[Number(m) - 1]} de ${ano}`;
+  const nomeDoMes = MESES[Number(m) - 1];
+  const nomeMes = `${nomeDoMes[0].toUpperCase()}${nomeDoMes.slice(1)} de ${ano}`;
   const atual = mes >= new Date(agora - 3 * 3600e3).toISOString().slice(0, 7);
 
   return (
     <div style={E.pagina}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-        <button style={{ ...S.linkBtn, fontSize: 22 }} onClick={() => andar(-1)} aria-label="Mês anterior">‹</button>
-        <span style={{ fontFamily: display, fontWeight: 600, fontSize: 24, textTransform: 'capitalize' }}>{nomeMes}</span>
-        <button style={{ ...S.linkBtn, fontSize: 22, opacity: atual ? 0.25 : 1 }} disabled={atual} onClick={() => andar(1)} aria-label="Próximo mês">›</button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+        <button style={{ ...E.botaoPequeno, padding: '6px 12px', fontSize: 18 }} onClick={() => andar(-1)} aria-label="Mês anterior">‹</button>
+        <span style={{ fontFamily: display, fontWeight: 600, fontSize: 26, flex: 1, textAlign: 'center' }}>{nomeMes}</span>
+        <button style={{ ...E.botaoPequeno, padding: '6px 12px', fontSize: 18, opacity: atual ? 0.3 : 1 }} disabled={atual} onClick={() => andar(1)} aria-label="Próximo mês">›</button>
       </div>
       {!carregouDados ? (
         <p style={E.subtitulo}>Carregando as vendas…</p>
+      ) : !r.pecas ? (
+        <div style={{ ...cartao, textAlign: 'center', padding: '36px 18px' }}>
+          <p style={S.emptyTitle}>Nenhuma venda em {MESES[Number(m) - 1]}</p>
+          <p style={S.emptyTxt}>As peças lançadas nas lives deste mês aparecem aqui.</p>
+        </div>
       ) : (
         <>
-          <div style={E.grade}>
-            <Numero rotulo="Vendido" valor={brlCentavos(r.vendido)} detalhe={`${plural(r.pecas, 'peça', 'peças')} em ${plural(r.lives.length, 'live', 'lives')}`} />
-            <Numero rotulo="Já pago" valor={brlCentavos(r.recebido)} detalhe={`falta ${brlCentavos(r.vendido - r.recebido)}`} />
-            <Numero rotulo="Clientes que compraram" valor={r.compradoras} detalhe={`${plural(r.novas, 'nova', 'novas')}, gasto médio ${brlCentavos(r.ticket)}`} />
-            <Numero rotulo="Pagos pelo site" valor={brlCentavos(r.online)} detalhe={`${plural(r.pagos, 'pacote', 'pacotes')}, ${brlCentavos(r.freteCobrado)} de frete`} />
-            <Numero rotulo="Brindes dados" valor={brlCentavos(r.brindes)} detalhe="em desconto" />
+          <div style={{ ...cartao, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', background: t.ink, borderColor: t.ink, color: '#FFFEFB' }}>
+            <div style={{ flex: '1 1 220px' }}>
+              <div style={{ fontSize: 14, opacity: 0.75 }}>Vendido no mês</div>
+              <div style={{ fontFamily: display, fontWeight: 600, fontSize: 46, lineHeight: 1.05, color: '#E2BE84' }}>{brlCentavos(r.vendido)}</div>
+              <div style={{ fontSize: 13.5, marginTop: 4, background: '#FFFEFB', display: 'inline-block', padding: '3px 9px', borderRadius: 8 }}>
+                <Variacao atual={r.vendido} anterior={r.vendidoAntes} />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, auto)', gap: '6px 24px', fontSize: 13.5 }}>
+              {[
+                [r.pecas, 'peças'],
+                [r.lives.length, r.lives.length === 1 ? 'live' : 'lives'],
+                [r.compradoras, 'clientes'],
+              ].map(([n, rot]) => (
+                <div key={rot}>
+                  <div style={{ fontFamily: display, fontWeight: 600, fontSize: 30, lineHeight: 1 }}>{n}</div>
+                  <div style={{ opacity: 0.75 }}>{rot}</div>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <h2 style={E.secao}>Lives do mês</h2>
-          {r.lives.length ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
+            <div style={{ ...cartao, display: 'flex', alignItems: 'center', gap: 16 }}>
+              <Anel parte={r.recebido} total={r.vendido} rotulo="Parte já paga" />
+              <div>
+                <div style={{ fontSize: 13.5, color: t.inkSoft }}>Já pago</div>
+                <div style={{ fontFamily: display, fontWeight: 600, fontSize: 26 }}>{brlCentavos(r.recebido)}</div>
+                <div style={{ fontSize: 13, color: r.vendido - r.recebido ? t.amber : t.green }}>falta {brlCentavos(r.vendido - r.recebido)}</div>
+              </div>
+            </div>
+            <div style={cartao}>
+              <div style={{ fontSize: 13.5, color: t.inkSoft }}>Gasto médio por cliente</div>
+              <div style={{ fontFamily: display, fontWeight: 600, fontSize: 26 }}>{brlCentavos(r.ticket)}</div>
+              <div style={{ fontSize: 13, color: t.inkSoft }}>{plural(r.novas, 'cliente nova', 'clientes novas')} no mês</div>
+              <div style={{ fontSize: 13, color: t.inkSoft }}>{r.brindes ? `${brlCentavos(r.brindes)} em brindes` : 'nenhum brinde'}</div>
+            </div>
+            <div style={cartao}>
+              <div style={{ fontSize: 13.5, color: t.inkSoft }}>Pago pelo site</div>
+              <div style={{ fontFamily: display, fontWeight: 600, fontSize: 26 }}>{brlCentavos(r.online)}</div>
+              <div style={{ fontSize: 13, color: t.inkSoft }}>{plural(r.pagos, 'pacote', 'pacotes')}, {brlCentavos(r.freteCobrado)} de frete</div>
+            </div>
+          </div>
+
+          <div style={cartao}>
+            <h2 style={{ ...E.secao, margin: '0 0 4px' }}>Vendas por live</h2>
+            <BarrasDasLives lives={r.lives} />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
+            <div style={cartao}>
+              <h2 style={{ ...E.secao, margin: '0 0 4px' }}>Quem mais comprou</h2>
+              {r.top.map((c, i) => (
+                <BarraHorizontal key={i} nome={`${i + 1}. ${c.nome}`} valor={c.total} max={r.top[0].total} detalhe={`${brlCentavos(c.total)} · ${plural(c.n, 'peça', 'peças')}`} />
+              ))}
+            </div>
+            {r.farm.length > 0 && (
+              <div style={cartao}>
+                <h2 style={{ ...E.secao, margin: '0 0 4px' }}>Farm: estampas vendidas</h2>
+                {r.farm.map((e, i) => (
+                  <BarraHorizontal key={i} nome={e.nome} valor={e.n} max={r.farm[0].n} detalhe={`${plural(e.n, 'peça', 'peças')} · ${brlCentavos(e.total)}`} />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={cartao}>
+            <h2 style={{ ...E.secao, margin: '0 0 4px' }}>Lives do mês</h2>
             <table style={E.tabela}>
               <thead>
                 <tr>
@@ -417,41 +548,10 @@ export function Relatorios({ dados, fretes, carregouDados, agora }) {
                 ))}
               </tbody>
             </table>
-          ) : (
-            <p style={E.subtitulo}>Nenhuma venda neste mês.</p>
-          )}
-
-          {r.top.length > 0 && (
-            <>
-              <h2 style={E.secao}>Quem mais comprou</h2>
-              {r.top.map((c, i) => (
-                <div key={i} style={E.linha}>
-                  <span>{c.nome}</span>
-                  <span>{brlCentavos(c.total)}</span>
-                </div>
-              ))}
-            </>
-          )}
-
-          {r.farm.length > 0 && (
-            <>
-              <h2 style={E.secao}>Farm: estampas vendidas</h2>
-              {r.farm.map((e, i) => (
-                <div key={i} style={E.linha}>
-                  <span>{e.nome}</span>
-                  <span>
-                    {plural(e.n, 'peça', 'peças')} · {brlCentavos(e.total)}
-                  </span>
-                </div>
-              ))}
-            </>
-          )}
-
-          {r.vendas.length > 0 && (
-            <button style={{ ...S.ctaGhost, marginTop: 22 }} onClick={() => baixarCsv(csvVendas(r.vendas, dados.clientes || []), `vendas-${mes}.csv`)}>
+            <button style={{ ...S.ctaGhost, marginTop: 16 }} onClick={() => baixarCsv(csvVendas(r.vendas, dados.clientes || []), `vendas-${mes}.csv`)}>
               Baixar a planilha de {MESES[Number(m) - 1]}
             </button>
-          )}
+          </div>
         </>
       )}
       <div style={{ height: 40 }} />

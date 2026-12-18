@@ -73,8 +73,7 @@ export const SECOES = [
   ] },
   { grupo: 'Loja', soDona: true, itens: [
     { id: 'pagamentos', nome: 'Pagamentos', icone: 'pagamentos', href: '/fretes.html#pagamentos', pagina: 'fretes' },
-    { id: 'fretes', nome: 'Fretes', icone: 'fretes', href: '/fretes.html', pagina: 'fretes' },
-    { id: 'postagens', nome: 'Postagens', icone: 'postagens', href: '/fretes.html#postagens', pagina: 'fretes' },
+    { id: 'fretes', nome: 'Fretes e postagens', icone: 'postagens', href: '/fretes.html', pagina: 'fretes' },
     { id: 'relatorios', nome: 'Relatórios', icone: 'relatorios', href: '/fretes.html#relatorios', pagina: 'fretes' },
   ] },
   { grupo: 'Configurações', soDona: true, itens: [

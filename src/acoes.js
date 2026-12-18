@@ -5,6 +5,7 @@
 import * as Fretes from './fretes.js';
 import * as Cred from './credenciais.js';
 import * as Perfis from './perfis.js';
+import * as LoginCliente from './login-cliente.js';
 import { ErroNegocio, lerConfig, normalizarConfig } from './dados.js';
 import { mudancasEmJson } from './banco-d1.js';
 
@@ -50,7 +51,11 @@ const acoes = {
   gerarEtiqueta: (ctx, _u, d) => Fretes.gerarEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId'), { confirmarDiferenca: !!(d && d.confirmarDiferenca) }),
   urlEtiqueta: (ctx, _u, d) => Fretes.urlEtiqueta(ctx, exigirTexto(d && d.freteId, 'freteId')),
   atualizarFrete: (ctx, _u, d) => Fretes.atualizarAgora(ctx, exigirTexto(d && d.freteId, 'freteId')),
-  perfilCliente: (ctx, _u, d) => Perfis.lerPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
+  perfilCliente: async (ctx, _u, d) => {
+    const id = exigirTexto(d && d.clienteId, 'clienteId');
+    return { ...(await Perfis.lerPerfil(ctx, id)), temSenha: await LoginCliente.temSenha(ctx, id) };
+  },
+  zerarSenhaCliente: (ctx, _u, d) => LoginCliente.zerarSenha(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
   salvarPerfilCliente: (ctx, _u, d) => Perfis.salvarPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId'), (d && d.perfil) || {}),
   importarClientes: async (ctx) => {
     // algumas rodadas por chamada (cada uma processa um pedaço); o resto fica para a próxima chamada ou para a rotina
