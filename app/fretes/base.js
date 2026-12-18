@@ -133,7 +133,7 @@ export const S = {
   chipStatus: { display: 'inline-block', marginTop: 8, fontSize: 12, padding: '3px 9px', borderRadius: 20 },
   alertaLinha: { marginTop: 10, background: t.roseSoft, color: t.rose, fontSize: 13, lineHeight: 1.4, padding: '8px 10px', borderRadius: 8 },
 
-  dock: { position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)', width: '100%', maxWidth: 480, padding: '12px 20px 20px', background: `linear-gradient(to top, ${t.bg} 62%, rgba(250,245,243,0))`, zIndex: 20 },
+  dock: { position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)', width: '100%', maxWidth: 480, padding: '12px 20px 20px', background: `linear-gradient(to top, ${t.bg} 62%, rgba(251,248,241,0))`, zIndex: 20 },
   cta: { width: '100%', background: t.rose, color: '#fff', border: 'none', borderRadius: 10, padding: '15px 16px', fontSize: 16, fontWeight: 500, fontFamily: 'inherit', cursor: 'pointer', display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box' },
   ctaGhost: { width: '100%', background: 'none', color: t.inkSoft, border: `1px solid ${t.line}`, borderRadius: 10, padding: '13px 16px', fontSize: 15, marginTop: 10, fontFamily: 'inherit', cursor: 'pointer', display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box' },
   ctaVerde: { width: '100%', background: t.green, color: '#fff', border: 'none', borderRadius: 10, padding: '15px 16px', fontSize: 16, fontWeight: 500, fontFamily: 'inherit', cursor: 'pointer', display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box' },
@@ -151,7 +151,7 @@ export const S = {
   segOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
   dica: { background: t.surface, border: `1px solid ${t.line}`, borderRadius: 20, padding: '6px 11px', fontSize: 13, color: t.inkSoft, fontFamily: 'inherit', cursor: 'pointer' },
 
-  overlay: { position: 'fixed', inset: 0, background: 'rgba(43,28,40,0.42)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 50 },
+  overlay: { position: 'fixed', inset: 0, background: 'rgba(69,46,16,0.42)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 50 },
   sheet: { width: '100%', maxWidth: 480, background: t.bg, borderRadius: '16px 16px 0 0', maxHeight: '92vh', display: 'flex', flexDirection: 'column' },
   sheetHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px 10px' },
   sheetTitle: { fontFamily: display, fontWeight: 600, fontSize: 23, color: t.ink },

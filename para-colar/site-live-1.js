@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8891101190c30eba",
+    etag: "f8d2079ba4746177",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -822,6 +822,15 @@ export default {
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
+    // título da seção no computador (lá o cabeçalho com abas dá lugar ao menu da esquerda)
+    tituloPagina: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 38,
+      lineHeight: 1.1,
+      color: t.ink,
+      margin: "0 20px 4px",
+    },
     brand: {
       fontFamily: display,
       fontWeight: 600,
@@ -1018,7 +1027,7 @@ export default {
       width: "100%",
       maxWidth: 480,
       padding: "12px 20px 20px",
-      background: \`linear-gradient(to top, \${t.bg} 62%, rgba(250,245,243,0))\`,
+      background: \`linear-gradient(to top, \${t.bg} 62%, rgba(251,248,241,0))\`,
     },
     cta: {
       width: "100%",
@@ -1214,7 +1223,7 @@ export default {
     overlay: {
       position: "fixed",
       inset: 0,
-      background: "rgba(43,28,40,0.42)",
+      background: "rgba(69,46,16,0.42)",
       display: "flex",
       alignItems: "flex-end",
       justifyContent: "center",
@@ -1341,6 +1350,42 @@ export default {
     const d = /* @__PURE__ */ new Date();
     return \`\${d.getFullYear()}-\${String(d.getMonth() + 1).padStart(2, "0")}-\${String(d.getDate()).padStart(2, "0")}\`;
   };
+  var shiftKey = (key, days) => {
+    const [y, m, d] = key.split("-").map(Number);
+    const dt = new Date(y, m - 1, d + days);
+    return \`\${dt.getFullYear()}-\${String(dt.getMonth() + 1).padStart(2, "0")}-\${String(dt.getDate()).padStart(2, "0")}\`;
+  };
+  var dateLabel = (key) => {
+    const [y, m, d] = key.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    const s = dt.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  var parseMoney = (s) => {
+    const clean = String(s)
+      .replace(/[^\\d,.-]/g, "")
+      .replace(/\\./g, "")
+      .replace(",", ".");
+    const n = parseFloat(clean);
+    return isNaN(n) ? 0 : n;
+  };
+  var ABERTURA_PADRAO = \`Bom dia gata🌸
+Tudo bem ?
+Gratidão pela compra 🙏🏼
+Que Deus em sua infinita bondade, te abençoe sempre .
+A live foi incrível e você arrasou nas escolhas , gratidão por sua presença.
+Arrase muito com suas peças ✨
+Segue abaixo peças e valores referente a compra na live {data} ♻️\`;
+  var FECHAMENTO_PADRAO = \`PIX BRECHÓ
+Tipo de Chave: Telefone
+➡️ Chave: 47 99791-9934
+➡️ Banco: Stone
+➡️ Simone Dutra dos Reis
+
+*Lembrete*
+Você tem a opção de pagar em cartão de crédito à vista ou parcelado , em até *3*x sem acréscimo , compras acima de $120,00 .
+Acima de 3 parcelas - acréscimo da operadora ( varia pela quantidade de parcela ) .
+
 `,
   },
 };

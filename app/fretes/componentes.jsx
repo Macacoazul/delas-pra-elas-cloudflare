@@ -4,8 +4,8 @@ import { S, t } from './base.js';
 /* Janela que sobe de baixo, igual às do app da live. */
 export function Folha({ titulo, onClose, children }) {
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{titulo}</span>
           <button style={S.linkBtn} onClick={onClose}>

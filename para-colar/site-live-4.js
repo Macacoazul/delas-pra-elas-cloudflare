@@ -12,124 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8891101190c30eba",
+    etag: "f8d2079ba4746177",
     parte: 4,
     de: 4,
-    corpo: `    const [qtd, setQtd] = useState(() =>
-      Object.fromEntries(
-        TAMANHOS2.map((x) => [x, editando && estampa.qtd && estampa.qtd[x] ? String(estampa.qtd[x]) : ""]),
-      ),
-    );
-    const [erro, setErro] = useState("");
-    const [salvando, setSalvando] = useState(false);
-    const [confirmar, setConfirmar] = useState(false);
-    const salvar = async () => {
-      if (!nome.trim()) return setErro("Falta o nome da estampa.");
-      if (parseMoney(valor) <= 0) return setErro("Falta o valor da estampa.");
-      const q = {};
-      for (const x of TAMANHOS2) {
-        const n = qtd[x] === "" ? 0 : Number(qtd[x]);
-        if (!Number.isInteger(n) || n < 0 || n > 9999) return setErro(\`Quantidade do \${x} inválida.\`);
-        if (n > 0) q[x] = n;
-      }
-      if (!Object.keys(q).length && !editando) return setErro("Coloque a quantidade de pelo menos um tamanho.");
-      setSalvando(true);
-      await onSave({
-        id: editando ? estampa.id : void 0,
-        nome: nome.trim(),
-        codigo: codigo.trim(),
-        valor: parseMoney(valor),
-        qtd: q,
-        criadaEm: editando ? estampa.criadaEm : void 0,
-      });
-      setSalvando(false);
-    };
-    return h(
-      "div",
-      { style: S.overlay, onClick: onClose },
-      h(
-        "div",
-        {
-          style: S.sheet,
-          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-label": editando ? "Editar estampa" : "Cadastrar estampa",
-        },
-        h(
-          "div",
-          { style: S.sheetHead },
-          h("span", { style: S.sheetTitle }, editando ? "Editar estampa" : "Cadastrar estampa"),
-          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h(
-          "div",
-          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
-          h("label", { style: S.label, htmlFor: "est-nome" }, "Nome da estampa"),
-          h("input", {
-            id: "est-nome",
-            style: S.input,
-            value: nome,
-            onChange: (e) => setNome(e.target.value),
-            placeholder: "Ex.: Caixa d'água",
-          }),
-          h(
-            "div",
-            { style: { display: "flex", gap: 10 } },
-            h(
-              "div",
-              { style: { flex: 1 } },
-              h("label", { style: S.label, htmlFor: "est-cod" }, "Código (opcional)"),
-              h("input", {
-                id: "est-cod",
-                style: S.input,
-                value: codigo,
-                onChange: (e) => setCodigo(e.target.value),
-                placeholder: "Ex.: 120",
-              }),
-            ),
-            h(
-              "div",
-              { style: { flex: 1 } },
-              h("label", { style: S.label, htmlFor: "est-valor" }, "Valor (R$)"),
-              h("input", {
-                id: "est-valor",
-                style: S.input,
-                inputMode: "decimal",
-                value: valor,
-                onChange: (e) => setValor(e.target.value),
-                placeholder: "0,00",
-              }),
-            ),
-          ),
-          h("label", { style: S.label }, "Quantidade de cada tamanho"),
-          h(
-            "div",
-            { style: st2.grade },
-            TAMANHOS2.map((x) =>
-              h(
-                "div",
-                { key: x, style: { textAlign: "center" } },
-                h("div", { style: { fontSize: 13, fontWeight: 600, color: t.inkSoft, marginBottom: 4 } }, x),
-                h("input", {
-                  style: st2.qtdIn,
-                  inputMode: "numeric",
-                  "aria-label": \`Quantidade \${x}\`,
-                  value: qtd[x],
-                  onChange: (e) => setQtd({ ...qtd, [x]: e.target.value.replace(/\\D/g, "").slice(0, 4) }),
-                  placeholder: "0",
-                }),
-              ),
-            ),
-          ),
-          editando &&
-            estampa.vendido > 0 &&
-            h(
-              "p",
-              { style: { ...S.notaPequena, marginTop: 10 } },
-              "Já ",
-              estampa.vendido === 1 ? "saiu 1 peça" : \`saíram \${estampa.vendido} peças\`,
-              ". A quantidade é o total que você tinha; o que resta é calculado sozinho.",
-            ),
+    corpo: `            ),
           erro && h("p", { style: S.erro }, erro),
           h(
             "button",
@@ -176,10 +62,11 @@ export default {
     };
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
         {
+          class: "painel-folha",
           style: S.sheet,
           onClick: (e) => e.stopPropagation(),
           role: "dialog",
@@ -234,10 +121,11 @@ export default {
   function Folha({ titulo, aoFechar, rotuloFechar = "Fechar", children }) {
     return h(
       "div",
-      { style: S.overlay, onClick: aoFechar },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: aoFechar },
       h(
         "div",
         {
+          class: "painel-folha",
           style: S.sheet,
           onClick: (e) => e.stopPropagation(),
           role: "dialog",
@@ -705,7 +593,150 @@ export default {
     );
   }
 
+  // app/moldura.jsx
+  var TELA_GRANDE = "(min-width: 960px)";
+  function useTelaGrande() {
+    const consulta = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(TELA_GRANDE) : null;
+    const [grande, setGrande] = useState(() => !!(consulta && consulta.matches));
+    useEffect(() => {
+      if (!consulta) return void 0;
+      const ouvir = () => setGrande(consulta.matches);
+      consulta.addEventListener("change", ouvir);
+      return () => consulta.removeEventListener("change", ouvir);
+    }, []);
+    return grande;
+  }
+  var PETALA = "M0 -8C-6 -18 -26 -24 -24 -44C-22 -60 -5 -62 0 -50C5 -62 22 -60 24 -44C26 -24 6 -18 0 -8Z";
+  function FlorDaMarca({ tamanho = 34 }) {
+    return h(
+      "svg",
+      { viewBox: "-64 -64 128 128", width: tamanho, height: tamanho, "aria-hidden": "true", class: "painel-flor" },
+      [0, 45, 90, 135, 180, 225, 270, 315].map((a) => h("path", { key: a, d: PETALA, transform: \`rotate(\${a})\` })),
+      h("circle", { r: "8", class: "miolo" }),
+      h("circle", { r: "4", class: "centro" }),
+    );
+  }
+  var ICONES = {
+    live: "M4 6h16M4 12h16M4 18h10",
+    farm: "M8 3h8l4 4-3 3v11H7V10L4 7z",
+    calendario: "M4 6h16v14H4zM4 10h16M9 3v5M15 3v5",
+    clientes: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3",
+    fretes: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9",
+    ajustes:
+      "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M8 12a2 2 0 1 0 4 0 2 2 0 0 0-4 0M16 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0",
+    conexoes: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+    central: "M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8zM9 8V6.5a3 3 0 0 1 6 0V8",
+    conta: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
+    sair: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
+  };
+  function Icone({ nome }) {
+    return h(
+      "svg",
+      { viewBox: "0 0 24 24", "aria-hidden": "true", class: "painel-icone" },
+      h("path", { d: ICONES[nome] }),
+    );
+  }
+  var SECOES = [
+    {
+      grupo: "Live",
+      itens: [
+        { id: "hoje", nome: "Live", icone: "live", href: "/#live", pagina: "app" },
+        { id: "farm", nome: "Farm", icone: "farm", href: "/#farm", pagina: "app" },
+        { id: "calendario", nome: "Calendário", icone: "calendario", href: "/#calendario", pagina: "app" },
+        { id: "clientes", nome: "Clientes", icone: "clientes", href: "/#clientes", pagina: "app" },
+      ],
+    },
+    {
+      grupo: "Loja",
+      soDona: true,
+      itens: [
+        { id: "fretes", nome: "Fretes", icone: "fretes", href: "/fretes.html", pagina: "fretes" },
+        { id: "ajustes", nome: "Ajustes", icone: "ajustes", href: "/fretes.html#ajustes", pagina: "fretes" },
+        { id: "conexoes", nome: "Conexões", icone: "conexoes", href: "/fretes.html#conexoes", pagina: "fretes" },
+      ],
+    },
+  ];
+  function Moldura({ pagina, ativo, usuario, avisos = {}, aoNavegar, aoConta, children }) {
+    const dona = usuario && usuario.papel === "dono";
+    const grande = useTelaGrande();
+    const clicar = (item) => (e) => {
+      if (item.pagina !== pagina || !aoNavegar) return;
+      e.preventDefault();
+      aoNavegar(item.id);
+    };
+    return h(
+      "div",
+      { class: "painel" },
+      grande &&
+        h(
+          "aside",
+          { class: "painel-lateral", "aria-label": "Menu do painel" },
+          h(
+            "a",
+            { class: "painel-marca", href: "/#live" },
+            h(FlorDaMarca, null),
+            h("span", null, "Delas para Elas", h("small", null, "brechó & outlet")),
+          ),
+          h(
+            "nav",
+            null,
+            SECOES.filter((g) => !g.soDona || dona).map((g) =>
+              h(
+                "div",
+                { key: g.grupo, class: "painel-grupo" },
+                h("p", { class: "painel-grupo-nome" }, g.grupo),
+                g.itens.map((item) =>
+                  h(
+                    "a",
+                    {
+                      key: item.id,
+                      href: item.href,
+                      class: "painel-item",
+                      "aria-current": ativo === item.id ? "page" : void 0,
+                      onClick: clicar(item),
+                    },
+                    h(Icone, { nome: item.icone }),
+                    h("span", null, item.nome),
+                    avisos[item.id] > 0 && h("b", { class: "painel-aviso" }, avisos[item.id]),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              "a",
+              { class: "painel-item painel-central", href: "/minha-central", target: "_blank", rel: "noopener" },
+              h(Icone, { nome: "central" }),
+              h("span", null, "Área das clientes"),
+            ),
+          ),
+          usuario &&
+            h(
+              "div",
+              { class: "painel-quem" },
+              h("p", null, h("strong", null, dona ? "Dona" : "Equipe"), h("span", null, usuario.email)),
+              aoConta
+                ? h(
+                    "button",
+                    { type: "button", class: "painel-item", onClick: aoConta },
+                    h(Icone, { nome: "conta" }),
+                    h("span", null, "Minha conta"),
+                  )
+                : h(
+                    "a",
+                    { class: "painel-item", href: "/#conta" },
+                    h(Icone, { nome: "conta" }),
+                    h("span", null, "Minha conta"),
+                  ),
+            ),
+        ),
+      h("div", { class: "painel-conteudo" }, children),
+    );
+  }
+
   // app/app.jsx
+  var ABA_DO_ENDERECO = { "#live": "hoje", "#farm": "farm", "#calendario": "calendario", "#clientes": "clientes" };
+  var ENDERECO_DA_ABA = { hoje: "#live", farm: "#farm", calendario: "#calendario", clientes: "#clientes" };
+  var TITULO_DA_ABA = { hoje: "Live", farm: "Farm", calendario: "Calendário", clientes: "Clientes" };
   var alteracoes = (n) => \`\${n} \${n === 1 ? "alteração guardada" : "alterações guardadas"}\`;
   function FaixaDeConexao({ conexao, pendentes }) {
     if (conexao === "ok" && !pendentes) return null;
@@ -751,7 +782,12 @@ export default {
   }
   function App({ cliente }) {
     const estado = useEstado(cliente);
-    const [tab, setTab] = useState("hoje");
+    const [tab, setTabBruta] = useState(() => ABA_DO_ENDERECO[location.hash] || "hoje");
+    const setTab = (t2) => {
+      setTabBruta(t2);
+      if (ENDERECO_DA_ABA[t2] && location.hash !== ENDERECO_DA_ABA[t2])
+        history.replaceState(null, "", ENDERECO_DA_ABA[t2]);
+    };
     const [dia, setDia] = useState(todayKey());
     const [sheet, setSheet] = useState(null);
     const [backup, setBackup] = useState(null);
@@ -760,7 +796,7 @@ export default {
     const [encerrar, setEncerrar] = useState(false);
     const [brinde, setBrinde] = useState(null);
     const [buscaLive, setBuscaLive] = useState("");
-    const [conta, setConta] = useState(null);
+    const [conta, setConta] = useState(() => (location.hash === "#conta" ? "menu" : null));
     const [toast, setToast] = useState("");
     const relogioDoAviso = useRef(null);
     const flash = (texto2) => {
@@ -1093,243 +1129,251 @@ export default {
       );
     }
     return h(
-      "div",
-      { style: S.screen },
+      Moldura,
+      { pagina: "app", ativo: tab, usuario: estado.usuario, aoNavegar: setTab, aoConta: () => setConta("menu") },
       h(
         "div",
-        { style: S.frame },
+        { style: S.screen },
         h(
-          "header",
-          { style: S.header },
+          "div",
+          { class: "painel-pagina", style: S.frame },
+          h("h1", { class: "so-computador", style: S.tituloPagina }, TITULO_DA_ABA[tab]),
           h(
-            "div",
-            { style: S.brandRow },
-            h("span", { style: S.brand }, "Delas para Elas"),
-            h("button", { style: S.linkBtn, onClick: () => setConta("menu") }, "Conta"),
-          ),
-          h(
-            "div",
-            { style: S.tabs },
+            "header",
+            { class: "so-celular", style: S.header },
             h(
-              "button",
-              {
-                style: { ...S.tab, ...(tab === "hoje" ? S.tabOn : {}) },
-                onClick: () => setTab("hoje"),
-              },
-              "Live",
+              "div",
+              { style: S.brandRow },
+              h("span", { style: S.brand }, "Delas para Elas"),
+              h("button", { style: S.linkBtn, onClick: () => setConta("menu") }, "Conta"),
             ),
             h(
-              "button",
-              { style: { ...S.tab, ...(tab === "farm" ? S.tabOn : {}) }, onClick: () => setTab("farm") },
-              "Farm",
-            ),
-            h(
-              "button",
-              {
-                style: { ...S.tab, ...(tab === "calendario" ? S.tabOn : {}) },
-                onClick: () => setTab("calendario"),
-              },
-              "Calendário",
-            ),
-            h(
-              "button",
-              {
-                style: { ...S.tab, ...(tab === "clientes" ? S.tabOn : {}) },
-                onClick: () => setTab("clientes"),
-              },
-              "Clientes",
-            ),
-            estado.usuario &&
-              estado.usuario.papel === "dono" &&
-              h("a", { style: { ...S.tab, textDecoration: "none" }, href: "/fretes.html" }, "Fretes"),
-          ),
-        ),
-        h(FaixaDeConexao, { conexao: estado.conexao, pendentes: estado.pendentes }),
-        tab === "hoje"
-          ? h(
-              Fragment,
-              null,
+              "div",
+              { style: S.tabs },
               h(
-                "div",
-                { style: S.dateRow },
+                "button",
+                {
+                  style: { ...S.tab, ...(tab === "hoje" ? S.tabOn : {}) },
+                  onClick: () => setTab("hoje"),
+                },
+                "Live",
+              ),
+              h(
+                "button",
+                { style: { ...S.tab, ...(tab === "farm" ? S.tabOn : {}) }, onClick: () => setTab("farm") },
+                "Farm",
+              ),
+              h(
+                "button",
+                {
+                  style: { ...S.tab, ...(tab === "calendario" ? S.tabOn : {}) },
+                  onClick: () => setTab("calendario"),
+                },
+                "Calendário",
+              ),
+              h(
+                "button",
+                {
+                  style: { ...S.tab, ...(tab === "clientes" ? S.tabOn : {}) },
+                  onClick: () => setTab("clientes"),
+                },
+                "Clientes",
+              ),
+              estado.usuario &&
+                estado.usuario.papel === "dono" &&
+                h("a", { style: { ...S.tab, textDecoration: "none" }, href: "/fretes.html" }, "Fretes"),
+            ),
+          ),
+          h(FaixaDeConexao, { conexao: estado.conexao, pendentes: estado.pendentes }),
+          tab === "hoje"
+            ? h(
+                Fragment,
+                null,
                 h(
-                  "button",
-                  { style: S.arrow, onClick: () => setDia(shiftKey(dia, -1)), "aria-label": "Dia anterior" },
-                  "‹",
+                  "div",
+                  { style: S.dateRow },
+                  h(
+                    "button",
+                    { style: S.arrow, onClick: () => setDia(shiftKey(dia, -1)), "aria-label": "Dia anterior" },
+                    "‹",
+                  ),
+                  h(
+                    "div",
+                    { style: { textAlign: "center" } },
+                    h("button", { style: S.dateTxt, onClick: () => setTab("calendario") }, dateLabel(dia)),
+                    dia !== todayKey() &&
+                      h("button", { style: S.todayBtn, onClick: () => setDia(todayKey()) }, "voltar para hoje"),
+                  ),
+                  h(
+                    "button",
+                    {
+                      style: { ...S.arrow, opacity: dia >= todayKey() ? 0.25 : 1 },
+                      disabled: dia >= todayKey(),
+                      onClick: () => setDia(shiftKey(dia, 1)),
+                      "aria-label": "Próximo dia",
+                    },
+                    "›",
+                  ),
+                ),
+                h(Resumo, { r: resumo }),
+                h(
+                  "main",
+                  { style: S.list },
+                  grupos.length === 0
+                    ? h(
+                        "div",
+                        { style: S.empty },
+                        h("p", { style: S.emptyTitle }, "Nenhuma peça lançada neste dia."),
+                        h(
+                          "p",
+                          { style: S.emptyTxt },
+                          "Toque em ",
+                          h("strong", null, "Lançar peça"),
+                          " assim que a primeira venda sair.",
+                        ),
+                      )
+                    : h(
+                        Fragment,
+                        null,
+                        grupos.length > 4 &&
+                          h("input", {
+                            style: { ...S.input, marginBottom: 12 },
+                            value: buscaLive,
+                            onChange: (e) => setBuscaLive(e.target.value),
+                            placeholder: \`Buscar entre as \${grupos.length} clientes do dia\`,
+                            "aria-label": "Buscar cliente na live",
+                          }),
+                        gruposVisiveis.length === 0 &&
+                          h("p", { style: S.notaPequena }, "Nenhuma cliente com esse nome neste dia."),
+                        gruposVisiveis.map((g) =>
+                          h(GrupoCliente, {
+                            key: g.cliente?.id || "x",
+                            g,
+                            dia,
+                            onToggle: togglePago,
+                            onEdit: (v) => setSheet({ mode: "edit", venda: v }),
+                            onExportar: () => exportarCliente(g),
+                            onBrinde: (venda) => setBrinde({ g, venda }),
+                          }),
+                        ),
+                      ),
+                  grupos.length > 0 &&
+                    h(
+                      Fragment,
+                      null,
+                      h(
+                        "button",
+                        { style: { ...S.ctaSecundario, marginTop: 8 }, onClick: () => setEncerrar(true) },
+                        "Encerrar a live",
+                      ),
+                      h("button", { style: S.ctaGhost, onClick: exportarDia }, "Exportar relatório do dia"),
+                    ),
+                  h("div", { style: { height: 96 } }),
                 ),
                 h(
                   "div",
-                  { style: { textAlign: "center" } },
-                  h("button", { style: S.dateTxt, onClick: () => setTab("calendario") }, dateLabel(dia)),
-                  dia !== todayKey() &&
-                    h("button", { style: S.todayBtn, onClick: () => setDia(todayKey()) }, "voltar para hoje"),
+                  { class: "painel-doca", style: S.dock },
+                  h("button", { style: S.cta, onClick: () => setSheet({ mode: "new" }) }, "Lançar peça"),
                 ),
-                h(
-                  "button",
-                  {
-                    style: { ...S.arrow, opacity: dia >= todayKey() ? 0.25 : 1 },
-                    disabled: dia >= todayKey(),
-                    onClick: () => setDia(shiftKey(dia, 1)),
-                    "aria-label": "Próximo dia",
-                  },
-                  "›",
-                ),
-              ),
-              h(Resumo, { r: resumo }),
-              h(
-                "main",
-                { style: S.list },
-                grupos.length === 0
-                  ? h(
-                      "div",
-                      { style: S.empty },
-                      h("p", { style: S.emptyTitle }, "Nenhuma peça lançada neste dia."),
-                      h(
-                        "p",
-                        { style: S.emptyTxt },
-                        "Toque em ",
-                        h("strong", null, "Lançar peça"),
-                        " assim que a primeira venda sair.",
-                      ),
-                    )
-                  : h(
-                      Fragment,
-                      null,
-                      grupos.length > 4 &&
-                        h("input", {
-                          style: { ...S.input, marginBottom: 12 },
-                          value: buscaLive,
-                          onChange: (e) => setBuscaLive(e.target.value),
-                          placeholder: \`Buscar entre as \${grupos.length} clientes do dia\`,
-                          "aria-label": "Buscar cliente na live",
-                        }),
-                      gruposVisiveis.length === 0 &&
-                        h("p", { style: S.notaPequena }, "Nenhuma cliente com esse nome neste dia."),
-                      gruposVisiveis.map((g) =>
-                        h(GrupoCliente, {
-                          key: g.cliente?.id || "x",
-                          g,
-                          dia,
-                          onToggle: togglePago,
-                          onEdit: (v) => setSheet({ mode: "edit", venda: v }),
-                          onExportar: () => exportarCliente(g),
-                          onBrinde: (venda) => setBrinde({ g, venda }),
-                        }),
-                      ),
-                    ),
-                grupos.length > 0 &&
-                  h(
-                    Fragment,
-                    null,
-                    h(
-                      "button",
-                      { style: { ...S.ctaSecundario, marginTop: 8 }, onClick: () => setEncerrar(true) },
-                      "Encerrar a live",
-                    ),
-                    h("button", { style: S.ctaGhost, onClick: exportarDia }, "Exportar relatório do dia"),
-                  ),
-                h("div", { style: { height: 96 } }),
-              ),
-              h(
-                "div",
-                { style: S.dock },
-                h("button", { style: S.cta, onClick: () => setSheet({ mode: "new" }) }, "Lançar peça"),
-              ),
-            )
-          : tab === "farm"
-            ? h(Farm, {
-                estampas: data.estampas || [],
-                vendas: data.vendas,
-                clientes: data.clientes,
-                onSalvar: salvarEstampa,
-                onExcluir: excluirEstampa,
-                onVender: venderEstampa,
-                onFlash: flash,
-              })
-            : tab === "calendario"
-              ? h(Calendario, {
-                  data,
-                  dia,
-                  onEscolher: (d) => {
-                    setDia(d);
-                    setTab("hoje");
-                  },
-                })
-              : h(Clientes, {
-                  data,
-                  dia,
-                  onSave: salvarCliente,
+              )
+            : tab === "farm"
+              ? h(Farm, {
+                  estampas: data.estampas || [],
+                  vendas: data.vendas,
+                  clientes: data.clientes,
+                  onSalvar: salvarEstampa,
+                  onExcluir: excluirEstampa,
+                  onVender: venderEstampa,
                   onFlash: flash,
-                  onExport: () => setBackup(JSON.stringify(data, null, 2)),
-                  onExportTudo: exportarTudo,
-                  onMesclar: mesclarClientes,
-                  onEditarMensagem: () => setMsg(true),
-                  perfis: estado.usuario && estado.usuario.papel === "dono" ? cliente.perfis : null,
-                }),
+                })
+              : tab === "calendario"
+                ? h(Calendario, {
+                    data,
+                    dia,
+                    onEscolher: (d) => {
+                      setDia(d);
+                      setTab("hoje");
+                    },
+                  })
+                : h(Clientes, {
+                    data,
+                    dia,
+                    onSave: salvarCliente,
+                    onFlash: flash,
+                    onExport: () => setBackup(JSON.stringify(data, null, 2)),
+                    onExportTudo: exportarTudo,
+                    onMesclar: mesclarClientes,
+                    onEditarMensagem: () => setMsg(true),
+                    perfis: estado.usuario && estado.usuario.papel === "dono" ? cliente.perfis : null,
+                  }),
+        ),
+        sheet &&
+          h(SheetVenda, {
+            mode: sheet.mode,
+            venda: sheet.venda,
+            clientes: data.clientes,
+            vendasDoDia,
+            onClose: () => setSheet(null),
+            onSave: salvarVenda,
+            onDelete: excluirVenda,
+            onPassar: passarFila,
+            onFlash: flash,
+            carregarFoto,
+          }),
+        exportar && h(SheetExport, { dados: exportar, onClose: () => setExportar(null), onFlash: flash }),
+        msg &&
+          h(SheetMensagem, {
+            config: data.config || CONFIG_PADRAO,
+            onClose: () => setMsg(false),
+            onFlash: flash,
+            onSave: salvarConfig,
+          }),
+        brinde &&
+          h(SheetBrinde, {
+            cliente: brinde.g.cliente,
+            brinde: brinde.venda,
+            onClose: () => setBrinde(null),
+            onSalvar: (dados) => salvarBrinde(brinde.g, dados, brinde.venda),
+            onTirar: () => tirarBrinde(brinde.venda),
+          }),
+        encerrar &&
+          h(SheetEncerrar, {
+            grupos,
+            dia,
+            config: data.config,
+            onMarcarPago: marcarPagas,
+            onExportarDia: () => {
+              setEncerrar(false);
+              exportarDia();
+            },
+            onClose: () => setEncerrar(false),
+            onFlash: flash,
+          }),
+        backup && h(SheetBackup, { texto: backup, onClose: () => setBackup(null), onFlash: flash }),
+        conta === "menu" &&
+          h(SheetConta, {
+            usuario: estado.usuario,
+            pendentes: estado.pendentes,
+            aoFechar: () => setConta(null),
+            aoAbrir: setConta,
+            aoSair: async () => {
+              await cliente.sair();
+              history.replaceState(null, "", "/");
+            },
+          }),
+        conta === "senha" &&
+          h(SheetTrocarSenha, { aoFechar: () => setConta(null), aoTrocar: cliente.trocarSenha, aoAvisar: flash }),
+        conta === "equipe" &&
+          h(SheetEquipe, {
+            aoFechar: () => setConta(null),
+            equipe: cliente.equipe,
+            meuEmail: estado.usuario.email,
+            aoAvisar: flash,
+          }),
+        conta === "restaurar" &&
+          h(SheetRestaurar, { aoFechar: () => setConta(null), aoImportar: cliente.importarBackup, aoAvisar: flash }),
+        toast && h("div", { style: S.toast }, toast),
       ),
-      sheet &&
-        h(SheetVenda, {
-          mode: sheet.mode,
-          venda: sheet.venda,
-          clientes: data.clientes,
-          vendasDoDia,
-          onClose: () => setSheet(null),
-          onSave: salvarVenda,
-          onDelete: excluirVenda,
-          onPassar: passarFila,
-          onFlash: flash,
-          carregarFoto,
-        }),
-      exportar && h(SheetExport, { dados: exportar, onClose: () => setExportar(null), onFlash: flash }),
-      msg &&
-        h(SheetMensagem, {
-          config: data.config || CONFIG_PADRAO,
-          onClose: () => setMsg(false),
-          onFlash: flash,
-          onSave: salvarConfig,
-        }),
-      brinde &&
-        h(SheetBrinde, {
-          cliente: brinde.g.cliente,
-          brinde: brinde.venda,
-          onClose: () => setBrinde(null),
-          onSalvar: (dados) => salvarBrinde(brinde.g, dados, brinde.venda),
-          onTirar: () => tirarBrinde(brinde.venda),
-        }),
-      encerrar &&
-        h(SheetEncerrar, {
-          grupos,
-          dia,
-          config: data.config,
-          onMarcarPago: marcarPagas,
-          onExportarDia: () => {
-            setEncerrar(false);
-            exportarDia();
-          },
-          onClose: () => setEncerrar(false),
-          onFlash: flash,
-        }),
-      backup && h(SheetBackup, { texto: backup, onClose: () => setBackup(null), onFlash: flash }),
-      conta === "menu" &&
-        h(SheetConta, {
-          usuario: estado.usuario,
-          pendentes: estado.pendentes,
-          aoFechar: () => setConta(null),
-          aoAbrir: setConta,
-          aoSair: cliente.sair,
-        }),
-      conta === "senha" &&
-        h(SheetTrocarSenha, { aoFechar: () => setConta(null), aoTrocar: cliente.trocarSenha, aoAvisar: flash }),
-      conta === "equipe" &&
-        h(SheetEquipe, {
-          aoFechar: () => setConta(null),
-          equipe: cliente.equipe,
-          meuEmail: estado.usuario.email,
-          aoAvisar: flash,
-        }),
-      conta === "restaurar" &&
-        h(SheetRestaurar, { aoFechar: () => setConta(null), aoImportar: cliente.importarBackup, aoAvisar: flash }),
-      toast && h("div", { style: S.toast }, toast),
     );
   }
   async function abrir() {

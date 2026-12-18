@@ -168,7 +168,7 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
         <div style={{ height: 96 }} />
       </main>
 
-      <div style={S.dock}>
+      <div class="painel-doca" style={S.dock}>
         <button
           style={S.cta}
           onClick={() => setForm({ nome: '', whatsapp: '', preExistente: true })}
@@ -216,8 +216,8 @@ function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar 
 
   if (mesclando) {
     return (
-      <div style={S.overlay} onClick={onClose}>
-        <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
+      <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+        <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()}>
           <div style={S.sheetHead}>
             <span style={S.sheetTitle}>Juntar cadastros</span>
             <button style={S.linkBtn} onClick={() => setMesclando(false)}>
@@ -282,8 +282,8 @@ function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar 
   }
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{editando ? 'Editar cliente' : 'Cadastrar cliente'}</span>
           <button style={S.linkBtn} onClick={onClose}>

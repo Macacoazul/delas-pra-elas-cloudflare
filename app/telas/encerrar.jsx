@@ -53,8 +53,8 @@ function SheetEncerrar({ grupos, dia, config, onMarcarPago, onExportarDia, onClo
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Encerrar a live">
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Encerrar a live">
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>Live de {dataCurta(dia)}</span>
           <button style={S.linkBtn} onClick={onClose}>

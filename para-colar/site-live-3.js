@@ -12,91 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8891101190c30eba",
+    etag: "f8d2079ba4746177",
     parte: 3,
     de: 4,
-    corpo: `              style: { ...S.segBtn, ...(escopo === "dia" ? S.segOnEscopo : {}) },
-              onClick: () => setEscopo("dia"),
-            },
-            "Do dia",
-          ),
-          h(
-            "button",
-            {
-              style: { ...S.segBtn, ...(escopo === "sempre" ? S.segOnEscopo : {}) },
-              onClick: () => setEscopo("sempre"),
-            },
-            "Todas",
-          ),
-        ),
-        h(
-          "div",
-          { style: S.escopoInfo },
-          escopo === "dia"
-            ? \`\${dateLabel(dia)} · \${brl(somaDia)}\`
-            : \`\${data.clientes.length} \${data.clientes.length === 1 ? "cliente cadastrada" : "clientes cadastradas"}\`,
-        ),
-        h("input", {
-          style: S.input,
-          value: busca,
-          placeholder: "Buscar cliente",
-          onChange: (e) => setBusca(e.target.value),
-        }),
-      ),
-      h(
-        "main",
-        { style: { ...S.list, paddingTop: 14 } },
-        enriquecidas.length === 0
-          ? h(
-              "div",
-              { style: S.empty },
-              h(
-                "p",
-                { style: S.emptyTitle },
-                busca
-                  ? "Nenhuma cliente com esse nome."
-                  : escopo === "dia"
-                    ? "Ninguém comprou nesse dia."
-                    : "Nenhuma cliente cadastrada ainda.",
-              ),
-              h(
-                "p",
-                { style: S.emptyTxt },
-                escopo === "dia"
-                  ? "Troque o dia pelo calendário ou veja todas as clientes."
-                  : "Cadastre aqui quem já comprava com você antes do app, para ela não entrar como nova.",
-              ),
-            )
-          : enriquecidas.map((c) =>
-              h(
-                "button",
-                { key: c.id, style: S.cliRow, onClick: () => setForm(c) },
-                h(
-                  "div",
-                  { style: { minWidth: 0, textAlign: "left" } },
-                  h(
-                    "div",
-                    { style: { display: "flex", alignItems: "center", gap: 7, minWidth: 0 } },
-                    h("span", { style: S.cliNome }, c.nome),
-                    escopo === "dia" &&
-                      h(
-                        "span",
-                        { style: { ...(ehNova(c) ? S.badgeNova : S.badgeAntiga), marginTop: 0 } },
-                        ehNova(c) ? "nova" : "antiga",
-                      ),
-                  ),
-                  h("div", { style: S.cliSub }, legenda(c)),
-                ),
-                h(
-                  "div",
-                  { style: { textAlign: "right", flexShrink: 0 } },
-                  h("div", { style: S.cliTotal }, brl(escopo === "dia" ? c.totalDia : c.total)),
-                  escopo === "dia"
-                    ? h("div", { style: S.cliSub }, brl(c.total), " no total")
-                    : c.whatsapp
-                      ? h("div", { style: S.cliSub }, c.whatsapp)
-                      : null,
-                ),
+    corpo: `                ),
               ),
             ),
         escopo === "sempre" &&
@@ -118,7 +37,7 @@ export default {
       ),
       h(
         "div",
-        { style: S.dock },
+        { class: "painel-doca", style: S.dock },
         h(
           "button",
           {
@@ -161,10 +80,10 @@ export default {
     if (mesclando) {
       return h(
         "div",
-        { style: S.overlay, onClick: onClose },
+        { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
         h(
           "div",
-          { style: S.sheet, onClick: (e) => e.stopPropagation() },
+          { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
           h(
             "div",
             { style: S.sheetHead },
@@ -253,10 +172,10 @@ export default {
     }
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation() },
+        { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
         h(
           "div",
           { style: S.sheetHead },
@@ -587,10 +506,10 @@ export default {
     const [fechamento, setFechamento] = useState(config.fechamento || "");
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation() },
+        { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
         h(
           "div",
           { style: S.sheetHead },
@@ -695,10 +614,10 @@ export default {
     };
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation() },
+        { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
         h(
           "div",
           { style: S.sheetHead },
@@ -802,10 +721,10 @@ export default {
     };
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation() },
+        { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
         h(
           "div",
           { style: S.sheetHead },
@@ -926,10 +845,16 @@ export default {
     };
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation(), role: "dialog", "aria-label": "Encerrar a live" },
+        {
+          class: "painel-folha",
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": "Encerrar a live",
+        },
         h(
           "div",
           { style: S.sheetHead },
@@ -1205,7 +1130,11 @@ export default {
           ),
         h("div", { style: { height: 96 } }),
       ),
-      h("div", { style: S.dock }, h("button", { style: S.cta, onClick: () => setEditar({}) }, "Cadastrar estampa")),
+      h(
+        "div",
+        { class: "painel-doca", style: S.dock },
+        h("button", { style: S.cta, onClick: () => setEditar({}) }, "Cadastrar estampa"),
+      ),
       editar &&
         h(SheetEstampa, {
           estampa: editar.estampa,
@@ -1256,10 +1185,11 @@ export default {
     };
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
         {
+          class: "painel-folha",
           style: S.sheet,
           onClick: (e) => e.stopPropagation(),
           role: "dialog",
@@ -1341,6 +1271,121 @@ export default {
     const [nome, setNome] = useState(editando ? estampa.nome : "");
     const [codigo, setCodigo] = useState(editando ? estampa.codigo || "" : "");
     const [valor, setValor] = useState(editando ? String(estampa.valor).replace(".", ",") : "");
+    const [qtd, setQtd] = useState(() =>
+      Object.fromEntries(
+        TAMANHOS2.map((x) => [x, editando && estampa.qtd && estampa.qtd[x] ? String(estampa.qtd[x]) : ""]),
+      ),
+    );
+    const [erro, setErro] = useState("");
+    const [salvando, setSalvando] = useState(false);
+    const [confirmar, setConfirmar] = useState(false);
+    const salvar = async () => {
+      if (!nome.trim()) return setErro("Falta o nome da estampa.");
+      if (parseMoney(valor) <= 0) return setErro("Falta o valor da estampa.");
+      const q = {};
+      for (const x of TAMANHOS2) {
+        const n = qtd[x] === "" ? 0 : Number(qtd[x]);
+        if (!Number.isInteger(n) || n < 0 || n > 9999) return setErro(\`Quantidade do \${x} inválida.\`);
+        if (n > 0) q[x] = n;
+      }
+      if (!Object.keys(q).length && !editando) return setErro("Coloque a quantidade de pelo menos um tamanho.");
+      setSalvando(true);
+      await onSave({
+        id: editando ? estampa.id : void 0,
+        nome: nome.trim(),
+        codigo: codigo.trim(),
+        valor: parseMoney(valor),
+        qtd: q,
+        criadaEm: editando ? estampa.criadaEm : void 0,
+      });
+      setSalvando(false);
+    };
+    return h(
+      "div",
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          class: "painel-folha",
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": editando ? "Editar estampa" : "Cadastrar estampa",
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, editando ? "Editar estampa" : "Cadastrar estampa"),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h("label", { style: S.label, htmlFor: "est-nome" }, "Nome da estampa"),
+          h("input", {
+            id: "est-nome",
+            style: S.input,
+            value: nome,
+            onChange: (e) => setNome(e.target.value),
+            placeholder: "Ex.: Caixa d'água",
+          }),
+          h(
+            "div",
+            { style: { display: "flex", gap: 10 } },
+            h(
+              "div",
+              { style: { flex: 1 } },
+              h("label", { style: S.label, htmlFor: "est-cod" }, "Código (opcional)"),
+              h("input", {
+                id: "est-cod",
+                style: S.input,
+                value: codigo,
+                onChange: (e) => setCodigo(e.target.value),
+                placeholder: "Ex.: 120",
+              }),
+            ),
+            h(
+              "div",
+              { style: { flex: 1 } },
+              h("label", { style: S.label, htmlFor: "est-valor" }, "Valor (R$)"),
+              h("input", {
+                id: "est-valor",
+                style: S.input,
+                inputMode: "decimal",
+                value: valor,
+                onChange: (e) => setValor(e.target.value),
+                placeholder: "0,00",
+              }),
+            ),
+          ),
+          h("label", { style: S.label }, "Quantidade de cada tamanho"),
+          h(
+            "div",
+            { style: st2.grade },
+            TAMANHOS2.map((x) =>
+              h(
+                "div",
+                { key: x, style: { textAlign: "center" } },
+                h("div", { style: { fontSize: 13, fontWeight: 600, color: t.inkSoft, marginBottom: 4 } }, x),
+                h("input", {
+                  style: st2.qtdIn,
+                  inputMode: "numeric",
+                  "aria-label": \`Quantidade \${x}\`,
+                  value: qtd[x],
+                  onChange: (e) => setQtd({ ...qtd, [x]: e.target.value.replace(/\\D/g, "").slice(0, 4) }),
+                  placeholder: "0",
+                }),
+              ),
+            ),
+          ),
+          editando &&
+            estampa.vendido > 0 &&
+            h(
+              "p",
+              { style: { ...S.notaPequena, marginTop: 10 } },
+              "Já ",
+              estampa.vendido === 1 ? "saiu 1 peça" : \`saíram \${estampa.vendido} peças\`,
+              ". A quantidade é o total que você tinha; o que resta é calculado sozinho.",
 `,
   },
 };

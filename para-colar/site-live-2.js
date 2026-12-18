@@ -12,46 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "8891101190c30eba",
+    etag: "f8d2079ba4746177",
     parte: 2,
     de: 4,
-    corpo: `  var shiftKey = (key, days) => {
-    const [y, m, d] = key.split("-").map(Number);
-    const dt = new Date(y, m - 1, d + days);
-    return \`\${dt.getFullYear()}-\${String(dt.getMonth() + 1).padStart(2, "0")}-\${String(dt.getDate()).padStart(2, "0")}\`;
-  };
-  var dateLabel = (key) => {
-    const [y, m, d] = key.split("-").map(Number);
-    const dt = new Date(y, m - 1, d);
-    const s = dt.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-    return s.charAt(0).toUpperCase() + s.slice(1);
-  };
-  var parseMoney = (s) => {
-    const clean = String(s)
-      .replace(/[^\\d,.-]/g, "")
-      .replace(/\\./g, "")
-      .replace(",", ".");
-    const n = parseFloat(clean);
-    return isNaN(n) ? 0 : n;
-  };
-  var ABERTURA_PADRAO = \`Bom dia gata🌸
-Tudo bem ?
-Gratidão pela compra 🙏🏼
-Que Deus em sua infinita bondade, te abençoe sempre .
-A live foi incrível e você arrasou nas escolhas , gratidão por sua presença.
-Arrase muito com suas peças ✨
-Segue abaixo peças e valores referente a compra na live {data} ♻️\`;
-  var FECHAMENTO_PADRAO = \`PIX BRECHÓ
-Tipo de Chave: Telefone
-➡️ Chave: 47 99791-9934
-➡️ Banco: Stone
-➡️ Simone Dutra dos Reis
-
-*Lembrete*
-Você tem a opção de pagar em cartão de crédito à vista ou parcelado , em até *3*x sem acréscimo , compras acima de $120,00 .
-Acima de 3 parcelas - acréscimo da operadora ( varia pela quantidade de parcela ) .
-
-Beijo 🍀♥️😘\`;
+    corpo: `Beijo 🍀♥️😘\`;
   var CONFIG_PADRAO = { abertura: ABERTURA_PADRAO, fechamento: FECHAMENTO_PADRAO };
   var preencher = (txt, vals) => String(txt || "").replace(/\\{(\\w+)\\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
   function calcResumo(vendas, clientes, dia) {
@@ -956,10 +920,10 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
     };
     return h(
       "div",
-      { style: S.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
       h(
         "div",
-        { style: S.sheet, onClick: (e) => e.stopPropagation() },
+        { class: "painel-folha", style: S.sheet, onClick: (e) => e.stopPropagation() },
         h(
           "div",
           { style: S.sheetHead },
@@ -1341,6 +1305,87 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
           h(
             "button",
             {
+              style: { ...S.segBtn, ...(escopo === "dia" ? S.segOnEscopo : {}) },
+              onClick: () => setEscopo("dia"),
+            },
+            "Do dia",
+          ),
+          h(
+            "button",
+            {
+              style: { ...S.segBtn, ...(escopo === "sempre" ? S.segOnEscopo : {}) },
+              onClick: () => setEscopo("sempre"),
+            },
+            "Todas",
+          ),
+        ),
+        h(
+          "div",
+          { style: S.escopoInfo },
+          escopo === "dia"
+            ? \`\${dateLabel(dia)} · \${brl(somaDia)}\`
+            : \`\${data.clientes.length} \${data.clientes.length === 1 ? "cliente cadastrada" : "clientes cadastradas"}\`,
+        ),
+        h("input", {
+          style: S.input,
+          value: busca,
+          placeholder: "Buscar cliente",
+          onChange: (e) => setBusca(e.target.value),
+        }),
+      ),
+      h(
+        "main",
+        { style: { ...S.list, paddingTop: 14 } },
+        enriquecidas.length === 0
+          ? h(
+              "div",
+              { style: S.empty },
+              h(
+                "p",
+                { style: S.emptyTitle },
+                busca
+                  ? "Nenhuma cliente com esse nome."
+                  : escopo === "dia"
+                    ? "Ninguém comprou nesse dia."
+                    : "Nenhuma cliente cadastrada ainda.",
+              ),
+              h(
+                "p",
+                { style: S.emptyTxt },
+                escopo === "dia"
+                  ? "Troque o dia pelo calendário ou veja todas as clientes."
+                  : "Cadastre aqui quem já comprava com você antes do app, para ela não entrar como nova.",
+              ),
+            )
+          : enriquecidas.map((c) =>
+              h(
+                "button",
+                { key: c.id, style: S.cliRow, onClick: () => setForm(c) },
+                h(
+                  "div",
+                  { style: { minWidth: 0, textAlign: "left" } },
+                  h(
+                    "div",
+                    { style: { display: "flex", alignItems: "center", gap: 7, minWidth: 0 } },
+                    h("span", { style: S.cliNome }, c.nome),
+                    escopo === "dia" &&
+                      h(
+                        "span",
+                        { style: { ...(ehNova(c) ? S.badgeNova : S.badgeAntiga), marginTop: 0 } },
+                        ehNova(c) ? "nova" : "antiga",
+                      ),
+                  ),
+                  h("div", { style: S.cliSub }, legenda(c)),
+                ),
+                h(
+                  "div",
+                  { style: { textAlign: "right", flexShrink: 0 } },
+                  h("div", { style: S.cliTotal }, brl(escopo === "dia" ? c.totalDia : c.total)),
+                  escopo === "dia"
+                    ? h("div", { style: S.cliSub }, brl(c.total), " no total")
+                    : c.whatsapp
+                      ? h("div", { style: S.cliSub }, c.whatsapp)
+                      : null,
 `,
   },
 };

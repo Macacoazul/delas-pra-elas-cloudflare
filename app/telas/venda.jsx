@@ -105,8 +105,8 @@ function SheetVenda({ mode, venda, clientes, vendasDoDia, onClose, onSave, onDel
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{editando ? 'Editar peça' : 'Lançar peça'}</span>
           <button style={S.linkBtn} onClick={onClose}>

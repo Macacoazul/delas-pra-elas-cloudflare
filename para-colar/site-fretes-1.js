@@ -12,7 +12,7 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "9b0bf064118eed69",
+    etag: "10ec7ae3fbbfccc0",
     parte: 1,
     de: 3,
     corpo: `/* fretes.js — a tela de Fretes
@@ -70,6 +70,15 @@ export default {
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
+    // título da seção no computador (lá o cabeçalho com abas dá lugar ao menu da esquerda)
+    tituloPagina: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 38,
+      lineHeight: 1.1,
+      color: t.ink,
+      margin: "0 20px 4px",
+    },
     brand: {
       fontFamily: display,
       fontWeight: 600,
@@ -266,7 +275,7 @@ export default {
       width: "100%",
       maxWidth: 480,
       padding: "12px 20px 20px",
-      background: \`linear-gradient(to top, \${t.bg} 62%, rgba(250,245,243,0))\`,
+      background: \`linear-gradient(to top, \${t.bg} 62%, rgba(251,248,241,0))\`,
     },
     cta: {
       width: "100%",
@@ -462,7 +471,7 @@ export default {
     overlay: {
       position: "fixed",
       inset: 0,
-      background: "rgba(43,28,40,0.42)",
+      background: "rgba(69,46,16,0.42)",
       display: "flex",
       alignItems: "flex-end",
       justifyContent: "center",
@@ -792,7 +801,7 @@ export default {
       width: "100%",
       maxWidth: 480,
       padding: "12px 20px 20px",
-      background: \`linear-gradient(to top, \${t.bg} 62%, rgba(250,245,243,0))\`,
+      background: \`linear-gradient(to top, \${t.bg} 62%, rgba(251,248,241,0))\`,
       zIndex: 20,
     },
     cta: {
@@ -915,7 +924,7 @@ export default {
     overlay: {
       position: "fixed",
       inset: 0,
-      background: "rgba(43,28,40,0.42)",
+      background: "rgba(69,46,16,0.42)",
       display: "flex",
       alignItems: "flex-end",
       justifyContent: "center",
@@ -1174,10 +1183,11 @@ export default {
   function Folha({ titulo, onClose, children }) {
     return h(
       "div",
-      { style: S2.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S2.overlay, onClick: onClose },
       h(
         "div",
         {
+          class: "painel-folha",
           style: S2.sheet,
           onClick: (e) => e.stopPropagation(),
           role: "dialog",
@@ -1237,6 +1247,51 @@ export default {
       green: { background: t.greenSoft, color: t.green },
       rose: { background: t.roseSoft, color: t.rose },
       neutral: { background: "#F1ECE2", color: t.inkSoft },
+    };
+    return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
+  }
+  function BotaoAcao({ estilo = S2.cta, ocupado, rotulo, rotuloOcupado, onClick, desabilitado }) {
+    return h(
+      "button",
+      {
+        style: { ...estilo, opacity: ocupado || desabilitado ? 0.6 : 1 },
+        disabled: ocupado || desabilitado,
+        onClick,
+      },
+      ocupado ? rotuloOcupado || "Aguarde…" : rotulo,
+    );
+  }
+  function ConfirmarDuplo({ rotulo, rotuloConfirma, onConfirma, ocupado }) {
+    const [pedindo, setPedindo] = useState(false);
+    if (!pedindo) {
+      return h("button", { style: S2.ctaGhost, onClick: () => setPedindo(true) }, rotulo);
+    }
+    return h(
+      "div",
+      { style: S2.caixaErro },
+      h("div", { style: { marginBottom: 10 } }, rotuloConfirma),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8 } },
+        h(
+          "button",
+          {
+            style: { ...S2.ctaGhost, marginTop: 0, flex: 1, background: t.surface },
+            onClick: () => setPedindo(false),
+            disabled: ocupado,
+          },
+          "Voltar",
+        ),
+        h(
+          "button",
+          {
+            style: { ...S2.cta, flex: 1, padding: "13px 10px", fontSize: 15, opacity: ocupado ? 0.6 : 1 },
+            disabled: ocupado,
+            onClick: onConfirma,
+          },
+          ocupado ? "Aguarde…" : "Sim, cancelar",
+        ),
+      ),
 `,
   },
 };

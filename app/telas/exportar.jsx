@@ -10,8 +10,8 @@ function SheetMensagem({ config, onClose, onSave, onFlash }) {
   const [fechamento, setFechamento] = useState(config.fechamento || '');
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>Mensagem do WhatsApp</span>
           <button style={S.linkBtn} onClick={onClose}>
@@ -111,8 +111,8 @@ function SheetExport({ dados, onClose, onFlash }) {
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{dados.titulo}</span>
           <button style={S.linkBtn} onClick={onClose}>
@@ -220,8 +220,8 @@ function SheetBackup({ texto, onClose, onFlash }) {
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>Backup dos dados</span>
           <button style={S.linkBtn} onClick={onClose}>

@@ -8,6 +8,7 @@ import { chamar, quemSou, listarClientes, acompanharFretes } from './dados.js';
 import { carregarFontes } from '../estilos.js';
 import { Folha, LinhaCopiavel, ChipStatus, BotaoAcao, ConfirmarDuplo } from './componentes.jsx';
 import { SheetAjustes, SheetConexoes } from './ajustes.jsx';
+import { Moldura } from '../moldura.jsx';
 
 const primeiroNome = (s) => String(s || '').trim().split(/\s+/)[0] || '';
 
@@ -660,7 +661,7 @@ function Pendencia({ cred, credErro, config, onAjustes, onConexoes }) {
 }
 
 /* ── tela principal ─────────────────────────────────────── */
-function Fretes({ aoPerderLogin }) {
+function Fretes({ aoPerderLogin, usuario }) {
   const [fretes, setFretes] = useState([]);
   const [carregou, setCarregou] = useState(false);
   const [semConexao, setSemConexao] = useState(false);
@@ -718,7 +719,13 @@ function Fretes({ aoPerderLogin }) {
   useEffect(() => {
     carregarClientes();
     chamar('lerAjustes').then(
-      (r) => setConfig(configDoBanco(r)),
+      (r) => {
+        setConfig(configDoBanco(r));
+        // vindo do menu (/fretes.html#ajustes ou #conexoes): abre a janela certa, mas só depois que os ajustes chegaram
+        const pedido = location.hash.replace('#', '');
+        if (pedido === 'ajustes' || pedido === 'conexoes') setFolha({ tipo: pedido });
+        if (location.hash) history.replaceState(null, '', location.pathname);
+      },
       (e) => (e.semLogin ? aoPerderLogin() : flash('Não consegui abrir os ajustes agora.')),
     );
   }, []);
@@ -762,11 +769,15 @@ function Fretes({ aoPerderLogin }) {
 
   const aberto = folha && folha.tipo === 'detalhe' ? fretes.find((f) => f.id === folha.id) : null;
 
+  const secao = folha && (folha.tipo === 'ajustes' || folha.tipo === 'conexoes') ? folha.tipo : 'fretes';
+  const navegar = (id) => setFolha(id === 'fretes' ? null : { tipo: id });
+
   return (
+    <Moldura pagina="fretes" ativo={secao} usuario={usuario} avisos={{ fretes: paraEnviar }} aoNavegar={navegar}>
     <div style={S.screen}>
-      <div style={S.frame}>
+      <div class="painel-pagina" style={S.frame}>
         <div style={S.header}>
-          <div style={S.brandRow}>
+          <div class="so-celular" style={S.brandRow}>
             <span style={S.brand}>Delas para Elas</span>
             <a style={{ ...S.linkBtn, textDecoration: 'none' }} href="/">
               ‹ Voltar ao app
@@ -822,7 +833,7 @@ function Fretes({ aoPerderLogin }) {
           )}
         </div>
 
-        <div style={S.dock}>
+        <div class="painel-doca" style={S.dock}>
           <button
             style={S.cta}
             onClick={() => {
@@ -855,6 +866,7 @@ function Fretes({ aoPerderLogin }) {
         {toast && <div style={{ ...S.toast, ...(toast.tipo === 'pago' ? S.toastPago : {}) }} role="status">{toast.texto}</div>}
       </div>
     </div>
+    </Moldura>
   );
 }
 
@@ -881,7 +893,7 @@ function Root() {
   const verificar = () => {
     setTela({ nome: 'abrindo' });
     quemSou().then(
-      (r) => setTela({ nome: !r.usuario ? 'sem-login' : r.usuario.papel !== 'dono' ? 'so-dona' : 'ok' }),
+      (r) => setTela({ nome: !r.usuario ? 'sem-login' : r.usuario.papel !== 'dono' ? 'so-dona' : 'ok', usuario: r.usuario }),
       (e) => setTela({ nome: 'falha', mensagem: e.message }),
     );
   };
@@ -916,7 +928,7 @@ function Root() {
     case 'so-dona':
       return <TelaAviso titulo="Fretes">Só a dona do brechó abre esta tela. Quem é da equipe usa o app da live.</TelaAviso>;
     default:
-      return <Fretes aoPerderLogin={() => setTela({ nome: 'sem-login', expirou: true })} />;
+      return <Fretes usuario={tela.usuario} aoPerderLogin={() => setTela({ nome: 'sem-login', expirou: true })} />;
   }
 }
 

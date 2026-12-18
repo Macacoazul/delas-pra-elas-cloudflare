@@ -20,8 +20,8 @@ function SheetBrinde({ cliente, brinde, onClose, onSalvar, onTirar }) {
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={editando ? 'Editar brinde' : 'Dar brinde'}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={editando ? 'Editar brinde' : 'Dar brinde'}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{editando ? 'Editar brinde' : `Brinde para ${cliente.nome.split(' ')[0]}`}</span>
           <button style={S.linkBtn} onClick={onClose}>

@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 
 import * as Perfis from '../../src/perfis.js';
 import { CONFIG_BASE, CPF_CLIENTE, CPF_LOJA, SEGREDO_DE_TESTE } from '../helpers/ambiente.js';
+import { ADMIN_SENHA_DE_TESTE } from '../helpers/ecossistema.js';
 import { abrirPagina } from './navegador.js';
 
 const ver = (pagina, alvo, ms = 10_000) => pagina.getByText(alvo).first().waitFor({ state: 'visible', timeout: ms });
@@ -131,4 +132,22 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     assert.deepEqual(await cel.problemas.lista(), []);
   });
   await cel.contexto.close();
+
+  await passo('painel da loja no computador: menu à esquerda leva à Live, Farm, Fretes, Ajustes e à área das clientes', async () => {
+    const pc = await abrirPagina(navegador, { celular: false });
+    const r = await pc.contexto.request.post(`${servidor.url}/api/auth/primeiro-acesso`, { data: { email: 'dona@exemplo.com', senha: 'senha da dona 12345', chave: ADMIN_SENHA_DE_TESTE } });
+    assert.equal(r.status(), 200);
+    const q = pc.pagina;
+    await q.goto(`${servidor.url}/`);
+    const menu = q.getByRole('complementary', { name: 'Menu do painel' });
+    await menu.getByRole('link', { name: 'Farm' }).click();
+    await q.getByRole('heading', { name: 'Farm' }).waitFor();
+    assert.match(q.url(), /#farm$/);
+    await menu.getByRole('link', { name: 'Ajustes' }).click();
+    await q.getByRole('dialog', { name: 'Ajustes dos fretes' }).waitFor();
+    await capturar(q, 'painel-computador-ajustes');
+    assert.equal(await q.getByRole('complementary', { name: 'Menu do painel' }).getByRole('link', { name: 'Área das clientes' }).getAttribute('href'), '/minha-central');
+    assert.deepEqual(await pc.problemas.lista(), []);
+    await pc.contexto.close();
+  });
 }

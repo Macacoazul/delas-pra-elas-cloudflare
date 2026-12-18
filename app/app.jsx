@@ -23,6 +23,12 @@ import { SheetEncerrar } from './telas/encerrar.jsx';
 import { Farm } from './telas/farm.jsx';
 import { SheetBrinde } from './telas/brinde.jsx';
 import { SheetConta, SheetTrocarSenha, SheetEquipe, SheetRestaurar } from './telas/conta.jsx';
+import { Moldura } from './moldura.jsx';
+
+/* A aba aberta fica no endereço (#live, #farm…): o menu da tela de Fretes leva direto para ela. */
+const ABA_DO_ENDERECO = { '#live': 'hoje', '#farm': 'farm', '#calendario': 'calendario', '#clientes': 'clientes' };
+const ENDERECO_DA_ABA = { hoje: '#live', farm: '#farm', calendario: '#calendario', clientes: '#clientes' };
+const TITULO_DA_ABA = { hoje: 'Live', farm: 'Farm', calendario: 'Calendário', clientes: 'Clientes' };
 
 /* ── avisos de conexão ──────────────────────────────────── */
 const alteracoes = (n) => `${n} ${n === 1 ? 'alteração guardada' : 'alterações guardadas'}`;
@@ -83,7 +89,11 @@ function useEstado(cliente) {
 /* ── app ────────────────────────────────────────────────── */
 function App({ cliente }) {
   const estado = useEstado(cliente);
-  const [tab, setTab] = useState('hoje');
+  const [tab, setTabBruta] = useState(() => ABA_DO_ENDERECO[location.hash] || 'hoje');
+  const setTab = (t) => {
+    setTabBruta(t);
+    if (ENDERECO_DA_ABA[t] && location.hash !== ENDERECO_DA_ABA[t]) history.replaceState(null, '', ENDERECO_DA_ABA[t]);
+  };
   const [dia, setDia] = useState(todayKey());
   const [sheet, setSheet] = useState(null); // null | {mode:'new'} | {mode:'edit', venda}
   const [backup, setBackup] = useState(null);
@@ -92,7 +102,8 @@ function App({ cliente }) {
   const [encerrar, setEncerrar] = useState(false);
   const [brinde, setBrinde] = useState(null); // { g, venda? }
   const [buscaLive, setBuscaLive] = useState('');
-  const [conta, setConta] = useState(null); // null | 'menu' | 'senha' | 'equipe' | 'restaurar'
+  // #conta no endereço (vindo do menu da tela de Fretes) já abre "Minha conta"
+  const [conta, setConta] = useState(() => (location.hash === '#conta' ? 'menu' : null)); // null | 'menu' | 'senha' | 'equipe' | 'restaurar'
   const [toast, setToast] = useState('');
   const relogioDoAviso = useRef(null);
 
@@ -452,9 +463,11 @@ function App({ cliente }) {
   }
 
   return (
+    <Moldura pagina="app" ativo={tab} usuario={estado.usuario} aoNavegar={setTab} aoConta={() => setConta('menu')}>
     <div style={S.screen}>
-      <div style={S.frame}>
-        <header style={S.header}>
+      <div class="painel-pagina" style={S.frame}>
+        <h1 class="so-computador" style={S.tituloPagina}>{TITULO_DA_ABA[tab]}</h1>
+        <header class="so-celular" style={S.header}>
           <div style={S.brandRow}>
             <span style={S.brand}>Delas para Elas</span>
             <button style={S.linkBtn} onClick={() => setConta('menu')}>
@@ -567,7 +580,7 @@ function App({ cliente }) {
               <div style={{ height: 96 }} />
             </main>
 
-            <div style={S.dock}>
+            <div class="painel-doca" style={S.dock}>
               <button style={S.cta} onClick={() => setSheet({ mode: 'new' })}>
                 Lançar peça
               </button>
@@ -668,7 +681,10 @@ function App({ cliente }) {
           pendentes={estado.pendentes}
           aoFechar={() => setConta(null)}
           aoAbrir={setConta}
-          aoSair={cliente.sair}
+          aoSair={async () => {
+            await cliente.sair();
+            history.replaceState(null, '', '/'); // quem entrar depois começa pela Live
+          }}
         />
       )}
       {conta === 'senha' && <SheetTrocarSenha aoFechar={() => setConta(null)} aoTrocar={cliente.trocarSenha} aoAvisar={flash} />}
@@ -677,6 +693,7 @@ function App({ cliente }) {
 
       {toast && <div style={S.toast}>{toast}</div>}
     </div>
+    </Moldura>
   );
 }
 

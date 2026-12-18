@@ -39,6 +39,8 @@ export const S = {
   // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
   header: { position: 'sticky', top: 0, zIndex: 20, background: t.bg, padding: '16px 20px 0' },
   brandRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+  // título da seção no computador (lá o cabeçalho com abas dá lugar ao menu da esquerda)
+  tituloPagina: { fontFamily: display, fontWeight: 600, fontSize: 38, lineHeight: 1.1, color: t.ink, margin: '0 20px 4px' },
   brand: { fontFamily: display, fontWeight: 600, fontSize: 17, letterSpacing: '0.2em', textTransform: 'uppercase', color: t.ink },
   linkBtn: { background: 'none', border: 'none', color: t.inkSoft, fontSize: 14, padding: 6 },
   tabs: { display: 'flex', gap: 20, marginTop: 14, borderBottom: `1px solid ${t.line}`, overflowX: 'auto', scrollbarWidth: 'none', whiteSpace: 'nowrap' },
@@ -117,7 +119,7 @@ export const S = {
   dock: {
     position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)',
     width: '100%', maxWidth: 480, padding: '12px 20px 20px',
-    background: `linear-gradient(to top, ${t.bg} 62%, rgba(250,245,243,0))`,
+    background: `linear-gradient(to top, ${t.bg} 62%, rgba(251,248,241,0))`,
   },
   cta: {
     width: '100%', background: t.rose, color: '#fff', border: 'none',
@@ -214,7 +216,7 @@ export const S = {
   segOnPago: { background: t.greenSoft, borderColor: t.greenSoft, color: t.green, fontWeight: 500 },
 
   overlay: {
-    position: 'fixed', inset: 0, background: 'rgba(43,28,40,0.42)',
+    position: 'fixed', inset: 0, background: 'rgba(69,46,16,0.42)',
     display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 50,
   },
   sheet: {

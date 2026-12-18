@@ -53,6 +53,15 @@
     // O cabeçalho com as abas fica preso no topo: dá para trocar de área sem rolar a lista até em cima.
     header: { position: "sticky", top: 0, zIndex: 20, background: t.bg, padding: "16px 20px 0" },
     brandRow: { display: "flex", justifyContent: "space-between", alignItems: "center" },
+    // título da seção no computador (lá o cabeçalho com abas dá lugar ao menu da esquerda)
+    tituloPagina: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 38,
+      lineHeight: 1.1,
+      color: t.ink,
+      margin: "0 20px 4px",
+    },
     brand: {
       fontFamily: display,
       fontWeight: 600,
@@ -249,7 +258,7 @@
       width: "100%",
       maxWidth: 480,
       padding: "12px 20px 20px",
-      background: `linear-gradient(to top, ${t.bg} 62%, rgba(250,245,243,0))`,
+      background: `linear-gradient(to top, ${t.bg} 62%, rgba(251,248,241,0))`,
     },
     cta: {
       width: "100%",
@@ -445,7 +454,7 @@
     overlay: {
       position: "fixed",
       inset: 0,
-      background: "rgba(43,28,40,0.42)",
+      background: "rgba(69,46,16,0.42)",
       display: "flex",
       alignItems: "flex-end",
       justifyContent: "center",
@@ -775,7 +784,7 @@
       width: "100%",
       maxWidth: 480,
       padding: "12px 20px 20px",
-      background: `linear-gradient(to top, ${t.bg} 62%, rgba(250,245,243,0))`,
+      background: `linear-gradient(to top, ${t.bg} 62%, rgba(251,248,241,0))`,
       zIndex: 20,
     },
     cta: {
@@ -898,7 +907,7 @@
     overlay: {
       position: "fixed",
       inset: 0,
-      background: "rgba(43,28,40,0.42)",
+      background: "rgba(69,46,16,0.42)",
       display: "flex",
       alignItems: "flex-end",
       justifyContent: "center",
@@ -1157,10 +1166,11 @@
   function Folha({ titulo, onClose, children }) {
     return h(
       "div",
-      { style: S2.overlay, onClick: onClose },
+      { class: "painel-fundo-folha", style: S2.overlay, onClick: onClose },
       h(
         "div",
         {
+          class: "painel-folha",
           style: S2.sheet,
           onClick: (e) => e.stopPropagation(),
           role: "dialog",
@@ -2524,6 +2534,146 @@
     );
   }
 
+  // app/moldura.jsx
+  var TELA_GRANDE = "(min-width: 960px)";
+  function useTelaGrande() {
+    const consulta = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(TELA_GRANDE) : null;
+    const [grande, setGrande] = useState(() => !!(consulta && consulta.matches));
+    useEffect(() => {
+      if (!consulta) return void 0;
+      const ouvir = () => setGrande(consulta.matches);
+      consulta.addEventListener("change", ouvir);
+      return () => consulta.removeEventListener("change", ouvir);
+    }, []);
+    return grande;
+  }
+  var PETALA = "M0 -8C-6 -18 -26 -24 -24 -44C-22 -60 -5 -62 0 -50C5 -62 22 -60 24 -44C26 -24 6 -18 0 -8Z";
+  function FlorDaMarca({ tamanho = 34 }) {
+    return h(
+      "svg",
+      { viewBox: "-64 -64 128 128", width: tamanho, height: tamanho, "aria-hidden": "true", class: "painel-flor" },
+      [0, 45, 90, 135, 180, 225, 270, 315].map((a) => h("path", { key: a, d: PETALA, transform: `rotate(${a})` })),
+      h("circle", { r: "8", class: "miolo" }),
+      h("circle", { r: "4", class: "centro" }),
+    );
+  }
+  var ICONES = {
+    live: "M4 6h16M4 12h16M4 18h10",
+    farm: "M8 3h8l4 4-3 3v11H7V10L4 7z",
+    calendario: "M4 6h16v14H4zM4 10h16M9 3v5M15 3v5",
+    clientes: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3",
+    fretes: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9",
+    ajustes:
+      "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0M8 12a2 2 0 1 0 4 0 2 2 0 0 0-4 0M16 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0",
+    conexoes: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+    central: "M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8zM9 8V6.5a3 3 0 0 1 6 0V8",
+    conta: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
+    sair: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
+  };
+  function Icone({ nome }) {
+    return h(
+      "svg",
+      { viewBox: "0 0 24 24", "aria-hidden": "true", class: "painel-icone" },
+      h("path", { d: ICONES[nome] }),
+    );
+  }
+  var SECOES = [
+    {
+      grupo: "Live",
+      itens: [
+        { id: "hoje", nome: "Live", icone: "live", href: "/#live", pagina: "app" },
+        { id: "farm", nome: "Farm", icone: "farm", href: "/#farm", pagina: "app" },
+        { id: "calendario", nome: "Calendário", icone: "calendario", href: "/#calendario", pagina: "app" },
+        { id: "clientes", nome: "Clientes", icone: "clientes", href: "/#clientes", pagina: "app" },
+      ],
+    },
+    {
+      grupo: "Loja",
+      soDona: true,
+      itens: [
+        { id: "fretes", nome: "Fretes", icone: "fretes", href: "/fretes.html", pagina: "fretes" },
+        { id: "ajustes", nome: "Ajustes", icone: "ajustes", href: "/fretes.html#ajustes", pagina: "fretes" },
+        { id: "conexoes", nome: "Conexões", icone: "conexoes", href: "/fretes.html#conexoes", pagina: "fretes" },
+      ],
+    },
+  ];
+  function Moldura({ pagina, ativo, usuario, avisos = {}, aoNavegar, aoConta, children }) {
+    const dona = usuario && usuario.papel === "dono";
+    const grande = useTelaGrande();
+    const clicar = (item) => (e) => {
+      if (item.pagina !== pagina || !aoNavegar) return;
+      e.preventDefault();
+      aoNavegar(item.id);
+    };
+    return h(
+      "div",
+      { class: "painel" },
+      grande &&
+        h(
+          "aside",
+          { class: "painel-lateral", "aria-label": "Menu do painel" },
+          h(
+            "a",
+            { class: "painel-marca", href: "/#live" },
+            h(FlorDaMarca, null),
+            h("span", null, "Delas para Elas", h("small", null, "brechó & outlet")),
+          ),
+          h(
+            "nav",
+            null,
+            SECOES.filter((g) => !g.soDona || dona).map((g) =>
+              h(
+                "div",
+                { key: g.grupo, class: "painel-grupo" },
+                h("p", { class: "painel-grupo-nome" }, g.grupo),
+                g.itens.map((item) =>
+                  h(
+                    "a",
+                    {
+                      key: item.id,
+                      href: item.href,
+                      class: "painel-item",
+                      "aria-current": ativo === item.id ? "page" : void 0,
+                      onClick: clicar(item),
+                    },
+                    h(Icone, { nome: item.icone }),
+                    h("span", null, item.nome),
+                    avisos[item.id] > 0 && h("b", { class: "painel-aviso" }, avisos[item.id]),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              "a",
+              { class: "painel-item painel-central", href: "/minha-central", target: "_blank", rel: "noopener" },
+              h(Icone, { nome: "central" }),
+              h("span", null, "Área das clientes"),
+            ),
+          ),
+          usuario &&
+            h(
+              "div",
+              { class: "painel-quem" },
+              h("p", null, h("strong", null, dona ? "Dona" : "Equipe"), h("span", null, usuario.email)),
+              aoConta
+                ? h(
+                    "button",
+                    { type: "button", class: "painel-item", onClick: aoConta },
+                    h(Icone, { nome: "conta" }),
+                    h("span", null, "Minha conta"),
+                  )
+                : h(
+                    "a",
+                    { class: "painel-item", href: "/#conta" },
+                    h(Icone, { nome: "conta" }),
+                    h("span", null, "Minha conta"),
+                  ),
+            ),
+        ),
+      h("div", { class: "painel-conteudo" }, children),
+    );
+  }
+
   // app/fretes/fretes.jsx
   var primeiroNome = (s) =>
     String(s || "")
@@ -3362,7 +3512,7 @@ Acompanhe aqui: ${link}`
       ),
     );
   }
-  function Fretes({ aoPerderLogin }) {
+  function Fretes({ aoPerderLogin, usuario }) {
     const [fretes, setFretes] = useState([]);
     const [carregou, setCarregou] = useState(false);
     const [semConexao, setSemConexao] = useState(false);
@@ -3416,7 +3566,12 @@ Acompanhe aqui: ${link}`
     useEffect(() => {
       carregarClientes();
       chamar("lerAjustes").then(
-        (r) => setConfig(configDoBanco(r)),
+        (r) => {
+          setConfig(configDoBanco(r));
+          const pedido = location.hash.replace("#", "");
+          if (pedido === "ajustes" || pedido === "conexoes") setFolha({ tipo: pedido });
+          if (location.hash) history.replaceState(null, "", location.pathname);
+        },
         (e) => (e.semLogin ? aoPerderLogin() : flash("Não consegui abrir os ajustes agora.")),
       );
     }, []);
@@ -3452,138 +3607,144 @@ Acompanhe aqui: ${link}`
       return fretes.filter(fn);
     }, [fretes, filtro]);
     const aberto = folha && folha.tipo === "detalhe" ? fretes.find((f) => f.id === folha.id) : null;
+    const secao = folha && (folha.tipo === "ajustes" || folha.tipo === "conexoes") ? folha.tipo : "fretes";
+    const navegar = (id) => setFolha(id === "fretes" ? null : { tipo: id });
     return h(
-      "div",
-      { style: S2.screen },
+      Moldura,
+      { pagina: "fretes", ativo: secao, usuario, avisos: { fretes: paraEnviar }, aoNavegar: navegar },
       h(
         "div",
-        { style: S2.frame },
+        { style: S2.screen },
         h(
           "div",
-          { style: S2.header },
+          { class: "painel-pagina", style: S2.frame },
           h(
             "div",
-            { style: S2.brandRow },
-            h("span", { style: S2.brand }, "Delas para Elas"),
-            h("a", { style: { ...S2.linkBtn, textDecoration: "none" }, href: "/" }, "‹ Voltar ao app"),
-          ),
-          h("h1", { style: S2.titulo }, "Fretes"),
-          h(
-            "div",
-            { style: { display: "flex", gap: 18 } },
+            { style: S2.header },
             h(
-              "button",
-              { style: { ...S2.linkRose, padding: "4px 0" }, onClick: () => setFolha({ tipo: "ajustes" }) },
-              "Ajustes",
+              "div",
+              { class: "so-celular", style: S2.brandRow },
+              h("span", { style: S2.brand }, "Delas para Elas"),
+              h("a", { style: { ...S2.linkBtn, textDecoration: "none" }, href: "/" }, "‹ Voltar ao app"),
             ),
+            h("h1", { style: S2.titulo }, "Fretes"),
             h(
-              "button",
-              { style: { ...S2.linkRose, padding: "4px 0" }, onClick: () => setFolha({ tipo: "conexoes" }) },
-              "Conexões",
+              "div",
+              { style: { display: "flex", gap: 18 } },
+              h(
+                "button",
+                { style: { ...S2.linkRose, padding: "4px 0" }, onClick: () => setFolha({ tipo: "ajustes" }) },
+                "Ajustes",
+              ),
+              h(
+                "button",
+                { style: { ...S2.linkRose, padding: "4px 0" }, onClick: () => setFolha({ tipo: "conexoes" }) },
+                "Conexões",
+              ),
             ),
           ),
-        ),
-        h(Pendencia, {
-          cred,
-          credErro,
-          config,
-          onAjustes: () => setFolha({ tipo: "ajustes" }),
-          onConexoes: () => (credErro ? carregarCred() : setFolha({ tipo: "conexoes" })),
-        }),
-        semConexao &&
+          h(Pendencia, {
+            cred,
+            credErro,
+            config,
+            onAjustes: () => setFolha({ tipo: "ajustes" }),
+            onConexoes: () => (credErro ? carregarCred() : setFolha({ tipo: "conexoes" })),
+          }),
+          semConexao &&
+            h(
+              "div",
+              { style: { ...S2.caixaAviso, margin: "12px 20px 0" }, role: "status" },
+              "Sem conexão com o servidor agora. Tentando de novo…",
+            ),
           h(
             "div",
-            { style: { ...S2.caixaAviso, margin: "12px 20px 0" }, role: "status" },
-            "Sem conexão com o servidor agora. Tentando de novo…",
+            { style: S2.chips, role: "tablist", "aria-label": "Filtro" },
+            FILTROS.map(([id, nome]) =>
+              h(
+                "button",
+                {
+                  key: id,
+                  style: { ...S2.chip, ...(filtro === id ? S2.chipOn : {}) },
+                  onClick: () => setFiltro(id),
+                  "aria-pressed": filtro === id,
+                },
+                nome,
+                " ",
+                contagem[id] ? `· ${contagem[id]}` : "",
+              ),
+            ),
           ),
-        h(
-          "div",
-          { style: S2.chips, role: "tablist", "aria-label": "Filtro" },
-          FILTROS.map(([id, nome]) =>
+          h(
+            "div",
+            { style: S2.list },
+            !carregou
+              ? h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"))
+              : visiveis.length === 0
+                ? h(
+                    "div",
+                    { style: S2.empty },
+                    h("p", { style: S2.emptyTitle }, fretes.length === 0 ? "Nenhum frete ainda" : "Nada por aqui"),
+                    h(
+                      "p",
+                      { style: S2.emptyTxt },
+                      fretes.length === 0
+                        ? "Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida."
+                        : "Nenhum frete nesta lista agora.",
+                    ),
+                  )
+                : visiveis.map((f) =>
+                    h(CartaoFrete, { key: f.id, f, agora, onAbrir: (id) => setFolha({ tipo: "detalhe", id }) }),
+                  ),
+          ),
+          h(
+            "div",
+            { class: "painel-doca", style: S2.dock },
             h(
               "button",
               {
-                key: id,
-                style: { ...S2.chip, ...(filtro === id ? S2.chipOn : {}) },
-                onClick: () => setFiltro(id),
-                "aria-pressed": filtro === id,
+                style: S2.cta,
+                onClick: () => {
+                  carregarClientes();
+                  setFolha({ tipo: "novo" });
+                },
               },
-              nome,
-              " ",
-              contagem[id] ? `· ${contagem[id]}` : "",
+              "Novo frete",
             ),
           ),
-        ),
-        h(
-          "div",
-          { style: S2.list },
-          !carregou
-            ? h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"))
-            : visiveis.length === 0
-              ? h(
-                  "div",
-                  { style: S2.empty },
-                  h("p", { style: S2.emptyTitle }, fretes.length === 0 ? "Nenhum frete ainda" : "Nada por aqui"),
-                  h(
-                    "p",
-                    { style: S2.emptyTxt },
-                    fretes.length === 0
-                      ? "Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida."
-                      : "Nenhum frete nesta lista agora.",
-                  ),
-                )
-              : visiveis.map((f) =>
-                  h(CartaoFrete, { key: f.id, f, agora, onAbrir: (id) => setFolha({ tipo: "detalhe", id }) }),
-                ),
-        ),
-        h(
-          "div",
-          { style: S2.dock },
-          h(
-            "button",
-            {
-              style: S2.cta,
-              onClick: () => {
-                carregarClientes();
-                setFolha({ tipo: "novo" });
+          folha &&
+            folha.tipo === "novo" &&
+            h(SheetNovo, { clientes, config, onClose: () => setFolha(null), onFlash: flash, aoMudar }),
+          folha &&
+            folha.tipo === "detalhe" &&
+            h(SheetDetalhe, { f: aberto, config, onClose: () => setFolha(null), onFlash: flash, aoMudar }),
+          folha &&
+            folha.tipo === "ajustes" &&
+            h(SheetAjustes, {
+              config,
+              onClose: () => setFolha(null),
+              onFlash: flash,
+              onSalvo: (salvo) => setConfig(configDoBanco(salvo)),
+              aoPerderLogin,
+            }),
+          folha &&
+            folha.tipo === "conexoes" &&
+            h(SheetConexoes, {
+              config,
+              cred,
+              onClose: () => {
+                setFolha(null);
+                carregarCred();
               },
-            },
-            "Novo frete",
-          ),
+              onCred: setCred,
+              onFlash: flash,
+            }),
+          toast &&
+            h(
+              "div",
+              { style: { ...S2.toast, ...(toast.tipo === "pago" ? S2.toastPago : {}) }, role: "status" },
+              toast.texto,
+            ),
         ),
-        folha &&
-          folha.tipo === "novo" &&
-          h(SheetNovo, { clientes, config, onClose: () => setFolha(null), onFlash: flash, aoMudar }),
-        folha &&
-          folha.tipo === "detalhe" &&
-          h(SheetDetalhe, { f: aberto, config, onClose: () => setFolha(null), onFlash: flash, aoMudar }),
-        folha &&
-          folha.tipo === "ajustes" &&
-          h(SheetAjustes, {
-            config,
-            onClose: () => setFolha(null),
-            onFlash: flash,
-            onSalvo: (salvo) => setConfig(configDoBanco(salvo)),
-            aoPerderLogin,
-          }),
-        folha &&
-          folha.tipo === "conexoes" &&
-          h(SheetConexoes, {
-            config,
-            cred,
-            onClose: () => {
-              setFolha(null);
-              carregarCred();
-            },
-            onCred: setCred,
-            onFlash: flash,
-          }),
-        toast &&
-          h(
-            "div",
-            { style: { ...S2.toast, ...(toast.tipo === "pago" ? S2.toastPago : {}) }, role: "status" },
-            toast.texto,
-          ),
       ),
     );
   }
@@ -3622,7 +3783,11 @@ Acompanhe aqui: ${link}`
     const verificar = () => {
       setTela({ nome: "abrindo" });
       quemSou().then(
-        (r) => setTela({ nome: !r.usuario ? "sem-login" : r.usuario.papel !== "dono" ? "so-dona" : "ok" }),
+        (r) =>
+          setTela({
+            nome: !r.usuario ? "sem-login" : r.usuario.papel !== "dono" ? "so-dona" : "ok",
+            usuario: r.usuario,
+          }),
         (e) => setTela({ nome: "falha", mensagem: e.message }),
       );
     };
@@ -3658,7 +3823,7 @@ Acompanhe aqui: ${link}`
           "Só a dona do brechó abre esta tela. Quem é da equipe usa o app da live.",
         );
       default:
-        return h(Fretes, { aoPerderLogin: () => setTela({ nome: "sem-login", expirou: true }) });
+        return h(Fretes, { usuario: tela.usuario, aoPerderLogin: () => setTela({ nome: "sem-login", expirou: true }) });
     }
   }
   carregarFontes();

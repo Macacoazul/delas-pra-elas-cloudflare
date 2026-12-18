@@ -12,55 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "9b0bf064118eed69",
+    etag: "10ec7ae3fbbfccc0",
     parte: 2,
     de: 3,
-    corpo: `    };
-    return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
-  }
-  function BotaoAcao({ estilo = S2.cta, ocupado, rotulo, rotuloOcupado, onClick, desabilitado }) {
-    return h(
-      "button",
-      {
-        style: { ...estilo, opacity: ocupado || desabilitado ? 0.6 : 1 },
-        disabled: ocupado || desabilitado,
-        onClick,
-      },
-      ocupado ? rotuloOcupado || "Aguarde…" : rotulo,
-    );
-  }
-  function ConfirmarDuplo({ rotulo, rotuloConfirma, onConfirma, ocupado }) {
-    const [pedindo, setPedindo] = useState(false);
-    if (!pedindo) {
-      return h("button", { style: S2.ctaGhost, onClick: () => setPedindo(true) }, rotulo);
-    }
-    return h(
-      "div",
-      { style: S2.caixaErro },
-      h("div", { style: { marginBottom: 10 } }, rotuloConfirma),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8 } },
-        h(
-          "button",
-          {
-            style: { ...S2.ctaGhost, marginTop: 0, flex: 1, background: t.surface },
-            onClick: () => setPedindo(false),
-            disabled: ocupado,
-          },
-          "Voltar",
-        ),
-        h(
-          "button",
-          {
-            style: { ...S2.cta, flex: 1, padding: "13px 10px", fontSize: 15, opacity: ocupado ? 0.6 : 1 },
-            disabled: ocupado,
-            onClick: onConfirma,
-          },
-          ocupado ? "Aguarde…" : "Sim, cancelar",
-        ),
-      ),
-    );
+    corpo: `    );
   }
 
   // app/fretes/ajustes.jsx
@@ -1237,6 +1192,106 @@ export default {
         h("input", {
           style: S2.input,
           type: "password",
+          autoComplete: "new-password",
+          autoCapitalize: "none",
+          spellCheck: false,
+          value: resendChave,
+          onChange: (e) => setResendChave(e.target.value),
+          placeholder: "re_…",
+        }),
+        rs &&
+          rs.configurado &&
+          h(
+            "button",
+            {
+              style: { ...S2.linkBtn, paddingLeft: 0, color: t.rose },
+              onClick: () => remover("resendChave", "Chave do Resend removida"),
+            },
+            "Remover a chave salva",
+          ),
+      ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Quem envia"),
+        status &&
+          h(
+            Selo,
+            { ok: status.remetenteDocumentoConfigurado },
+            status.remetenteDocumentoConfigurado ? "CPF/CNPJ salvo" : "Falta o CPF/CNPJ",
+          ),
+        h("label", { style: { ...S2.label, marginTop: 10 } }, "CPF ou CNPJ de quem envia"),
+        h("input", {
+          style: S2.input,
+          inputMode: "numeric",
+          autoComplete: "off",
+          value: documento,
+          onChange: (e) => setDocumento(e.target.value),
+          placeholder:
+            status && status.remetenteDocumentoConfigurado ? "Já salvo — digite só para trocar" : "Somente números",
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "A etiqueta exige o documento de quem envia. Os demais dados (endereço, telefone) ficam em Ajustes.",
+        ),
+      ),
+      teste &&
+        h(
+          "div",
+          { style: { marginTop: 14 }, ref: resultadoRef },
+          [
+            ["Melhor Envio", teste.melhorEnvio],
+            ["Asaas", teste.asaas],
+            ["Mercado Pago", teste.mercadoPago],
+          ]
+            .filter(([, r]) => r)
+            .map(([nome, r]) =>
+              h(
+                "div",
+                { key: nome, style: r.ok ? S2.caixaOk : S2.caixaErro },
+                h("strong", null, r.ok ? "✓" : "✗", " ", nome, ":"),
+                " ",
+                r.mensagem,
+              ),
+            ),
+        ),
+      erro && h("p", { style: S2.erro, role: "alert" }, erro),
+      h(BotaoAcao, {
+        estilo: { ...S2.cta, marginTop: 18 },
+        ocupado: ocupado === "salvar",
+        rotulo: "Salvar e testar",
+        rotuloOcupado: "Salvando e testando…",
+        onClick: salvarETestar,
+      }),
+      h(BotaoAcao, {
+        estilo: S2.ctaGhost,
+        ocupado: ocupado === "testar",
+        rotulo: "Só testar o que já está salvo",
+        rotuloOcupado: "Testando…",
+        onClick: soTestar,
+      }),
+    );
+  }
+
+  // app/moldura.jsx
+  var TELA_GRANDE = "(min-width: 960px)";
+  function useTelaGrande() {
+    const consulta = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(TELA_GRANDE) : null;
+    const [grande, setGrande] = useState(() => !!(consulta && consulta.matches));
+    useEffect(() => {
+      if (!consulta) return void 0;
+      const ouvir = () => setGrande(consulta.matches);
+      consulta.addEventListener("change", ouvir);
+      return () => consulta.removeEventListener("change", ouvir);
+    }, []);
+    return grande;
+  }
+  var PETALA = "M0 -8C-6 -18 -26 -24 -24 -44C-22 -60 -5 -62 0 -50C5 -62 22 -60 24 -44C26 -24 6 -18 0 -8Z";
+  function FlorDaMarca({ tamanho = 34 }) {
+    return h(
+      "svg",
+      { viewBox: "-64 -64 128 128", width: tamanho, height: tamanho, "aria-hidden": "true", class: "painel-flor" },
 `,
   },
 };

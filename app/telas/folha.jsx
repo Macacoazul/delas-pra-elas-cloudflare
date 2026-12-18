@@ -4,8 +4,8 @@ import { S } from '../estilos.js';
 
 export function Folha({ titulo, aoFechar, rotuloFechar = 'Fechar', children }) {
   return (
-    <div style={S.overlay} onClick={aoFechar}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={aoFechar}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{titulo}</span>
           <button style={S.linkBtn} onClick={aoFechar}>

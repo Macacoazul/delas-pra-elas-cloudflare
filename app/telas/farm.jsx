@@ -112,7 +112,7 @@ function Farm({ estampas, vendas, clientes, onSalvar, onExcluir, onVender, onFla
         <div style={{ height: 96 }} />
       </main>
 
-      <div style={S.dock}>
+      <div class="painel-doca" style={S.dock}>
         <button style={S.cta} onClick={() => setEditar({})}>
           Cadastrar estampa
         </button>
@@ -170,8 +170,8 @@ function SheetVenderEstampa({ estampa, tamanho, clientes, onClose, onVender }) {
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Vender ${estampa.nome} ${tamanho}`}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Vender ${estampa.nome} ${tamanho}`}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>
             {estampa.nome} · {tamanho}
@@ -254,8 +254,8 @@ function SheetEstampa({ estampa, onClose, onSave, onExcluir }) {
   };
 
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={editando ? 'Editar estampa' : 'Cadastrar estampa'}>
+    <div class="painel-fundo-folha" style={S.overlay} onClick={onClose}>
+      <div class="painel-folha" style={S.sheet} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={editando ? 'Editar estampa' : 'Cadastrar estampa'}>
         <div style={S.sheetHead}>
           <span style={S.sheetTitle}>{editando ? 'Editar estampa' : 'Cadastrar estampa'}</span>
           <button style={S.linkBtn} onClick={onClose}>
