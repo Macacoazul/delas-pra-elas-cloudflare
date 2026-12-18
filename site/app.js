@@ -715,6 +715,7 @@
       ler: (clienteId) => pedirLogada("POST", "/api/admin/perfilCliente", { clienteId }),
       salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
       importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
+      apagar: (clienteId) => pedirLogada("POST", "/api/admin/apagarCliente", { clienteId }),
       zerarSenha: (clienteId) => pedirLogada("POST", "/api/admin/zerarSenhaCliente", { clienteId }),
     };
     async function foto(idDaVenda) {
@@ -2633,9 +2634,23 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
         });
       });
       const q = norm(busca);
+      const qDigitos = busca.replace(/\D/g, "");
+      const qInsta = busca.trim().replace(/^@/, "").toLowerCase();
       return data.clientes
         .map((c) => ({ ...c, ...(st3[c.id] || vazio) }))
-        .filter((c) => !q || norm(c.nome).includes(q))
+        .filter(
+          (c) =>
+            !q ||
+            norm(c.nome).includes(q) ||
+            (qDigitos.length >= 4 &&
+              String(c.whatsapp || "")
+                .replace(/\D/g, "")
+                .includes(qDigitos)) ||
+            (qInsta.length >= 3 &&
+              String(c.instagram || "")
+                .toLowerCase()
+                .includes(qInsta)),
+        )
         .filter((c) => (escopo === "dia" ? c.pecasDia > 0 : true))
         .sort((a, b) => (escopo === "dia" ? b.totalDia - a.totalDia : b.total - a.total || b.fila - a.fila));
     }, [data, busca, escopo, dia]);
@@ -2684,7 +2699,8 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
         h("input", {
           style: S.input,
           value: busca,
-          placeholder: "Buscar cliente",
+          placeholder: "Buscar por nome, WhatsApp ou @instagram",
+          "aria-label": "Buscar cliente",
           onChange: (e) => setBusca(e.target.value),
         }),
       ),
@@ -2738,8 +2754,12 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
                   h("div", { style: S.cliTotal }, brl(escopo === "dia" ? c.totalDia : c.total)),
                   escopo === "dia"
                     ? h("div", { style: S.cliSub }, brl(c.total), " no total")
-                    : c.whatsapp
-                      ? h("div", { style: S.cliSub }, c.whatsapp)
+                    : c.whatsapp || c.instagram
+                      ? h(
+                          "div",
+                          { style: S.cliSub },
+                          [c.instagram && `@${c.instagram}`, c.whatsapp].filter(Boolean).join(" · "),
+                        )
                       : null,
                 ),
               ),
@@ -2782,14 +2802,36 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
           onMesclar,
           onClose: () => setForm(null),
           onSave: async (x) => {
-            await onSave(x);
-            onFlash(x.id ? "Cliente atualizada" : "Cliente cadastrada");
+            const id = await onSave(x);
+            if (x.id) {
+              onFlash("Cliente atualizada");
+              setForm(null);
+            } else {
+              onFlash("Cliente cadastrada. Agora, se quiser, os dados de entrega.");
+              setForm({ ...x, id, recemCriada: true });
+            }
+          },
+          onApagado: () => {
+            onFlash("Cliente apagada");
             setForm(null);
           },
         }),
     );
   }
-  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
+  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
+    const [apagando, setApagando] = useState("nao");
+    const [erroApagar, setErroApagar] = useState("");
+    const apagar = async () => {
+      setApagando("ocupado");
+      setErroApagar("");
+      try {
+        await perfis.apagar(c.id);
+        onApagado();
+      } catch (e) {
+        setErroApagar(e.message || "Não consegui apagar.");
+        setApagando("nao");
+      }
+    };
     const [nome, setNome] = useState(c.nome || "");
     const [wpp, setWpp] = useState(c.whatsapp || "");
     const [insta, setInsta] = useState(c.instagram || "");
@@ -2978,15 +3020,48 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             },
             editando ? "Salvar alterações" : "Cadastrar",
           ),
-          editando && perfis && h(DadosDeEntrega, { clienteId: c.id, perfis, onFlash }),
+          editando &&
+            perfis &&
+            h(DadosDeEntrega, { key: c.id, clienteId: c.id, perfis, onFlash, abrirJa: !!c.recemCriada }),
           editando &&
             onMesclar &&
             h("button", { style: S.ctaGhost, onClick: () => setMesclando(true) }, "Essa cliente está duplicada"),
+          editando &&
+            perfis &&
+            !c.pecas &&
+            (apagando === "nao"
+              ? h(
+                  "button",
+                  { style: { ...S.ctaGhost, color: t.red }, onClick: () => setApagando("confirmando") },
+                  "Apagar cliente",
+                )
+              : h(
+                  "div",
+                  { style: { ...S.histBox, marginTop: 12, textAlign: "left" } },
+                  h(
+                    "p",
+                    { style: { margin: 0, fontSize: 14, color: t.ink, lineHeight: 1.5 } },
+                    "Apagar ",
+                    h("strong", null, c.nome),
+                    " de vez? Some o cadastro, os dados de entrega e o acesso dela à área da cliente.",
+                  ),
+                  h(
+                    "button",
+                    {
+                      style: { ...S.cta, background: t.red, marginTop: 12 },
+                      disabled: apagando === "ocupado",
+                      onClick: apagar,
+                    },
+                    apagando === "ocupado" ? "Apagando…" : "Sim, apagar",
+                  ),
+                  h("button", { style: S.ctaGhost, onClick: () => setApagando("nao") }, "Não apagar"),
+                )),
+          erroApagar && h("p", { style: S.erro }, erroApagar),
         ),
       ),
     );
   }
-  function DadosDeEntrega({ clienteId, perfis, onFlash }) {
+  function DadosDeEntrega({ clienteId, perfis, onFlash, abrirJa }) {
     const [p, setP] = useState(null);
     const [estado, setEstado] = useState("fechado");
     const [erro, setErro] = useState("");
@@ -3004,6 +3079,9 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
     useEffect(() => {
       abrir2();
     }, [clienteId]);
+    useEffect(() => {
+      if (abrirJa) abrir2();
+    }, []);
     const mudar = (campo2, v) => setP({ ...p, [campo2]: v });
     const mudarEnd = (campo2, v) => setP({ ...p, endereco: { ...p.endereco, [campo2]: v } });
     const salvar = async () => {
@@ -5354,7 +5432,9 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       };
       if (DIA_VALIDO.test(c.criadaEm || "")) dados.criadaEm = c.criadaEm;
       else if (!c.id) dados.criadaEm = todayKey();
-      await gravar([{ col: "clientes", id: c.id || novoId(), op: "mesclar", dados }]);
+      const id = c.id || novoId();
+      await gravar([{ col: "clientes", id, op: "mesclar", dados }]);
+      return id;
     };
     const salvarConfig = (cfg) => gravar([{ col: "config", id: "geral", op: "mesclar", dados: cfg }]);
     if (estado.tela === "abrindo") return h(TelaSimples, null, "Abrindo…");

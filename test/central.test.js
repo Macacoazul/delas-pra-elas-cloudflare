@@ -459,3 +459,18 @@ test('Google com e-mail fora do cadastro: a conta nasce na hora (com o nome do G
   assert.equal(p.json.cliente.nome, 'Sofia Nova');
   assert.equal(p.json.cliente.email, 'sofia.nova@gmail.com');
 });
+
+test('apagar cliente (dona): some ficha, dados, e-mail de entrada e senha; com compras não apaga', async () => {
+  await novaCliente('clienteApaga1', 'tina@exemplo.com');
+  await navegador().pedir('POST', '/api/cliente/primeiro-acesso', { corpo: { identificador: 'tina@exemplo.com', cpf: CPF_CLIENTE, senha: 'senha-tina-1' } });
+  await novaCliente('clienteApaga2', 'uma@exemplo.com', [['vap1', { peca: 'Blusa', valor: 30 }]]);
+  const comCompra = await dona.admin('apagarCliente', { clienteId: 'clienteApaga2' });
+  assert.equal(comCompra.status, 409);
+  assert.equal(comCompra.json.codigo, 'tem_compras');
+  const r = await dona.admin('apagarCliente', { clienteId: 'clienteApaga1' });
+  assert.equal(r.status, 200, r.texto);
+  assert.equal(eco.banco.ler('clientes/clienteApaga1'), undefined);
+  assert.equal((await Perfis.acharLogin(ctxDeTeste(), 'tina@exemplo.com')), null);
+  const entrar = await navegador().pedir('POST', '/api/cliente/entrar-senha', { corpo: { identificador: 'tina@exemplo.com', senha: 'senha-tina-1' } });
+  assert.equal(entrar.status, 401);
+});

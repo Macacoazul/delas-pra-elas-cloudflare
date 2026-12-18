@@ -12,10 +12,28 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "d801629521b2ee4d",
+    etag: "f0932d431931492b",
     parte: 4,
     de: 4,
-    corpo: `          h(
+    corpo: `          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h("label", { style: S.label, htmlFor: "brinde-nome" }, "O que é o brinde"),
+          h("input", {
+            id: "brinde-nome",
+            style: S.input,
+            value: nome,
+            onChange: (e) => setNome(e.target.value),
+            placeholder: "Ex.: Lenço de presente",
+          }),
+          h("label", { style: S.label, htmlFor: "brinde-valor" }, "Quanto desconta do total (R$)"),
+          h("input", {
+            id: "brinde-valor",
+            style: S.input,
+            inputMode: "decimal",
+            value: valor,
+            onChange: (e) => setValor(e.target.value),
+            placeholder: "0,00",
+          }),
+          h(
             "p",
             { style: { ...S.notaPequena, marginTop: 8 } },
             "Aparece na lista dela como desconto",
@@ -1132,7 +1150,9 @@ export default {
       };
       if (DIA_VALIDO.test(c.criadaEm || "")) dados.criadaEm = c.criadaEm;
       else if (!c.id) dados.criadaEm = todayKey();
-      await gravar([{ col: "clientes", id: c.id || novoId(), op: "mesclar", dados }]);
+      const id = c.id || novoId();
+      await gravar([{ col: "clientes", id, op: "mesclar", dados }]);
+      return id;
     };
     const salvarConfig = (cfg) => gravar([{ col: "config", id: "geral", op: "mesclar", dados: cfg }]);
     if (estado.tela === "abrindo") return h(TelaSimples, null, "Abrindo…");

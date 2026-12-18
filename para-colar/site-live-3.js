@@ -12,10 +12,12 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "d801629521b2ee4d",
+    etag: "f0932d431931492b",
     parte: 3,
     de: 4,
-    corpo: `                    "p",
+    corpo: `                  null,
+                  h(
+                    "p",
                     { style: { fontSize: 15, color: t.ink, lineHeight: 1.55, margin: "4px 0 0" } },
                     "Tudo que está em ",
                     h("strong", null, c.nome),
@@ -169,15 +171,48 @@ export default {
             },
             editando ? "Salvar alterações" : "Cadastrar",
           ),
-          editando && perfis && h(DadosDeEntrega, { clienteId: c.id, perfis, onFlash }),
+          editando &&
+            perfis &&
+            h(DadosDeEntrega, { key: c.id, clienteId: c.id, perfis, onFlash, abrirJa: !!c.recemCriada }),
           editando &&
             onMesclar &&
             h("button", { style: S.ctaGhost, onClick: () => setMesclando(true) }, "Essa cliente está duplicada"),
+          editando &&
+            perfis &&
+            !c.pecas &&
+            (apagando === "nao"
+              ? h(
+                  "button",
+                  { style: { ...S.ctaGhost, color: t.red }, onClick: () => setApagando("confirmando") },
+                  "Apagar cliente",
+                )
+              : h(
+                  "div",
+                  { style: { ...S.histBox, marginTop: 12, textAlign: "left" } },
+                  h(
+                    "p",
+                    { style: { margin: 0, fontSize: 14, color: t.ink, lineHeight: 1.5 } },
+                    "Apagar ",
+                    h("strong", null, c.nome),
+                    " de vez? Some o cadastro, os dados de entrega e o acesso dela à área da cliente.",
+                  ),
+                  h(
+                    "button",
+                    {
+                      style: { ...S.cta, background: t.red, marginTop: 12 },
+                      disabled: apagando === "ocupado",
+                      onClick: apagar,
+                    },
+                    apagando === "ocupado" ? "Apagando…" : "Sim, apagar",
+                  ),
+                  h("button", { style: S.ctaGhost, onClick: () => setApagando("nao") }, "Não apagar"),
+                )),
+          erroApagar && h("p", { style: S.erro }, erroApagar),
         ),
       ),
     );
   }
-  function DadosDeEntrega({ clienteId, perfis, onFlash }) {
+  function DadosDeEntrega({ clienteId, perfis, onFlash, abrirJa }) {
     const [p, setP] = useState(null);
     const [estado, setEstado] = useState("fechado");
     const [erro, setErro] = useState("");
@@ -195,6 +230,9 @@ export default {
     useEffect(() => {
       abrir2();
     }, [clienteId]);
+    useEffect(() => {
+      if (abrirJa) abrir2();
+    }, []);
     const mudar = (campo2, v) => setP({ ...p, [campo2]: v });
     const mudarEnd = (campo2, v) => setP({ ...p, endereco: { ...p.endereco, [campo2]: v } });
     const salvar = async () => {
@@ -1410,24 +1448,6 @@ export default {
         ),
         h(
           "div",
-          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
-          h("label", { style: S.label, htmlFor: "brinde-nome" }, "O que é o brinde"),
-          h("input", {
-            id: "brinde-nome",
-            style: S.input,
-            value: nome,
-            onChange: (e) => setNome(e.target.value),
-            placeholder: "Ex.: Lenço de presente",
-          }),
-          h("label", { style: S.label, htmlFor: "brinde-valor" }, "Quanto desconta do total (R$)"),
-          h("input", {
-            id: "brinde-valor",
-            style: S.input,
-            inputMode: "decimal",
-            value: valor,
-            onChange: (e) => setValor(e.target.value),
-            placeholder: "0,00",
-          }),
 `,
   },
 };

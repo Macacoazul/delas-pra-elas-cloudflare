@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "d801629521b2ee4d",
+    etag: "f0932d431931492b",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -732,6 +732,7 @@ export default {
       ler: (clienteId) => pedirLogada("POST", "/api/admin/perfilCliente", { clienteId }),
       salvar: (clienteId, perfil) => pedirLogada("POST", "/api/admin/salvarPerfilCliente", { clienteId, perfil }),
       importarPendentes: () => pedirLogada("POST", "/api/admin/importarClientes", {}),
+      apagar: (clienteId) => pedirLogada("POST", "/api/admin/apagarCliente", { clienteId }),
       zerarSenha: (clienteId) => pedirLogada("POST", "/api/admin/zerarSenhaCliente", { clienteId }),
     };
     async function foto(idDaVenda) {
@@ -1428,6 +1429,25 @@ Beijo 🍀♥️😘\`;
     const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
     const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
     [...vendas]
+      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
+      .forEach((v) => {
+        const c = mapa[v.clienteId] || {};
+        linhas.push(
+          [
+            esc(dataCurta(v.data)),
+            esc(c.nome || ""),
+            esc(v.codigo),
+            esc(v.peca),
+            esc(v.valor.toFixed(2).replace(".", ",")),
+            esc(v.brinde ? "Brinde" : v.pago ? "Pago" : "Pendente"),
+          ].join(";"),
+        );
+      });
+    return linhas.join("\\r\\n");
+  }
+
+  // app/mensagens.js
+  var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
 `,
   },
 };

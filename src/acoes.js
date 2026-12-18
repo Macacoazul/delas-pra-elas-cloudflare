@@ -55,6 +55,7 @@ const acoes = {
     const id = exigirTexto(d && d.clienteId, 'clienteId');
     return { ...(await Perfis.lerPerfil(ctx, id)), temSenha: await LoginCliente.temSenha(ctx, id) };
   },
+  apagarCliente: (ctx, _u, d) => Perfis.apagarCliente(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
   zerarSenhaCliente: (ctx, _u, d) => LoginCliente.zerarSenha(ctx, exigirTexto(d && d.clienteId, 'clienteId')),
   salvarPerfilCliente: (ctx, _u, d) => Perfis.salvarPerfil(ctx, exigirTexto(d && d.clienteId, 'clienteId'), (d && d.perfil) || {}),
   importarClientes: async (ctx) => {

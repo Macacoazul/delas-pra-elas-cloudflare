@@ -271,10 +271,14 @@ export async function testarAppDaLive({ navegador, servidor, passo, capturar }) 
     const beatriz = lerDocumentos(servidor, 'clientes').find((c) => c.nome === 'Beatriz Lima');
     assert.equal(beatriz.whatsapp, '(47) 99999-1234');
     assert.equal(beatriz.preExistente, true);
+    // depois de cadastrar, a janela fica aberta para os dados de entrega; fecha
+    await p1.locator('.painel-folha').getByRole('button', { name: 'Fechar' }).click();
     await p1.getByRole('button', { name: 'Todas', exact: true }).click();
-    await p1.getByPlaceholder('Buscar cliente').first().fill('beat');
+    await p1.getByLabel('Buscar cliente').fill('beat');
     await p1.getByRole('button', { name: /Beatriz Lima/ }).waitFor();
-    await p1.getByPlaceholder('Buscar cliente').first().fill('');
+    await p1.getByLabel('Buscar cliente').fill('99999-12');
+    await p1.getByRole('button', { name: /Beatriz Lima/ }).waitFor();
+    await p1.getByLabel('Buscar cliente').fill('');
   });
 
   await passo('mensagem do WhatsApp personalizada fica guardada', async () => {

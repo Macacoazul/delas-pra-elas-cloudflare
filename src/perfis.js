@@ -128,6 +128,33 @@ export async function salvarPerfil(ctx, clienteId, dados, { exigirTudo = false }
 }
 
 /**
+ * Apaga a cliente de vez (só quem não tem compras nem frete em andamento): a ficha, os dados de entrega, o e-mail de
+ * entrada e a senha da área da cliente.
+ */
+export async function apagarCliente(ctx, clienteId) {
+  const ficha = await ctx.db.doc(`clientes/${clienteId}`).get();
+  if (!ficha.exists) throw new ErroNegocio('nao_encontrada', 'Essa cliente já não existe.', 404);
+  const vendas = await ctx.db.collection('vendas').where('clienteId', '==', clienteId).limit(1).get();
+  if (vendas.docs.length) {
+    throw new ErroNegocio('tem_compras', 'Ela tem compras lançadas: não dá para apagar sem perder o histórico. Se é um cadastro repetido, use “Essa cliente está duplicada” para juntar.', 409);
+  }
+  const fretes = await ctx.db.collection('fretes').where('clienteId', '==', clienteId).get();
+  if (fretes.docs.some((d) => ['criado', 'aguardando_pagamento', 'pago', 'etiqueta', 'postado'].includes(d.data().status))) {
+    throw new ErroNegocio('tem_frete', 'Ela tem um frete em andamento. Termine ou cancele o frete antes de apagar.', 409);
+  }
+  const atual = await lerPerfil(ctx, clienteId);
+  const chaves = atual.email ? [await chaveDoEmail(ctx, atual.email), await chaveAntiga(ctx, atual.email)] : [];
+  for (const k of chaves) {
+    const s = await ctx.db.doc(`clientes_login/${k}`).get();
+    if (s.exists && s.data().clienteId === clienteId) await ctx.db.doc(`clientes_login/${k}`).delete();
+  }
+  await ctx.db.doc(`clientes_senha/${clienteId}`).delete();
+  await ctx.db.doc(`clientes_privado/${clienteId}`).delete();
+  await ctx.db.doc(`clientes/${clienteId}`).delete();
+  return { ok: true };
+}
+
+/**
  * Cliente dona deste e-mail: { clienteId, chave } (a chave do índice, que a sessão guarda) ou null.
  * Procura pela forma canônica e, se não achar, pela chave da versão anterior.
  */

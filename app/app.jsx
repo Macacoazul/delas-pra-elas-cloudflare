@@ -433,7 +433,9 @@ function App({ cliente }) {
     const dados = { nome: c.nome, whatsapp: c.whatsapp || '', instagram: c.instagram || '', preExistente: !!c.preExistente };
     if (DIA_VALIDO.test(c.criadaEm || '')) dados.criadaEm = c.criadaEm;
     else if (!c.id) dados.criadaEm = todayKey();
-    await gravar([{ col: 'clientes', id: c.id || novoId(), op: 'mesclar', dados }]);
+    const id = c.id || novoId();
+    await gravar([{ col: 'clientes', id, op: 'mesclar', dados }]);
+    return id;
   };
 
   const salvarConfig = (cfg) => gravar([{ col: 'config', id: 'geral', op: 'mesclar', dados: cfg }]);

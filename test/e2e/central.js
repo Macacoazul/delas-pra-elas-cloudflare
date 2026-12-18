@@ -203,6 +203,23 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     assert.deepEqual(await visita.problemas.lista(), []);
     await visita.contexto.close();
 
+    // Clientes: cadastrar, já preencher os dados de entrega, achar pelo @instagram e apagar
+    await menu.getByRole('link', { name: 'Clientes', exact: true }).click();
+    await q.getByRole('button', { name: 'Cadastrar cliente' }).click();
+    const folha = q.locator('.painel-folha');
+    await folha.locator('input').first().fill('Teste Apagar');
+    await folha.getByPlaceholder('@usuario').fill('@teste.apagar');
+    await folha.getByRole('button', { name: 'Cadastrar', exact: true }).click();
+    await ver(q, 'Salvar dados de entrega');
+    await folha.getByRole('button', { name: 'Fechar' }).click();
+    await q.getByRole('button', { name: 'Todas' }).click();
+    await q.getByLabel('Buscar cliente').fill('@teste.ap');
+    await q.getByText('Teste Apagar').first().click();
+    await folha.getByRole('button', { name: 'Apagar cliente', exact: true }).click();
+    await q.getByRole('button', { name: 'Sim, apagar' }).click();
+    await ver(q, 'Cliente apagada');
+    assert.equal(eco.banco.listar('clientes').some((c) => c.data.nome === 'Teste Apagar'), false);
+
     assert.deepEqual(await pc.problemas.lista(), []);
     await pc.contexto.close();
   });

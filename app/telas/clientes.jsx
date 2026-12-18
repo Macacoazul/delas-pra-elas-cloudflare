@@ -56,9 +56,11 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
       });
     });
     const q = norm(busca);
+    const qDigitos = busca.replace(/\D/g, '');
+    const qInsta = busca.trim().replace(/^@/, '').toLowerCase();
     return data.clientes
       .map((c) => ({ ...c, ...(st[c.id] || vazio) }))
-      .filter((c) => !q || norm(c.nome).includes(q))
+      .filter((c) => !q || norm(c.nome).includes(q) || (qDigitos.length >= 4 && String(c.whatsapp || '').replace(/\D/g, '').includes(qDigitos)) || (qInsta.length >= 3 && String(c.instagram || '').toLowerCase().includes(qInsta)))
       .filter((c) => (escopo === 'dia' ? c.pecasDia > 0 : true))
       .sort((a, b) =>
         escopo === 'dia' ? b.totalDia - a.totalDia : b.total - a.total || b.fila - a.fila
@@ -104,7 +106,8 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
         <input
           style={S.input}
           value={busca}
-          placeholder="Buscar cliente"
+          placeholder="Buscar por nome, WhatsApp ou @instagram"
+          aria-label="Buscar cliente"
           onChange={(e) => setBusca(e.target.value)}
         />
       </div>
@@ -143,8 +146,8 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
                 <div style={S.cliTotal}>{brl(escopo === 'dia' ? c.totalDia : c.total)}</div>
                 {escopo === 'dia' ? (
                   <div style={S.cliSub}>{brl(c.total)} no total</div>
-                ) : c.whatsapp ? (
-                  <div style={S.cliSub}>{c.whatsapp}</div>
+                ) : c.whatsapp || c.instagram ? (
+                  <div style={S.cliSub}>{[c.instagram && `@${c.instagram}`, c.whatsapp].filter(Boolean).join(' · ')}</div>
                 ) : null}
               </div>
             </button>
@@ -186,8 +189,18 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
           onMesclar={onMesclar}
           onClose={() => setForm(null)}
           onSave={async (x) => {
-            await onSave(x);
-            onFlash(x.id ? 'Cliente atualizada' : 'Cliente cadastrada');
+            const id = await onSave(x);
+            if (x.id) {
+              onFlash('Cliente atualizada');
+              setForm(null);
+            } else {
+              // cadastrou: a janela continua aberta para já preencher e-mail, CPF e endereço
+              onFlash('Cliente cadastrada. Agora, se quiser, os dados de entrega.');
+              setForm({ ...x, id, recemCriada: true });
+            }
+          }}
+          onApagado={() => {
+            onFlash('Cliente apagada');
             setForm(null);
           }}
         />
@@ -196,7 +209,20 @@ function Clientes({ data, dia, onSave, onFlash, onExport, onExportTudo, onMescla
   );
 }
 
-function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
+function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
+  const [apagando, setApagando] = useState('nao'); // nao | confirmando | ocupado
+  const [erroApagar, setErroApagar] = useState('');
+  const apagar = async () => {
+    setApagando('ocupado');
+    setErroApagar('');
+    try {
+      await perfis.apagar(c.id);
+      onApagado();
+    } catch (e) {
+      setErroApagar(e.message || 'Não consegui apagar.');
+      setApagando('nao');
+    }
+  };
   const [nome, setNome] = useState(c.nome || '');
   const [wpp, setWpp] = useState(c.whatsapp || '');
   const [insta, setInsta] = useState(c.instagram || '');
@@ -338,13 +364,34 @@ function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar 
             {editando ? 'Salvar alterações' : 'Cadastrar'}
           </button>
 
-          {editando && perfis && <DadosDeEntrega clienteId={c.id} perfis={perfis} onFlash={onFlash} />}
+          {editando && perfis && <DadosDeEntrega key={c.id} clienteId={c.id} perfis={perfis} onFlash={onFlash} abrirJa={!!c.recemCriada} />}
 
           {editando && onMesclar && (
             <button style={S.ctaGhost} onClick={() => setMesclando(true)}>
               Essa cliente está duplicada
             </button>
           )}
+
+          {editando && perfis && !c.pecas && (
+            apagando === 'nao' ? (
+              <button style={{ ...S.ctaGhost, color: t.red }} onClick={() => setApagando('confirmando')}>
+                Apagar cliente
+              </button>
+            ) : (
+              <div style={{ ...S.histBox, marginTop: 12, textAlign: 'left' }}>
+                <p style={{ margin: 0, fontSize: 14, color: t.ink, lineHeight: 1.5 }}>
+                  Apagar <strong>{c.nome}</strong> de vez? Some o cadastro, os dados de entrega e o acesso dela à área da cliente.
+                </p>
+                <button style={{ ...S.cta, background: t.red, marginTop: 12 }} disabled={apagando === 'ocupado'} onClick={apagar}>
+                  {apagando === 'ocupado' ? 'Apagando…' : 'Sim, apagar'}
+                </button>
+                <button style={S.ctaGhost} onClick={() => setApagando('nao')}>
+                  Não apagar
+                </button>
+              </div>
+            )
+          )}
+          {erroApagar && <p style={S.erro}>{erroApagar}</p>}
         </div>
       </div>
     </div>
@@ -352,7 +399,7 @@ function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar 
 }
 
 /** E-mail (login da área da cliente), CPF e endereço. Só abre quando a dona pede; o servidor guarda cifrado. */
-function DadosDeEntrega({ clienteId, perfis, onFlash }) {
+function DadosDeEntrega({ clienteId, perfis, onFlash, abrirJa }) {
   const [p, setP] = useState(null);
   const [estado, setEstado] = useState('fechado'); // fechado | carregando | aberto | salvando
   const [erro, setErro] = useState('');
@@ -372,6 +419,9 @@ function DadosDeEntrega({ clienteId, perfis, onFlash }) {
   useEffect(() => {
     abrir();
   }, [clienteId]);
+  useEffect(() => {
+    if (abrirJa) abrir();
+  }, []);
   const mudar = (campo, v) => setP({ ...p, [campo]: v });
   const mudarEnd = (campo, v) => setP({ ...p, endereco: { ...p.endereco, [campo]: v } });
   const salvar = async () => {

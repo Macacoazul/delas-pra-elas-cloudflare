@@ -12,29 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "d801629521b2ee4d",
+    etag: "f0932d431931492b",
     parte: 2,
     de: 4,
-    corpo: `      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
-      .forEach((v) => {
-        const c = mapa[v.clienteId] || {};
-        linhas.push(
-          [
-            esc(dataCurta(v.data)),
-            esc(c.nome || ""),
-            esc(v.codigo),
-            esc(v.peca),
-            esc(v.valor.toFixed(2).replace(".", ",")),
-            esc(v.brinde ? "Brinde" : v.pago ? "Pago" : "Pendente"),
-          ].join(";"),
-        );
-      });
-    return linhas.join("\\r\\n");
-  }
-
-  // app/mensagens.js
-  var soma = (vendas) => vendas.reduce((s, v) => s + v.valor, 0);
-  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
+    corpo: `  var plural = (n, um, varios) => \`\${n} \${n === 1 ? um : varios}\`;
   function agruparPorCliente(vendasDoDia, clientePorId) {
     const mapa = /* @__PURE__ */ new Map();
     vendasDoDia.forEach((v) => {
@@ -1237,9 +1218,23 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
         });
       });
       const q = norm(busca);
+      const qDigitos = busca.replace(/\\D/g, "");
+      const qInsta = busca.trim().replace(/^@/, "").toLowerCase();
       return data.clientes
         .map((c) => ({ ...c, ...(st3[c.id] || vazio) }))
-        .filter((c) => !q || norm(c.nome).includes(q))
+        .filter(
+          (c) =>
+            !q ||
+            norm(c.nome).includes(q) ||
+            (qDigitos.length >= 4 &&
+              String(c.whatsapp || "")
+                .replace(/\\D/g, "")
+                .includes(qDigitos)) ||
+            (qInsta.length >= 3 &&
+              String(c.instagram || "")
+                .toLowerCase()
+                .includes(qInsta)),
+        )
         .filter((c) => (escopo === "dia" ? c.pecasDia > 0 : true))
         .sort((a, b) => (escopo === "dia" ? b.totalDia - a.totalDia : b.total - a.total || b.fila - a.fila));
     }, [data, busca, escopo, dia]);
@@ -1288,7 +1283,8 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
         h("input", {
           style: S.input,
           value: busca,
-          placeholder: "Buscar cliente",
+          placeholder: "Buscar por nome, WhatsApp ou @instagram",
+          "aria-label": "Buscar cliente",
           onChange: (e) => setBusca(e.target.value),
         }),
       ),
@@ -1342,8 +1338,12 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
                   h("div", { style: S.cliTotal }, brl(escopo === "dia" ? c.totalDia : c.total)),
                   escopo === "dia"
                     ? h("div", { style: S.cliSub }, brl(c.total), " no total")
-                    : c.whatsapp
-                      ? h("div", { style: S.cliSub }, c.whatsapp)
+                    : c.whatsapp || c.instagram
+                      ? h(
+                          "div",
+                          { style: S.cliSub },
+                          [c.instagram && \`@\${c.instagram}\`, c.whatsapp].filter(Boolean).join(" · "),
+                        )
                       : null,
                 ),
               ),
@@ -1386,14 +1386,36 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
           onMesclar,
           onClose: () => setForm(null),
           onSave: async (x) => {
-            await onSave(x);
-            onFlash(x.id ? "Cliente atualizada" : "Cliente cadastrada");
+            const id = await onSave(x);
+            if (x.id) {
+              onFlash("Cliente atualizada");
+              setForm(null);
+            } else {
+              onFlash("Cliente cadastrada. Agora, se quiser, os dados de entrega.");
+              setForm({ ...x, id, recemCriada: true });
+            }
+          },
+          onApagado: () => {
+            onFlash("Cliente apagada");
             setForm(null);
           },
         }),
     );
   }
-  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
+  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
+    const [apagando, setApagando] = useState("nao");
+    const [erroApagar, setErroApagar] = useState("");
+    const apagar = async () => {
+      setApagando("ocupado");
+      setErroApagar("");
+      try {
+        await perfis.apagar(c.id);
+        onApagado();
+      } catch (e) {
+        setErroApagar(e.message || "Não consegui apagar.");
+        setApagando("nao");
+      }
+    };
     const [nome, setNome] = useState(c.nome || "");
     const [wpp, setWpp] = useState(c.whatsapp || "");
     const [insta, setInsta] = useState(c.instagram || "");
@@ -1426,8 +1448,6 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
             alvo
               ? h(
                   Fragment,
-                  null,
-                  h(
 `,
   },
 };
