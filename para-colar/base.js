@@ -464,11 +464,18 @@ const CAIXAS_PADRAO = [
 /** Remetente dos e-mails de acesso: "ana@loja.com" ou "Delas pra Elas <acesso@loja.com>". */
 const EMAIL_DE = /^(?:[^<>@\r\n"]{1,60} <[^\s@<>]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24}>|[^\s@<>]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24})$/;
 
+/** Perfil do Instagram da loja (para o aviso "estamos ao vivo"): aceita @perfil, perfil ou o endereço; guarda o endereço. */
+function perfilDoInstagram(v) {
+  const t = texto(v, 120).replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+  return /^[A-Za-z0-9._]{1,30}$/.test(t) ? `https://www.instagram.com/${t}/` : '';
+}
+
 /** Área das clientes: se elas podem pedir o frete sozinhas, com que caixa e peso, e quem assina o e-mail do código de acesso. */
 function normalizarCentral(raw) {
   const c = raw && typeof raw === 'object' ? raw : {};
   const de = texto(c.emailDe, 120);
   return {
+    instagram: perfilDoInstagram(c.instagram),
     ativa: c.ativa !== false,
     caixaId: texto(c.caixaId, 20).replace(/[^A-Za-z0-9_-]/g, ''),
     pesoBaseKg: numeroEntre(c.pesoBaseKg, 0, 30, 0.2),

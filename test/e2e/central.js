@@ -147,6 +147,39 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await q.getByRole('dialog', { name: 'Ajustes dos fretes' }).waitFor();
     await capturar(q, 'painel-computador-ajustes');
     assert.equal(await q.getByRole('complementary', { name: 'Menu do painel' }).getByRole('link', { name: 'Área das clientes' }).getAttribute('href'), '/minha-central');
+    await q.getByRole('dialog', { name: 'Ajustes dos fretes' }).getByRole('button', { name: 'Fechar' }).click();
+
+    // Pagamentos: quem deve, quanto (com o brinde descontado) e o link de frete aberto
+    await menu.getByRole('link', { name: /Pagamentos/ }).click();
+    await q.getByRole('heading', { name: 'Pagamentos' }).waitFor();
+    await ver(q, 'Ana Paula Ribeiro');
+    await ver(q, 'R$ 173,90');
+    await ver(q, /Link enviado/);
+    await capturar(q, 'painel-computador-pagamentos');
+
+    // Relatórios do mês e Postagens
+    await menu.getByRole('link', { name: 'Relatórios' }).click();
+    await ver(q, 'Lives do mês');
+    await ver(q, 'Quem mais comprou');
+    await menu.getByRole('link', { name: /Postagens/ }).click();
+    await ver(q, 'Falta gerar a etiqueta');
+
+    // Painel: liga o aviso de live; a cliente vê na tela de entrada da central, sem estar logada
+    await menu.getByRole('link', { name: 'Painel' }).click();
+    await ver(q, 'Falta pagar');
+    await q.getByRole('button', { name: 'Avisar que estou ao vivo' }).click();
+    await ver(q, /estamos ao vivo/);
+    await capturar(q, 'painel-computador-painel');
+    const visita = await abrirPagina(navegador);
+    visita.problemas.permitir(/status of 401/);
+    await visita.pagina.goto(`${servidor.url}/minha-central`);
+    await ver(visita.pagina, 'Estamos ao vivo agora');
+    await capturar(visita.pagina, 'central-07-ao-vivo');
+    await q.getByRole('button', { name: 'A live acabou' }).click();
+    await ver(q, 'Sem aviso de live agora');
+    assert.deepEqual(await visita.problemas.lista(), []);
+    await visita.contexto.close();
+
     assert.deepEqual(await pc.problemas.lista(), []);
     await pc.contexto.close();
   });

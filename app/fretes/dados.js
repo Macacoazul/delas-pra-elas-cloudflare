@@ -89,6 +89,27 @@ function aplicar(mapa, resposta, colecao) {
   return resposta.ate;
 }
 
+/** Clientes, vendas e estampas do app da live (para Painel, Pagamentos e Relatórios). Só leitura. */
+export async function lerDadosDaLive() {
+  const mapas = { clientes: new Map(), vendas: new Map(), estampas: new Map() };
+  let desde = 0;
+  for (let volta = 0; volta < 60; volta += 1) {
+    const r = await pedir('GET', `/api/app/estado?desde=${desde}&c=clientes,vendas,estampas`, undefined, 30_000);
+    let ate = desde;
+    for (const col of Object.keys(mapas)) ate = aplicar(mapas[col], r, col);
+    desde = ate;
+    if (r.completo) break;
+  }
+  return { clientes: [...mapas.clientes.values()], vendas: [...mapas.vendas.values()], estampas: [...mapas.estampas.values()] };
+}
+
+/** Grava alterações no app da live (o mesmo caminho que o app usa; o servidor confere cada campo). */
+export const gravarNoApp = (ops) => pedir('POST', '/api/app/gravar', { ops }, 30_000);
+
+/** Aviso "estamos ao vivo" para as clientes. */
+export const statusDaLive = () => pedir('GET', '/api/cliente/live', undefined, 15_000);
+export const marcarLive = (aoVivo) => pedir('POST', '/api/app/live', { aoVivo }, 15_000);
+
 /** Todas as clientes cadastradas no app da live. */
 export async function listarClientes() {
   const mapa = new Map();

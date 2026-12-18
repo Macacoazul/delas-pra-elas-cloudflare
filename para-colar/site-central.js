@@ -36,7 +36,7 @@ export default {
   },
   "/central.css": {
     tipo: "text/css; charset=utf-8",
-    etag: "8bf90837a349e9f3",
+    etag: "56175a973a94b1e1",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Minha central (área da cliente) — Delas para Elas, brechó & outlet
    Estilo da logo do Instagram: marfim, dourado e marrom, serifa clássica e a flor de pétalas em coração.
@@ -214,11 +214,28 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
 
 .toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 10; background: var(--tinta); color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 40px); }
 @media (min-width: 860px) { .toast { bottom: 28px; } }
+
+/* ── aviso de live ───────────────────────────────────────── */
+.ao-vivo { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 14px; border: 1px solid var(--linha); border-radius: 14px; background: var(--branco); color: var(--tinta); text-decoration: none; }
+.ao-vivo-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.ao-vivo-texto strong { font-weight: 500; font-size: 15px; }
+.ao-vivo-texto small { font-size: 13px; color: var(--tinta-suave); }
+.ao-vivo-texto small a { color: var(--bronze); }
+.ao-vivo .pulso { position: relative; flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; background: var(--tijolo); }
+.ao-vivo .pulso::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--tijolo); opacity: 0; animation: pulso 1.6s ease-out infinite; }
+.ao-vivo .pulso.parado { background: var(--tinta-fraca); }
+.ao-vivo .pulso.parado::after { display: none; }
+@keyframes pulso { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+.ao-vivo.ligada { border-color: var(--tijolo); background: var(--tijolo-claro); }
+.ao-vivo.ligada strong { color: var(--tijolo); }
+.ao-vivo-acao { flex: 0 0 auto; background: var(--tijolo); color: #fff; font-size: 14px; font-weight: 500; padding: 8px 14px; border-radius: 10px; }
+.ao-vivo-entrada { width: 100%; max-width: 400px; }
+.ao-vivo-entrada .ao-vivo { margin-top: 22px; }
 `,
   },
   "/central.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "9b39d4e5b0d4d46b",
+    etag: "4f264572f7fbf7d1",
     corpo: `/* central.js — a Minha central (área da cliente)
    ARQUIVO GERADO por "npm run site" a partir da pasta app/. Não edite aqui: o código-fonte comentado fica lá. */
 (() => {
@@ -269,6 +286,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
     return d;
   };
   var linkSeguro = (url) => {
+    if (!url) return "";
     try {
       const u = new URL(String(url || ""), location.origin);
       return u.protocol === "https:" || u.origin === location.origin ? u.href : "";
@@ -427,6 +445,69 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
   }
   var FlorPequena = () =>
     h("svg", { viewBox: "-64 -64 128 128", "aria-hidden": "true", class: "selo-flor" }, h(Flor, { fio: 4 }));
+  function useLive() {
+    const [live, setLive] = useState(null);
+    useEffect(() => {
+      const ler = () => {
+        if (document.hidden) return;
+        chamar("GET", "/live").then(setLive, () => {});
+      };
+      ler();
+      const i = setInterval(ler, 6e4);
+      document.addEventListener("visibilitychange", ler);
+      return () => {
+        clearInterval(i);
+        document.removeEventListener("visibilitychange", ler);
+      };
+    }, []);
+    return live;
+  }
+  function AvisoDeLive({ live }) {
+    if (!live) return null;
+    const insta = linkSeguro(live.instagram);
+    if (live.aoVivo) {
+      const conteudo = h(
+        Fragment,
+        null,
+        h("span", { class: "pulso", "aria-hidden": "true" }),
+        h(
+          "span",
+          { class: "ao-vivo-texto" },
+          h("strong", null, "Estamos ao vivo agora"),
+          h("small", null, "Corre pra live: as peças saem rapidinho."),
+        ),
+        insta && h("span", { class: "ao-vivo-acao" }, "Assistir"),
+      );
+      return insta
+        ? h(
+            "a",
+            { class: "ao-vivo ligada", href: insta, target: "_blank", rel: "noopener noreferrer", role: "status" },
+            conteudo,
+          )
+        : h("div", { class: "ao-vivo ligada", role: "status" }, conteudo);
+    }
+    return h(
+      "div",
+      { class: "ao-vivo", role: "status" },
+      h("span", { class: "pulso parado", "aria-hidden": "true" }),
+      h(
+        "span",
+        { class: "ao-vivo-texto" },
+        h("strong", null, "Nenhuma live agora"),
+        insta
+          ? h(
+              "small",
+              null,
+              "Acompanhe o",
+              " ",
+              h("a", { href: insta, target: "_blank", rel: "noopener noreferrer" }, "Instagram da loja"),
+              " ",
+              "para saber da próxima.",
+            )
+          : h("small", null, "Quando a loja entrar ao vivo, o aviso aparece aqui."),
+      ),
+    );
+  }
   var ERROS_DA_VOLTA = {
     sem_cadastro:
       "Esse e-mail do Google não está no cadastro da loja. Entre com o e-mail que você passou para a loja, ou fale com ela no WhatsApp.",
@@ -436,7 +517,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
     google_desligado: "A entrada com o Google ainda não foi ligada pela loja. Use o código no e-mail.",
     muitas_tentativas: "Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.",
   };
-  function Entrada({ aoEntrar, erroInicial }) {
+  function Entrada({ aoEntrar, erroInicial, live }) {
     const [metodos, setMetodos] = useState(null);
     const [etapa, setEtapa] = useState("email");
     const [email, setEmail] = useState("");
@@ -489,6 +570,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
       "main",
       { class: "entrada" },
       h("div", { class: "pendurado" }, h(Selo, null)),
+      h("div", { class: "ao-vivo-entrada" }, h(AvisoDeLive, { live })),
       h(
         "section",
         { class: "cartao-entrada", "aria-labelledby": "titulo-entrada" },
@@ -1194,7 +1276,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
     const a = location.hash.replace("#", "");
     return ABAS.some(([id]) => id === a) ? a : "sacolinha";
   };
-  function Central({ dados, recarregar, sair }) {
+  function Central({ dados, recarregar, sair, live }) {
     const [aba, setAba] = useState(abaDoEndereco);
     useEffect(() => {
       const ouvir = () => setAba(abaDoEndereco());
@@ -1238,6 +1320,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
       h(
         "main",
         { class: "conteudo" },
+        h(AvisoDeLive, { live }),
         aba === "sacolinha" && h(Sacolinha, { dados, recarregar, irPara }),
         aba === "envios" && h(Envios, { dados }),
         aba === "pagamentos" && h(Pagamentos, { dados }),
@@ -1247,6 +1330,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
   }
   function Raiz() {
     const [estado, setEstado] = useState({ tela: "abrindo" });
+    const live = useLive();
     const [erroDaVolta] = useState(() => {
       const p = new URLSearchParams(location.search).get("erro");
       if (p) history.replaceState(null, "", location.pathname + location.hash);
@@ -1269,7 +1353,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
       setEstado({ tela: "entrada" });
     }
     if (estado.tela === "abrindo") return h("p", { class: "abrindo" }, "Abrindo a sua central…");
-    if (estado.tela === "entrada") return h(Entrada, { aoEntrar: carregar, erroInicial: erroDaVolta });
+    if (estado.tela === "entrada") return h(Entrada, { aoEntrar: carregar, erroInicial: erroDaVolta, live });
     if (estado.tela === "falha")
       return h(
         "main",
@@ -1277,7 +1361,7 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
         h("p", { class: "aviso erro", role: "alert" }, estado.msg),
         h("button", { class: "botao", type: "button", onClick: carregar }, "Tentar de novo"),
       );
-    return h(Central, { dados: estado.dados, recarregar: carregar, sair });
+    return h(Central, { dados: estado.dados, recarregar: carregar, sair, live });
   }
   createRoot(document.getElementById("central")).render(h(Raiz, null));
 })();

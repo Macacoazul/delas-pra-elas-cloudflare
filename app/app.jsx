@@ -24,6 +24,7 @@ import { Farm } from './telas/farm.jsx';
 import { SheetBrinde } from './telas/brinde.jsx';
 import { SheetConta, SheetTrocarSenha, SheetEquipe, SheetRestaurar } from './telas/conta.jsx';
 import { Moldura } from './moldura.jsx';
+import { AvisoDeLive } from './telas/aviso-live.jsx';
 
 /* A aba aberta fica no endereço (#live, #farm…): o menu da tela de Fretes leva direto para ela. */
 const ABA_DO_ENDERECO = { '#live': 'hoje', '#farm': 'farm', '#calendario': 'calendario', '#clientes': 'clientes' };
@@ -497,9 +498,14 @@ function App({ cliente }) {
               Clientes
             </button>
             {estado.usuario && estado.usuario.papel === 'dono' && (
-              <a style={{ ...S.tab, textDecoration: 'none' }} href="/fretes.html">
-                Fretes
-              </a>
+              <>
+                <a style={{ ...S.tab, textDecoration: 'none' }} href="/fretes.html">
+                  Fretes
+                </a>
+                <a style={{ ...S.tab, textDecoration: 'none' }} href="/fretes.html#painel">
+                  Painel
+                </a>
+              </>
             )}
           </div>
         </header>
@@ -531,6 +537,8 @@ function App({ cliente }) {
                 ›
               </button>
             </div>
+
+            {dia === todayKey() && <AvisoDeLive onFlash={flash} />}
 
             <Resumo r={resumo} />
 

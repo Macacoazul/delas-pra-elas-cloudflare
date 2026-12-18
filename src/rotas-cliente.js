@@ -8,6 +8,7 @@
  */
 import * as Login from './login-cliente.js';
 import * as Central from './central.js';
+import * as Live from './live.js';
 
 const objeto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const ok = (corpo) => ({ http: 200, corpo });
@@ -24,5 +25,7 @@ const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.clie
 const pedirFrete = async (ctx, p) => ok(await Central.pedirFrete(ctx, p.cliente.clienteId, objeto(p.corpo)));
 const preencher = async (ctx, p) => ok(await Central.preencher(ctx, p.cliente.clienteId, p.params.token));
 const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
+const live = async (ctx) => ok(await Live.statusDaLive(ctx));
+const marcarLive = async (ctx, p) => ok(await Live.marcarLive(ctx, p.eu, objeto(p.corpo)));
 
-export { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep };
+export { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };

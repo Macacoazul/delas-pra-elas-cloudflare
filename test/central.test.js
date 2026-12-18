@@ -357,3 +357,31 @@ test('página: /minha-central entrega a central; métodos dizem só o que está 
   const m = await navegador().pedir('GET', '/api/cliente/metodos');
   assert.deepEqual(m.json, { google: true, email: true });
 });
+
+test('aviso de live: a equipe liga e desliga; qualquer pessoa vê (sem dados de ninguém); some sozinho e pede login para mudar', async () => {
+  const visitante = navegador();
+  assert.deepEqual((await visitante.pedir('GET', '/api/cliente/live')).json, { aoVivo: false, desde: 0, instagram: '' });
+  const semLogin = await visitante.pedir('POST', '/api/app/live', { corpo: { aoVivo: true } });
+  assert.equal(semLogin.status, 401);
+  const r = await dona.pedir('POST', '/api/app/live', { corpo: { aoVivo: true } });
+  assert.equal(r.status, 200, r.texto);
+  const visto = (await visitante.pedir('GET', '/api/cliente/live')).json;
+  assert.equal(visto.aoVivo, true);
+  assert.ok(visto.desde > 0);
+  assert.ok(!JSON.stringify(visto).includes('dona@'), 'não diz quem ligou');
+  const ruim = await dona.pedir('POST', '/api/app/live', { corpo: { aoVivo: 'sim' } });
+  assert.equal(ruim.status, 400);
+  await dona.pedir('POST', '/api/app/live', { corpo: { aoVivo: false } });
+  assert.equal((await visitante.pedir('GET', '/api/cliente/live')).json.aoVivo, false);
+  // esqueceu ligado: depois de 6 horas o aviso some sozinho
+  eco.banco.gravar('loja/live', { aoVivo: true, desde: Date.now() - 7 * 3600e3, ate: Date.now() - 3600e3 });
+  assert.equal((await visitante.pedir('GET', '/api/cliente/live')).json.aoVivo, false);
+});
+
+test('Instagram da loja nos ajustes: aceita @perfil ou o endereço e guarda sempre o endereço', async () => {
+  const { normalizarConfig } = await import('../src/dados.js');
+  for (const v of ['@delasparaelas', 'delasparaelas', 'https://www.instagram.com/delasparaelas/?hl=pt', 'instagram.com/delasparaelas']) {
+    assert.equal(normalizarConfig({ central: { instagram: v } }).central.instagram, 'https://www.instagram.com/delasparaelas/', v);
+  }
+  assert.equal(normalizarConfig({ central: { instagram: 'javascript:alert(1)' } }).central.instagram, '');
+});

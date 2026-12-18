@@ -34,10 +34,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .painel-marca { display: flex; align-items: center; gap: 12px; padding: 4px 10px 22px; text-decoration: none; color: #452E10; }
   .painel-marca span { font-family: "Cormorant Garamond", Garamond, Georgia, serif; font-weight: 600; font-size: 15px; letter-spacing: .16em; text-transform: uppercase; line-height: 1.25; }
   .painel-marca small { display: block; font-family: "DM Sans", sans-serif; font-weight: 400; font-size: 12px; letter-spacing: 0; text-transform: none; color: #7B6448; }
-  .painel-grupo { margin-bottom: 14px; }
+  .painel-grupo { margin-bottom: 10px; }
   .painel-grupo-nome { margin: 0 10px 6px; font-size: 12.5px; color: #A8977F; }
   .painel-item {
-    display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; margin: 2px 0; border-radius: 12px; border: 0; background: none;
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; margin: 1px 0; border-radius: 12px; border: 0; background: none;
     color: #5E4A33; font-size: 15px; text-decoration: none; text-align: left; cursor: pointer;
   }
   .painel-item:hover { background: #F5EAD5; color: #452E10; }

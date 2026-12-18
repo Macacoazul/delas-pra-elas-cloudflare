@@ -119,6 +119,8 @@ export const S = {
   chips: { display: 'flex', gap: 8, overflowX: 'auto', padding: '14px 20px 2px', scrollbarWidth: 'none' },
   chip: { flexShrink: 0, background: t.surface, border: `1px solid ${t.line}`, borderRadius: 20, padding: '8px 13px', fontSize: 14, color: t.inkSoft, fontFamily: 'inherit', cursor: 'pointer' },
   chipOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
+  secaoAba: { flexShrink: 0, background: 'none', border: 'none', borderBottom: '2px solid transparent', padding: '8px 2px', marginRight: 12, fontSize: 15, color: t.inkSoft, fontFamily: 'inherit', cursor: 'pointer' },
+  secaoAbaOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
 
   list: { padding: '14px 20px 0' },
   empty: { padding: '48px 8px', textAlign: 'center' },

@@ -578,6 +578,32 @@
       .replace(/\s+/g, " ");
   var brl = (n) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   var preencher = (txt, vals) => String(txt || "").replace(/\{(\w+)\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
+  var dataCurta = (k) => {
+    const [y, m, d] = k.split("-");
+    return `${d}/${m}/${y}`;
+  };
+  function csvVendas(vendas, clientes) {
+    const mapa = {};
+    clientes.forEach((c) => (mapa[c.id] = c));
+    const esc = (x) => `"${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"`;
+    const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
+    [...vendas]
+      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
+      .forEach((v) => {
+        const c = mapa[v.clienteId] || {};
+        linhas.push(
+          [
+            esc(dataCurta(v.data)),
+            esc(c.nome || ""),
+            esc(v.codigo),
+            esc(v.peca),
+            esc(v.valor.toFixed(2).replace(".", ",")),
+            esc(v.brinde ? "Brinde" : v.pago ? "Pago" : "Pendente"),
+          ].join(";"),
+        );
+      });
+    return linhas.join("\r\n");
+  }
 
   // app/mensagens.js
   function numeroDoWhatsapp(whatsapp) {
@@ -738,6 +764,19 @@
       cursor: "pointer",
     },
     chipOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
+    secaoAba: {
+      flexShrink: 0,
+      background: "none",
+      border: "none",
+      borderBottom: "2px solid transparent",
+      padding: "8px 2px",
+      marginRight: 12,
+      fontSize: 15,
+      color: t.inkSoft,
+      fontFamily: "inherit",
+      cursor: "pointer",
+    },
+    secaoAbaOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
     list: { padding: "14px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
     emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
@@ -1063,6 +1102,29 @@
     }
     return resposta.ate;
   }
+  async function lerDadosDaLive() {
+    const mapas = {
+      clientes: /* @__PURE__ */ new Map(),
+      vendas: /* @__PURE__ */ new Map(),
+      estampas: /* @__PURE__ */ new Map(),
+    };
+    let desde = 0;
+    for (let volta = 0; volta < 60; volta += 1) {
+      const r = await pedir("GET", `/api/app/estado?desde=${desde}&c=clientes,vendas,estampas`, void 0, 3e4);
+      let ate = desde;
+      for (const col of Object.keys(mapas)) ate = aplicar(mapas[col], r, col);
+      desde = ate;
+      if (r.completo) break;
+    }
+    return {
+      clientes: [...mapas.clientes.values()],
+      vendas: [...mapas.vendas.values()],
+      estampas: [...mapas.estampas.values()],
+    };
+  }
+  var gravarNoApp = (ops) => pedir("POST", "/api/app/gravar", { ops }, 3e4);
+  var statusDaLive = () => pedir("GET", "/api/cliente/live", void 0, 15e3);
+  var marcarLive = (aoVivo) => pedir("POST", "/api/app/live", { aoVivo }, 15e3);
   async function listarClientes() {
     const mapa = /* @__PURE__ */ new Map();
     let desde = 0;
@@ -1278,6 +1340,769 @@
     );
   }
 
+  // app/fretes/secoes.jsx
+  var ABERTOS = ["criado", "aguardando_pagamento"];
+  var centavos = (v) => Math.round((Number(v) || 0) * 100);
+  var primeiroNome = (s) =>
+    String(s || "")
+      .trim()
+      .split(/\s+/)[0] || "";
+  var plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  var MESES = [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+  ];
+  var E = {
+    pagina: { padding: "6px 20px 0" },
+    subtitulo: { fontSize: 15, color: t.inkSoft, margin: "0 0 6px", lineHeight: 1.5 },
+    grade: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginTop: 14 },
+    numero: {
+      display: "block",
+      textAlign: "left",
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 16,
+      padding: "14px 16px",
+      fontFamily: "inherit",
+      color: t.ink,
+      cursor: "pointer",
+      width: "100%",
+    },
+    numeroValor: {
+      fontFamily: display,
+      fontWeight: 600,
+      fontSize: 30,
+      lineHeight: 1.1,
+      display: "block",
+      marginTop: 6,
+    },
+    numeroRotulo: { fontSize: 13.5, color: t.inkSoft },
+    numeroDetalhe: { fontSize: 12.5, color: t.inkFaint, marginTop: 2, display: "block" },
+    secao: { fontFamily: display, fontWeight: 600, fontSize: 24, color: t.ink, margin: "28px 0 8px" },
+    linha: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 12,
+      padding: "11px 0",
+      borderBottom: `1px solid ${t.line}`,
+      fontSize: 15,
+    },
+    tabela: { width: "100%", borderCollapse: "collapse", fontSize: 14.5, marginTop: 6 },
+    th: {
+      textAlign: "left",
+      fontWeight: 500,
+      color: t.inkSoft,
+      fontSize: 13,
+      padding: "8px 8px 8px 0",
+      borderBottom: `1px solid ${t.line}`,
+    },
+    td: { padding: "10px 8px 10px 0", borderBottom: `1px solid ${t.line}`, color: t.ink },
+    caixaLive: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 14,
+      flexWrap: "wrap",
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 16,
+      padding: "14px 16px",
+      marginTop: 14,
+    },
+    bolinha: (ligada) => ({
+      display: "inline-block",
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      background: ligada ? t.red : t.inkFaint,
+      marginRight: 8,
+      boxShadow: ligada ? `0 0 0 4px ${t.redSoft}` : "none",
+    }),
+    botaoPequeno: {
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 10,
+      padding: "9px 13px",
+      fontSize: 14,
+      color: t.ink,
+      fontFamily: "inherit",
+      cursor: "pointer",
+      textDecoration: "none",
+      display: "inline-block",
+    },
+    botaoForte: {
+      background: t.rose,
+      border: "none",
+      borderRadius: 10,
+      padding: "10px 14px",
+      fontSize: 14,
+      color: "#fff",
+      fontFamily: "inherit",
+      cursor: "pointer",
+      fontWeight: 500,
+    },
+    acoes: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 },
+  };
+  function situacaoDasClientes(dados, fretes) {
+    const clientes = new Map((dados.clientes || []).map((c) => [c.id, c]));
+    const porId = /* @__PURE__ */ new Map();
+    const de = (id) => {
+      if (!porId.has(id))
+        porId.set(id, {
+          id,
+          cliente: clientes.get(id) || { id, nome: "(cliente apagada)" },
+          abertas: [],
+          brindes: [],
+          pagasCentavos: 0,
+          ultima: "",
+          linkAberto: null,
+          fretesPagos: 0,
+        });
+      return porId.get(id);
+    };
+    for (const v of dados.vendas || []) {
+      if (!v.clienteId || !v.data) continue;
+      const c = de(v.clienteId);
+      if (v.data > c.ultima) c.ultima = v.data;
+      if (v.brinde) {
+        if (!v.usadoNoFrete) c.brindes.push(v);
+      } else if (v.pago) c.pagasCentavos += centavos(v.valor);
+      else if (Number(v.valor) > 0) c.abertas.push(v);
+    }
+    for (const f of fretes || []) {
+      if (!f.clienteId || !porId.has(f.clienteId)) continue;
+      const c = porId.get(f.clienteId);
+      if (ABERTOS.includes(f.status) && (!c.linkAberto || f.criadoEm > c.linkAberto.criadoEm)) c.linkAberto = f;
+      if (["pago", "etiqueta", "postado", "entregue"].includes(f.status)) c.fretesPagos += 1;
+    }
+    return [...porId.values()].map((c) => {
+      const aberto = c.abertas.reduce((t2, v) => t2 + centavos(v.valor), 0);
+      const brinde = Math.min(
+        aberto,
+        c.brindes.reduce((t2, v) => t2 - centavos(v.valor), 0),
+      );
+      return { ...c, abertoCentavos: aberto, brindeCentavos: brinde, faltaCentavos: aberto - brinde };
+    });
+  }
+  function mensagemDeCobranca(c, site) {
+    const linhas = c.abertas
+      .slice()
+      .sort((a, b) => a.data.localeCompare(b.data))
+      .map((v) => `• ${v.peca} — ${brl(Number(v.valor))}`);
+    if (c.brindeCentavos) linhas.push(`• Brinde — desconto de ${brlCentavos(c.brindeCentavos)}`);
+    const central = site ? `${site.replace(/\/+$/, "")}/minha-central` : "";
+    return [
+      `Oi, ${primeiroNome(c.cliente.nome)}! Suas peças da Delas para Elas:`,
+      ...linhas,
+      `Total das peças: ${brlCentavos(c.faltaCentavos)}`,
+      central
+        ? `Para pagar e escolher o frete, entre na sua central com o seu e-mail: ${central}`
+        : "Me avise para eu mandar o link de pagamento com o frete.",
+    ].join("\n");
+  }
+  function CaixaDaLive({ live, onLive }) {
+    const [ocupado, setOcupado] = useState(false);
+    const mudar = async (aoVivo) => {
+      setOcupado(true);
+      try {
+        await onLive(aoVivo);
+      } finally {
+        setOcupado(false);
+      }
+    };
+    const ligada = !!(live && live.aoVivo);
+    return h(
+      "div",
+      { style: E.caixaLive },
+      h(
+        "div",
+        null,
+        h(
+          "div",
+          { style: { fontWeight: 500, fontSize: 16 } },
+          h("span", { style: E.bolinha(ligada) }),
+          ligada ? "As clientes estão vendo: “estamos ao vivo”" : "Sem aviso de live agora",
+        ),
+        h(
+          "div",
+          { style: { ...E.numeroDetalhe, fontSize: 13 } },
+          ligada
+            ? `Ligado às ${new Date(live.desde).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Some sozinho depois de 6 horas.`
+            : "Ligue quando começar: aparece na área das clientes, até na tela de entrada.",
+        ),
+      ),
+      h(BotaoAcao, {
+        estilo: ligada ? E.botaoPequeno : E.botaoForte,
+        ocupado,
+        rotulo: ligada ? "A live acabou" : "Avisar que estou ao vivo",
+        rotuloOcupado: "Salvando…",
+        onClick: () => mudar(!ligada),
+      }),
+    );
+  }
+  function Numero({ rotulo, valor, detalhe, onClick }) {
+    return h(
+      "button",
+      { style: E.numero, onClick },
+      h("span", { style: E.numeroRotulo }, rotulo),
+      h("span", { style: E.numeroValor }, valor),
+      detalhe && h("span", { style: E.numeroDetalhe }, detalhe),
+    );
+  }
+  function PainelLoja({ fretes, dados, carregouDados, live, onLive, irPara, abrirFrete, agora }) {
+    const situacoes = useMemo(() => situacaoDasClientes(dados, fretes), [dados, fretes]);
+    const devendo = situacoes.filter((c) => c.faltaCentavos > 0);
+    const falta = devendo.reduce((x, c) => x + c.faltaCentavos, 0);
+    const aguardando = fretes.filter((f) => ABERTOS.includes(f.status));
+    const paraEtiqueta = fretes.filter((f) => f.status === "pago");
+    const paraPostar = fretes.filter((f) => f.status === "etiqueta");
+    const caminho = fretes.filter((f) => f.status === "postado");
+    const mes = new Date(agora - 3 * 36e5).toISOString().slice(0, 7);
+    const doMes = (dados.vendas || []).filter(
+      (v) => v.data && v.data.startsWith(mes) && !v.brinde && Number(v.valor) > 0,
+    );
+    const vendidoMes = doMes.reduce((x, v) => x + centavos(v.valor), 0);
+    return h(
+      "div",
+      { style: E.pagina },
+      h(CaixaDaLive, { live, onLive }),
+      h(
+        "div",
+        { style: E.grade },
+        h(Numero, {
+          rotulo: "Falta pagar",
+          valor: carregouDados ? brlCentavos(falta) : "…",
+          detalhe: carregouDados ? plural(devendo.length, "cliente", "clientes") : "",
+          onClick: () => irPara("pagamentos"),
+        }),
+        h(Numero, {
+          rotulo: "Links esperando pagamento",
+          valor: aguardando.length,
+          detalhe: "clientes com link aberto",
+          onClick: () => irPara("fretes", "aguardando"),
+        }),
+        h(Numero, {
+          rotulo: "Falta enviar",
+          valor: paraEtiqueta.length + paraPostar.length,
+          detalhe: `${paraEtiqueta.length} sem etiqueta, ${paraPostar.length} para postar`,
+          onClick: () => irPara("postagens"),
+        }),
+        h(Numero, {
+          rotulo: "A caminho",
+          valor: caminho.length,
+          detalhe: "postados, ainda não entregues",
+          onClick: () => irPara("postagens"),
+        }),
+        h(Numero, {
+          rotulo: `Vendido em ${MESES[Number(mes.slice(5)) - 1]}`,
+          valor: carregouDados ? brlCentavos(vendidoMes) : "…",
+          detalhe: carregouDados ? plural(doMes.length, "peça", "peças") : "",
+          onClick: () => irPara("relatorios"),
+        }),
+      ),
+      h("h2", { style: E.secao }, "O que fazer agora"),
+      paraEtiqueta.length + paraPostar.length === 0 && !aguardando.length
+        ? h(
+            "p",
+            { style: E.subtitulo },
+            "Nada pendente nos fretes. Quando uma cliente pagar, ela aparece aqui para você gerar a etiqueta.",
+          )
+        : h(
+            "div",
+            null,
+            [
+              ...paraEtiqueta.map((f) => [f, "Pagou: gerar a etiqueta", "green"]),
+              ...paraPostar.map((f) => [f, "Etiqueta pronta: levar para postar", "green"]),
+              ...aguardando
+                .slice(0, 6)
+                .map((f) => [f, f.pagamento ? "Esperando o pagamento" : "Esperando escolher o frete", "amber"]),
+            ].map(([f, txt, cor]) =>
+              h(
+                "button",
+                {
+                  key: f.id,
+                  style: {
+                    ...S2.card,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 12,
+                  },
+                  onClick: () => abrirFrete(f.id),
+                },
+                h(
+                  "span",
+                  { style: { minWidth: 0 } },
+                  h("span", { style: S2.cliNome }, f.clienteNome),
+                  h("span", { style: { ...S2.cliSub, display: "block" } }, dataHora(f.atualizadoEm || f.criadoEm)),
+                ),
+                h(ChipStatus, { cor }, txt),
+              ),
+            ),
+          ),
+    );
+  }
+  var FILTROS_PAGAMENTO = [
+    ["falta", "Falta pagar", (c) => c.faltaCentavos > 0],
+    ["link", "Link aberto", (c) => !!c.linkAberto],
+    ["emdia", "Em dia", (c) => c.faltaCentavos <= 0],
+    ["todas", "Todas", () => true],
+  ];
+  function LinhaDaCliente({ c, site, onCriarLink, onMarcarPagas, onFlash }) {
+    const [aberta, setAberta] = useState(false);
+    const [confirmando, setConfirmando] = useState(false);
+    const [ocupado, setOcupado] = useState(false);
+    const status = c.linkAberto
+      ? {
+          txt: c.linkAberto.pagamento ? "Link enviado: esperando pagar" : "Link enviado: falta escolher o frete",
+          cor: "amber",
+        }
+      : c.faltaCentavos > 0
+        ? { txt: "Sem link de pagamento", cor: "rose" }
+        : { txt: "Em dia", cor: "green" };
+    const whats = c.cliente.whatsapp ? linkDoWhatsapp(c.cliente.whatsapp, mensagemDeCobranca(c, site)) : "";
+    const marcar = async () => {
+      setOcupado(true);
+      try {
+        await onMarcarPagas(c);
+        onFlash(`${primeiroNome(c.cliente.nome)}: peças marcadas como pagas`);
+        setConfirmando(false);
+      } catch (e) {
+        onFlash(e.message);
+      }
+      setOcupado(false);
+    };
+    return h(
+      "div",
+      { style: { ...S2.card, cursor: "default" } },
+      h(
+        "button",
+        {
+          style: {
+            ...S2.cardTop,
+            width: "100%",
+            background: "none",
+            border: "none",
+            padding: 0,
+            fontFamily: "inherit",
+            color: t.ink,
+            cursor: "pointer",
+            textAlign: "left",
+          },
+          onClick: () => setAberta(!aberta),
+          "aria-expanded": aberta,
+        },
+        h(
+          "div",
+          { style: { minWidth: 0 } },
+          h("div", { style: S2.cliNome }, c.cliente.nome),
+          h(
+            "div",
+            { style: S2.cliSub },
+            c.abertas.length
+              ? `${plural(c.abertas.length, "peça em aberto", "peças em aberto")}, última live ${diaMes(c.ultima)}`
+              : `última compra ${diaMes(c.ultima)}`,
+            c.brindeCentavos ? `, brinde de ${brlCentavos(c.brindeCentavos)}` : "",
+          ),
+        ),
+        h(
+          "div",
+          { style: { ...S2.preco, color: c.faltaCentavos > 0 ? t.ink : t.green } },
+          c.faltaCentavos > 0 ? brlCentavos(c.faltaCentavos) : "R$ 0,00",
+        ),
+      ),
+      h(ChipStatus, { cor: status.cor }, status.txt),
+      aberta &&
+        h(
+          "div",
+          { style: { marginTop: 10 } },
+          c.abertas.map((v) =>
+            h(
+              "div",
+              { key: v.id, style: { ...E.linha, fontSize: 14 } },
+              h("span", null, v.peca, " ", h("span", { style: { color: t.inkFaint } }, "· live ", diaMes(v.data))),
+              h("span", null, brl(Number(v.valor))),
+            ),
+          ),
+          h(
+            "div",
+            { style: E.acoes },
+            whats &&
+              c.faltaCentavos > 0 &&
+              h(
+                "a",
+                { style: E.botaoPequeno, href: whats, target: "_blank", rel: "noopener noreferrer" },
+                "Cobrar no WhatsApp",
+              ),
+            !c.linkAberto &&
+              c.faltaCentavos > 0 &&
+              h("button", { style: E.botaoPequeno, onClick: () => onCriarLink(c.cliente) }, "Criar link de frete"),
+            c.abertas.length > 0 &&
+              (confirmando
+                ? h(BotaoAcao, {
+                    estilo: E.botaoForte,
+                    ocupado,
+                    rotulo: `Confirmar: ${plural(c.abertas.length, "peça paga", "peças pagas")}`,
+                    rotuloOcupado: "Salvando…",
+                    onClick: marcar,
+                  })
+                : h(
+                    "button",
+                    { style: E.botaoPequeno, onClick: () => setConfirmando(true) },
+                    "Ela pagou por fora (Pix direto)",
+                  )),
+          ),
+        ),
+    );
+  }
+  function Pagamentos({ dados, fretes, carregouDados, config, onCriarLink, onMarcarPagas, onFlash }) {
+    const [filtro, setFiltro] = useState("falta");
+    const [busca, setBusca] = useState("");
+    const todas = useMemo(
+      () =>
+        situacaoDasClientes(dados, fretes).sort(
+          (a, b) => b.faltaCentavos - a.faltaCentavos || b.ultima.localeCompare(a.ultima),
+        ),
+      [dados, fretes],
+    );
+    const contagem = Object.fromEntries(FILTROS_PAGAMENTO.map(([id, , fn2]) => [id, todas.filter(fn2).length]));
+    const q = norm(busca);
+    const fn = FILTROS_PAGAMENTO.find((x) => x[0] === filtro)[2];
+    const visiveis = todas.filter(fn).filter((c) => !q || norm(c.cliente.nome).includes(q));
+    const totalFalta = todas.reduce((x, c) => x + Math.max(0, c.faltaCentavos), 0);
+    return h(
+      "div",
+      null,
+      h(
+        "p",
+        { style: { ...E.subtitulo, padding: "0 20px" } },
+        carregouDados
+          ? `${brlCentavos(totalFalta)} em peças esperando pagamento, de ${plural(contagem.falta, "cliente", "clientes")}.`
+          : "Carregando as vendas…",
+      ),
+      h(
+        "div",
+        { style: S2.chips, role: "tablist", "aria-label": "Situação" },
+        FILTROS_PAGAMENTO.map(([id, nome]) =>
+          h(
+            "button",
+            {
+              key: id,
+              style: { ...S2.chip, ...(filtro === id ? S2.chipOn : {}) },
+              onClick: () => setFiltro(id),
+              "aria-pressed": filtro === id,
+            },
+            nome,
+            " ",
+            contagem[id] ? `· ${contagem[id]}` : "",
+          ),
+        ),
+      ),
+      h(
+        "div",
+        { style: S2.list },
+        todas.length > 6 &&
+          h("input", {
+            style: { ...S2.input, marginBottom: 12 },
+            value: busca,
+            onChange: (e) => setBusca(e.target.value),
+            placeholder: "Buscar cliente",
+            "aria-label": "Buscar cliente nos pagamentos",
+          }),
+        carregouDados &&
+          !visiveis.length &&
+          h(
+            "div",
+            { style: S2.empty },
+            h("p", { style: S2.emptyTitle }, filtro === "falta" ? "Ninguém devendo" : "Ninguém aqui"),
+            h(
+              "p",
+              { style: S2.emptyTxt },
+              filtro === "falta"
+                ? "Todas as peças lançadas nas lives já estão pagas."
+                : "Nenhuma cliente nesta situação agora.",
+            ),
+          ),
+        visiveis.map((c) =>
+          h(LinhaDaCliente, {
+            key: c.id,
+            c,
+            site: config.siteUrl || location.origin,
+            onCriarLink,
+            onMarcarPagas,
+            onFlash,
+          }),
+        ),
+      ),
+    );
+  }
+  var GRUPOS_POSTAGEM = [
+    ["pago", "Falta gerar a etiqueta", "Pagaram o frete: gere a etiqueta e separe o pacote."],
+    ["etiqueta", "Falta postar", "Etiqueta pronta: é só levar à agência ou esperar a coleta."],
+    ["postado", "A caminho", "Já postados; o rastreio atualiza sozinho."],
+    ["entregue", "Entregues", "Os últimos 30 dias."],
+  ];
+  function Postagens({ fretes, agora, cartao, abrirFrete }) {
+    const Cartao = cartao;
+    const limite = agora - 30 * 864e5;
+    return h(
+      "div",
+      { style: S2.list },
+      GRUPOS_POSTAGEM.map(([status, titulo, ajuda]) => {
+        const lista = fretes.filter(
+          (f) => f.status === status && (status !== "entregue" || (f.atualizadoEm || f.criadoEm) > limite),
+        );
+        return h(
+          "section",
+          { key: status, "aria-label": titulo },
+          h(
+            "h2",
+            { style: { ...E.secao, marginTop: status === "pago" ? 6 : 26 } },
+            titulo,
+            " ",
+            h(
+              "span",
+              { style: { fontFamily: "inherit", fontSize: 15, color: t.inkFaint, fontWeight: 400 } },
+              lista.length,
+            ),
+          ),
+          h("p", { style: { ...E.subtitulo, fontSize: 13.5 } }, ajuda),
+          lista.length
+            ? lista.map((f) => h(Cartao, { key: f.id, f, agora, onAbrir: abrirFrete }))
+            : h("p", { style: { ...E.subtitulo, color: t.inkFaint } }, "Nenhum."),
+        );
+      }),
+    );
+  }
+  function baixarCsv(texto, nome) {
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + texto], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+  }
+  function Relatorios({ dados, fretes, carregouDados, agora }) {
+    const [mes, setMes] = useState(() => new Date(agora - 3 * 36e5).toISOString().slice(0, 7));
+    const andar = (n) => {
+      const [a, m2] = mes.split("-").map(Number);
+      const d = new Date(Date.UTC(a, m2 - 1 + n, 1));
+      setMes(d.toISOString().slice(0, 7));
+    };
+    const r = useMemo(() => {
+      const vendas = (dados.vendas || []).filter((v) => v.data && v.data.startsWith(mes));
+      const pecas = vendas.filter((v) => !v.brinde && Number(v.valor) > 0);
+      const vendido = pecas.reduce((x, v) => x + centavos(v.valor), 0);
+      const recebido = pecas.filter((v) => v.pago).reduce((x, v) => x + centavos(v.valor), 0);
+      const brindes = vendas.filter((v) => v.brinde).reduce((x, v) => x - centavos(v.valor), 0);
+      const compradoras = new Set(pecas.map((v) => v.clienteId));
+      const clientes = new Map((dados.clientes || []).map((c) => [c.id, c]));
+      const novas = (dados.clientes || []).filter(
+        (c) => c.criadaEm && c.criadaEm.startsWith(mes) && !c.preExistente,
+      ).length;
+      const porLive = /* @__PURE__ */ new Map();
+      for (const v of pecas) {
+        const l = porLive.get(v.data) || {
+          data: v.data,
+          pecas: 0,
+          total: 0,
+          aberto: 0,
+          clientes: /* @__PURE__ */ new Set(),
+        };
+        l.pecas += 1;
+        l.total += centavos(v.valor);
+        if (!v.pago) l.aberto += centavos(v.valor);
+        l.clientes.add(v.clienteId);
+        porLive.set(v.data, l);
+      }
+      const porCliente = /* @__PURE__ */ new Map();
+      for (const v of pecas) porCliente.set(v.clienteId, (porCliente.get(v.clienteId) || 0) + centavos(v.valor));
+      const top = [...porCliente.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([id, total]) => ({ nome: (clientes.get(id) || {}).nome || "(apagada)", total }));
+      const estampas = new Map((dados.estampas || []).map((e) => [e.id, e]));
+      const farm = /* @__PURE__ */ new Map();
+      for (const v of pecas.filter((x) => x.estampaId)) {
+        const e = farm.get(v.estampaId) || {
+          nome: (estampas.get(v.estampaId) || {}).nome || "Estampa apagada",
+          n: 0,
+          total: 0,
+        };
+        e.n += 1;
+        e.total += centavos(v.valor);
+        farm.set(v.estampaId, e);
+      }
+      const doMes = (f) =>
+        new Date((f.pagamento && f.pagamento.pagoEm) || f.atualizadoEm || f.criadoEm || 0)
+          .toISOString()
+          .startsWith(mes);
+      const pagos = fretes.filter((f) => ["pago", "etiqueta", "postado", "entregue"].includes(f.status) && doMes(f));
+      const freteCobrado = pagos.reduce((x, f) => x + ((f.servico && f.servico.precoCentavos) || 0), 0);
+      const online = pagos.reduce((x, f) => x + ((f.pagamento && f.pagamento.valorCentavos) || 0), 0);
+      return {
+        vendas,
+        vendido,
+        recebido,
+        brindes,
+        compradoras: compradoras.size,
+        novas,
+        pecas: pecas.length,
+        ticket: compradoras.size ? Math.round(vendido / compradoras.size) : 0,
+        lives: [...porLive.values()].sort((a, b) => b.data.localeCompare(a.data)),
+        top,
+        farm: [...farm.values()].sort((a, b) => b.n - a.n),
+        pagos: pagos.length,
+        freteCobrado,
+        online,
+      };
+    }, [dados, fretes, mes]);
+    const [ano, m] = mes.split("-");
+    const nomeMes = `${MESES[Number(m) - 1]} de ${ano}`;
+    const atual = mes >= new Date(agora - 3 * 36e5).toISOString().slice(0, 7);
+    return h(
+      "div",
+      { style: E.pagina },
+      h(
+        "div",
+        { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 } },
+        h(
+          "button",
+          { style: { ...S2.linkBtn, fontSize: 22 }, onClick: () => andar(-1), "aria-label": "Mês anterior" },
+          "‹",
+        ),
+        h(
+          "span",
+          { style: { fontFamily: display, fontWeight: 600, fontSize: 24, textTransform: "capitalize" } },
+          nomeMes,
+        ),
+        h(
+          "button",
+          {
+            style: { ...S2.linkBtn, fontSize: 22, opacity: atual ? 0.25 : 1 },
+            disabled: atual,
+            onClick: () => andar(1),
+            "aria-label": "Próximo mês",
+          },
+          "›",
+        ),
+      ),
+      !carregouDados
+        ? h("p", { style: E.subtitulo }, "Carregando as vendas…")
+        : h(
+            Fragment,
+            null,
+            h(
+              "div",
+              { style: E.grade },
+              h(Numero, {
+                rotulo: "Vendido",
+                valor: brlCentavos(r.vendido),
+                detalhe: `${plural(r.pecas, "peça", "peças")} em ${plural(r.lives.length, "live", "lives")}`,
+              }),
+              h(Numero, {
+                rotulo: "Já pago",
+                valor: brlCentavos(r.recebido),
+                detalhe: `falta ${brlCentavos(r.vendido - r.recebido)}`,
+              }),
+              h(Numero, {
+                rotulo: "Clientes que compraram",
+                valor: r.compradoras,
+                detalhe: `${plural(r.novas, "nova", "novas")}, gasto médio ${brlCentavos(r.ticket)}`,
+              }),
+              h(Numero, {
+                rotulo: "Pagos pelo site",
+                valor: brlCentavos(r.online),
+                detalhe: `${plural(r.pagos, "pacote", "pacotes")}, ${brlCentavos(r.freteCobrado)} de frete`,
+              }),
+              h(Numero, { rotulo: "Brindes dados", valor: brlCentavos(r.brindes), detalhe: "em desconto" }),
+            ),
+            h("h2", { style: E.secao }, "Lives do mês"),
+            r.lives.length
+              ? h(
+                  "table",
+                  { style: E.tabela },
+                  h(
+                    "thead",
+                    null,
+                    h(
+                      "tr",
+                      null,
+                      h("th", { style: E.th }, "Live"),
+                      h("th", { style: E.th }, "Peças"),
+                      h("th", { style: E.th }, "Clientes"),
+                      h("th", { style: E.th }, "Total"),
+                      h("th", { style: E.th }, "Falta pagar"),
+                    ),
+                  ),
+                  h(
+                    "tbody",
+                    null,
+                    r.lives.map((l) =>
+                      h(
+                        "tr",
+                        { key: l.data },
+                        h("td", { style: E.td }, diaMes(l.data)),
+                        h("td", { style: E.td }, l.pecas),
+                        h("td", { style: E.td }, l.clientes.size),
+                        h("td", { style: E.td }, brlCentavos(l.total)),
+                        h("td", { style: { ...E.td, color: l.aberto ? t.amber : t.green } }, brlCentavos(l.aberto)),
+                      ),
+                    ),
+                  ),
+                )
+              : h("p", { style: E.subtitulo }, "Nenhuma venda neste mês."),
+            r.top.length > 0 &&
+              h(
+                Fragment,
+                null,
+                h("h2", { style: E.secao }, "Quem mais comprou"),
+                r.top.map((c, i) =>
+                  h("div", { key: i, style: E.linha }, h("span", null, c.nome), h("span", null, brlCentavos(c.total))),
+                ),
+              ),
+            r.farm.length > 0 &&
+              h(
+                Fragment,
+                null,
+                h("h2", { style: E.secao }, "Farm: estampas vendidas"),
+                r.farm.map((e, i) =>
+                  h(
+                    "div",
+                    { key: i, style: E.linha },
+                    h("span", null, e.nome),
+                    h("span", null, plural(e.n, "peça", "peças"), " · ", brlCentavos(e.total)),
+                  ),
+                ),
+              ),
+            r.vendas.length > 0 &&
+              h(
+                "button",
+                {
+                  style: { ...S2.ctaGhost, marginTop: 22 },
+                  onClick: () => baixarCsv(csvVendas(r.vendas, dados.clientes || []), `vendas-${mes}.csv`),
+                },
+                "Baixar a planilha de ",
+                MESES[Number(m) - 1],
+              ),
+          ),
+      h("div", { style: { height: 40 } }),
+    );
+  }
+
   // app/fretes/ajustes.jsx
   var mascaraCep = (v) => {
     const d = soDigitos(v).slice(0, 8);
@@ -1385,6 +2210,7 @@
         pesoBaseKg: paraCampo(config.central ? config.central.pesoBaseKg : 0.2),
         pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
         emailDe: (config.central && config.central.emailDe) || "",
+        instagram: (config.central && config.central.instagram) || "",
       },
     }));
     const [erro, setErro] = useState("");
@@ -1526,6 +2352,7 @@
           pesoBaseKg: pesoBase,
           pesoPorPecaKg: pesoPeca,
           emailDe,
+          instagram: d.central.instagram.trim(),
         },
       };
       setSalvando(true);
@@ -1969,6 +2796,20 @@
           onChange: (e) => mudarCentral("emailDe", e.target.value),
         }),
         h("p", { style: S2.ajuda }, "Precisa ser de um domínio verificado no Resend (Conexões)."),
+        h("label", { style: S2.label }, "Instagram da loja"),
+        h("input", {
+          style: S2.input,
+          autoCapitalize: "none",
+          spellCheck: false,
+          placeholder: "@delasparaelas",
+          value: d.central.instagram,
+          onChange: (e) => mudarCentral("instagram", e.target.value),
+        }),
+        h(
+          "p",
+          { style: S2.ajuda },
+          "Quando você avisar que está ao vivo, as clientes ganham um botão “Assistir” que abre este perfil.",
+        ),
       ),
       h(
         Campo,
@@ -2558,6 +3399,11 @@
     );
   }
   var ICONES = {
+    painel: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z",
+    pagamentos: "M3 6h18v12H3zM3 10h18M7 15h4",
+    postagens:
+      "M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
+    relatorios: "M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6",
     live: "M4 6h16M4 12h16M4 18h10",
     farm: "M8 3h8l4 4-3 3v11H7V10L4 7z",
     calendario: "M4 6h16v14H4zM4 10h16M9 3v5M15 3v5",
@@ -2579,6 +3425,11 @@
   }
   var SECOES = [
     {
+      grupo: "",
+      soDona: true,
+      itens: [{ id: "painel", nome: "Painel", icone: "painel", href: "/fretes.html#painel", pagina: "fretes" }],
+    },
+    {
       grupo: "Live",
       itens: [
         { id: "hoje", nome: "Live", icone: "live", href: "/#live", pagina: "app" },
@@ -2591,7 +3442,28 @@
       grupo: "Loja",
       soDona: true,
       itens: [
+        {
+          id: "pagamentos",
+          nome: "Pagamentos",
+          icone: "pagamentos",
+          href: "/fretes.html#pagamentos",
+          pagina: "fretes",
+        },
         { id: "fretes", nome: "Fretes", icone: "fretes", href: "/fretes.html", pagina: "fretes" },
+        { id: "postagens", nome: "Postagens", icone: "postagens", href: "/fretes.html#postagens", pagina: "fretes" },
+        {
+          id: "relatorios",
+          nome: "Relatórios",
+          icone: "relatorios",
+          href: "/fretes.html#relatorios",
+          pagina: "fretes",
+        },
+      ],
+    },
+    {
+      grupo: "Configurações",
+      soDona: true,
+      itens: [
         { id: "ajustes", nome: "Ajustes", icone: "ajustes", href: "/fretes.html#ajustes", pagina: "fretes" },
         { id: "conexoes", nome: "Conexões", icone: "conexoes", href: "/fretes.html#conexoes", pagina: "fretes" },
       ],
@@ -2624,8 +3496,8 @@
             SECOES.filter((g) => !g.soDona || dona).map((g) =>
               h(
                 "div",
-                { key: g.grupo, class: "painel-grupo" },
-                h("p", { class: "painel-grupo-nome" }, g.grupo),
+                { key: g.grupo || "inicio", class: "painel-grupo" },
+                g.grupo && h("p", { class: "painel-grupo-nome" }, g.grupo),
                 g.itens.map((item) =>
                   h(
                     "a",
@@ -2675,7 +3547,7 @@
   }
 
   // app/fretes/fretes.jsx
-  var primeiroNome = (s) =>
+  var primeiroNome2 = (s) =>
     String(s || "")
       .trim()
       .split(/\s+/)[0] || "";
@@ -2704,6 +3576,14 @@
         return { txt: f.status || "—", cor: "neutral" };
     }
   }
+  var SECOES_DA_LOJA = ["painel", "pagamentos", "fretes", "postagens", "relatorios"];
+  var TITULOS_DA_LOJA = {
+    painel: "Painel",
+    pagamentos: "Pagamentos",
+    fretes: "Fretes",
+    postagens: "Postagens",
+    relatorios: "Relatórios",
+  };
   var FILTROS = [
     ["ativos", "Ativos", (f) => f.status !== "entregue" && f.status !== "cancelado"],
     ["aguardando", "Aguardando", (f) => f.status === "criado" || f.status === "aguardando_pagamento"],
@@ -2755,10 +3635,10 @@
     );
   }
   var PESOS_RAPIDOS = [0.3, 0.5, 1, 1.5, 2, 3];
-  function SheetNovo({ clientes, config, onClose, onFlash, aoMudar }) {
-    const [nome, setNome] = useState("");
-    const [cliente, setCliente] = useState(null);
-    const [wpp, setWpp] = useState("");
+  function SheetNovo({ clientes, config, onClose, onFlash, aoMudar, clienteInicial }) {
+    const [nome, setNome] = useState(clienteInicial ? clienteInicial.nome : "");
+    const [cliente, setCliente] = useState(clienteInicial || null);
+    const [wpp, setWpp] = useState(clienteInicial ? clienteInicial.whatsapp || "" : "");
     const [caixaId, setCaixaId] = useState(config.caixas[0].id);
     const [peso, setPeso] = useState("");
     const [declarado, setDeclarado] = useState(String(config.valorDeclaradoPadrao).replace(".", ","));
@@ -2839,7 +3719,7 @@
     };
     if (criado) {
       const link = linkDoFrete(config, criado.token);
-      const mensagem = preencher(config.mensagemLink, { nome: primeiroNome(criado.nome), link });
+      const mensagem = preencher(config.mensagemLink, { nome: primeiroNome2(criado.nome), link });
       return h(
         Folha,
         { titulo: "Link pronto", onClose },
@@ -2847,7 +3727,7 @@
           "p",
           { style: { ...S2.subtitulo, lineHeight: 1.5 } },
           "Envie para ",
-          h("strong", null, primeiroNome(criado.nome)),
+          h("strong", null, primeiroNome2(criado.nome)),
           ". Ela digita o CEP, escolhe o frete e paga",
           " ",
           criado.comPecas ? "as peças e o frete de uma vez" : "o frete",
@@ -3074,7 +3954,7 @@
         h("p", { style: S2.subtitulo }, "Este frete não está mais na lista."),
       );
     }
-    const nome = primeiroNome(f.clienteNome);
+    const nome = primeiroNome2(f.clienteNome);
     const link = linkDoFrete(config, f.token);
     const s = situacao(f, agora);
     const r = f.rastreio && f.rastreio.codigo ? f.rastreio : null;
@@ -3522,6 +4402,13 @@ Acompanhe aqui: ${link}`
     const [credErro, setCredErro] = useState("");
     const [filtro, setFiltro] = useState("ativos");
     const [folha, setFolha] = useState(null);
+    const [secao, setSecao] = useState(() => {
+      const h2 = location.hash.replace("#", "");
+      return SECOES_DA_LOJA.includes(h2) ? h2 : "fretes";
+    });
+    const [dados, setDados] = useState({ clientes: [], vendas: [], estampas: [] });
+    const [carregouDados, setCarregouDados] = useState(false);
+    const [live, setLive] = useState(null);
     const [toast, setToast] = useState(null);
     const [agora, setAgora] = useState(Date.now());
     const anterior = useRef(null);
@@ -3544,7 +4431,7 @@ Acompanhe aqui: ${link}`
               const antes = anterior.current[f.id];
               if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "pago") {
                 flash(
-                  `${primeiroNome(f.clienteNome)} pagou${f.forma === "checkout" ? "" : " o frete"}! Já dá para gerar a etiqueta.`,
+                  `${primeiroNome2(f.clienteNome)} pagou${f.forma === "checkout" ? "" : " o frete"}! Já dá para gerar a etiqueta.`,
                   "pago",
                 );
                 if (navigator.vibrate) navigator.vibrate(200);
@@ -3563,14 +4450,48 @@ Acompanhe aqui: ${link}`
     }, []);
     const aoMudar = () => acompanhamento.current && acompanhamento.current.conferirAgora();
     const carregarClientes = () => listarClientes().then(setClientes, (e) => e.semLogin && aoPerderLogin());
+    const carregarDados = () =>
+      lerDadosDaLive().then(
+        (d) => {
+          setDados(d);
+          setCarregouDados(true);
+        },
+        (e) => (e.semLogin ? aoPerderLogin() : flash("Não consegui ler as vendas agora.")),
+      );
+    useEffect(() => {
+      if (secao !== "fretes" && secao !== "postagens") carregarDados();
+    }, [secao]);
+    useEffect(() => {
+      const ler = () => statusDaLive().then(setLive, () => {});
+      ler();
+      const i = setInterval(ler, 6e4);
+      return () => clearInterval(i);
+    }, []);
+    const mudarLive = async (aoVivo) => {
+      try {
+        setLive(await marcarLive(aoVivo));
+        flash(aoVivo ? "Pronto: as clientes veem que você está ao vivo" : "Aviso de live desligado");
+      } catch (e) {
+        if (e.semLogin) return aoPerderLogin();
+        flash(e.message);
+      }
+      return void 0;
+    };
+    const marcarPagas = async (c) => {
+      const ops = c.abertas.map((v) => ({ col: "vendas", id: v.id, op: "mesclar", dados: { pago: true } }));
+      for (let i = 0; i < ops.length; i += 100) await gravarNoApp(ops.slice(i, i + 100));
+      await carregarDados();
+    };
     useEffect(() => {
       carregarClientes();
       chamar("lerAjustes").then(
         (r) => {
           setConfig(configDoBanco(r));
           const pedido = location.hash.replace("#", "");
-          if (pedido === "ajustes" || pedido === "conexoes") setFolha({ tipo: pedido });
-          if (location.hash) history.replaceState(null, "", location.pathname);
+          if (pedido === "ajustes" || pedido === "conexoes") {
+            setFolha({ tipo: pedido });
+            history.replaceState(null, "", location.pathname);
+          }
         },
         (e) => (e.semLogin ? aoPerderLogin() : flash("Não consegui abrir os ajustes agora.")),
       );
@@ -3607,11 +4528,28 @@ Acompanhe aqui: ${link}`
       return fretes.filter(fn);
     }, [fretes, filtro]);
     const aberto = folha && folha.tipo === "detalhe" ? fretes.find((f) => f.id === folha.id) : null;
-    const secao = folha && (folha.tipo === "ajustes" || folha.tipo === "conexoes") ? folha.tipo : "fretes";
-    const navegar = (id) => setFolha(id === "fretes" ? null : { tipo: id });
+    const ativo = folha && (folha.tipo === "ajustes" || folha.tipo === "conexoes") ? folha.tipo : secao;
+    const irPara = (id, filtroDaLista) => {
+      if (id === "ajustes" || id === "conexoes") return setFolha({ tipo: id });
+      setFolha(null);
+      setSecao(id);
+      if (filtroDaLista) setFiltro(filtroDaLista);
+      history.replaceState(null, "", id === "fretes" ? location.pathname : `#${id}`);
+      window.scrollTo(0, 0);
+      return void 0;
+    };
+    const devendo = useMemo(
+      () => situacaoDasClientes(dados, fretes).filter((c) => c.faltaCentavos > 0).length,
+      [dados, fretes],
+    );
+    const avisos = {
+      postagens: fretes.filter((f) => f.status === "pago" || f.status === "etiqueta").length,
+      pagamentos: carregouDados ? devendo : 0,
+    };
+    const abrirFrete = (id) => setFolha({ tipo: "detalhe", id });
     return h(
       Moldura,
-      { pagina: "fretes", ativo: secao, usuario, avisos: { fretes: paraEnviar }, aoNavegar: navegar },
+      { pagina: "fretes", ativo, usuario, avisos, aoNavegar: irPara },
       h(
         "div",
         { style: S2.screen },
@@ -3627,10 +4565,10 @@ Acompanhe aqui: ${link}`
               h("span", { style: S2.brand }, "Delas para Elas"),
               h("a", { style: { ...S2.linkBtn, textDecoration: "none" }, href: "/" }, "‹ Voltar ao app"),
             ),
-            h("h1", { style: S2.titulo }, "Fretes"),
+            h("h1", { style: S2.titulo }, TITULOS_DA_LOJA[secao]),
             h(
               "div",
-              { style: { display: "flex", gap: 18 } },
+              { class: "so-celular", style: { display: "flex", gap: 18 } },
               h(
                 "button",
                 { style: { ...S2.linkRose, padding: "4px 0" }, onClick: () => setFolha({ tipo: "ajustes" }) },
@@ -3640,6 +4578,29 @@ Acompanhe aqui: ${link}`
                 "button",
                 { style: { ...S2.linkRose, padding: "4px 0" }, onClick: () => setFolha({ tipo: "conexoes" }) },
                 "Conexões",
+              ),
+            ),
+          ),
+          h(
+            "div",
+            {
+              class: "so-celular",
+              style: { ...S2.chips, paddingTop: 10 },
+              role: "tablist",
+              "aria-label": "Seções da loja",
+            },
+            SECOES_DA_LOJA.map((id) =>
+              h(
+                "button",
+                {
+                  key: id,
+                  role: "tab",
+                  "aria-selected": secao === id,
+                  style: { ...S2.secaoAba, ...(secao === id ? S2.secaoAbaOn : {}) },
+                  onClick: () => irPara(id),
+                },
+                TITULOS_DA_LOJA[id],
+                avisos[id] ? ` · ${avisos[id]}` : "",
               ),
             ),
           ),
@@ -3656,64 +4617,94 @@ Acompanhe aqui: ${link}`
               { style: { ...S2.caixaAviso, margin: "12px 20px 0" }, role: "status" },
               "Sem conexão com o servidor agora. Tentando de novo…",
             ),
-          h(
-            "div",
-            { style: S2.chips, role: "tablist", "aria-label": "Filtro" },
-            FILTROS.map(([id, nome]) =>
+          secao === "painel" &&
+            h(PainelLoja, { fretes, dados, carregouDados, live, onLive: mudarLive, irPara, abrirFrete, agora }),
+          secao === "pagamentos" &&
+            h(Pagamentos, {
+              dados,
+              fretes,
+              carregouDados,
+              config,
+              onCriarLink: (c) => {
+                carregarClientes();
+                setFolha({ tipo: "novo", cliente: c });
+              },
+              onMarcarPagas: marcarPagas,
+              onFlash: flash,
+            }),
+          secao === "postagens" && h(Postagens, { fretes, agora, cartao: CartaoFrete, abrirFrete }),
+          secao === "relatorios" && h(Relatorios, { dados, fretes, carregouDados, agora }),
+          secao === "fretes" &&
+            h(
+              Fragment,
+              null,
+              h(
+                "div",
+                { style: S2.chips, role: "tablist", "aria-label": "Filtro" },
+                FILTROS.map(([id, nome]) =>
+                  h(
+                    "button",
+                    {
+                      key: id,
+                      style: { ...S2.chip, ...(filtro === id ? S2.chipOn : {}) },
+                      onClick: () => setFiltro(id),
+                      "aria-pressed": filtro === id,
+                    },
+                    nome,
+                    " ",
+                    contagem[id] ? `· ${contagem[id]}` : "",
+                  ),
+                ),
+              ),
+              h(
+                "div",
+                { style: S2.list },
+                !carregou
+                  ? h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"))
+                  : visiveis.length === 0
+                    ? h(
+                        "div",
+                        { style: S2.empty },
+                        h("p", { style: S2.emptyTitle }, fretes.length === 0 ? "Nenhum frete ainda" : "Nada por aqui"),
+                        h(
+                          "p",
+                          { style: S2.emptyTxt },
+                          fretes.length === 0
+                            ? "Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida."
+                            : "Nenhum frete nesta lista agora.",
+                        ),
+                      )
+                    : visiveis.map((f) =>
+                        h(CartaoFrete, { key: f.id, f, agora, onAbrir: (id) => setFolha({ tipo: "detalhe", id }) }),
+                      ),
+              ),
+            ),
+          secao !== "relatorios" &&
+            h(
+              "div",
+              { class: "painel-doca", style: S2.dock },
               h(
                 "button",
                 {
-                  key: id,
-                  style: { ...S2.chip, ...(filtro === id ? S2.chipOn : {}) },
-                  onClick: () => setFiltro(id),
-                  "aria-pressed": filtro === id,
+                  style: S2.cta,
+                  onClick: () => {
+                    carregarClientes();
+                    setFolha({ tipo: "novo" });
+                  },
                 },
-                nome,
-                " ",
-                contagem[id] ? `· ${contagem[id]}` : "",
+                "Novo frete",
               ),
             ),
-          ),
-          h(
-            "div",
-            { style: S2.list },
-            !carregou
-              ? h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"))
-              : visiveis.length === 0
-                ? h(
-                    "div",
-                    { style: S2.empty },
-                    h("p", { style: S2.emptyTitle }, fretes.length === 0 ? "Nenhum frete ainda" : "Nada por aqui"),
-                    h(
-                      "p",
-                      { style: S2.emptyTxt },
-                      fretes.length === 0
-                        ? "Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida."
-                        : "Nenhum frete nesta lista agora.",
-                    ),
-                  )
-                : visiveis.map((f) =>
-                    h(CartaoFrete, { key: f.id, f, agora, onAbrir: (id) => setFolha({ tipo: "detalhe", id }) }),
-                  ),
-          ),
-          h(
-            "div",
-            { class: "painel-doca", style: S2.dock },
-            h(
-              "button",
-              {
-                style: S2.cta,
-                onClick: () => {
-                  carregarClientes();
-                  setFolha({ tipo: "novo" });
-                },
-              },
-              "Novo frete",
-            ),
-          ),
           folha &&
             folha.tipo === "novo" &&
-            h(SheetNovo, { clientes, config, onClose: () => setFolha(null), onFlash: flash, aoMudar }),
+            h(SheetNovo, {
+              clientes,
+              config,
+              clienteInicial: folha.cliente,
+              onClose: () => setFolha(null),
+              onFlash: flash,
+              aoMudar,
+            }),
           folha &&
             folha.tipo === "detalhe" &&
             h(SheetDetalhe, { f: aberto, config, onClose: () => setFolha(null), onFlash: flash, aoMudar }),

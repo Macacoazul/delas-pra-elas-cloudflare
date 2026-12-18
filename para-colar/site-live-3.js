@@ -12,72 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f8d2079ba4746177",
+    etag: "0e54baff305736c8",
     parte: 3,
     de: 4,
-    corpo: `                ),
-              ),
-            ),
-        escopo === "sempre" &&
-          h(
-            "button",
-            { style: { ...S.ctaGhost, marginTop: 18 }, onClick: onExportTudo },
-            "Exportar histórico completo",
-          ),
-        h(
-          "button",
-          {
-            style: { ...S.ctaGhost, marginTop: escopo === "sempre" ? 10 : 18 },
-            onClick: onEditarMensagem,
-          },
-          "Mensagem do WhatsApp",
-        ),
-        h("button", { style: { ...S.ctaGhost, marginTop: 10 }, onClick: onExport }, "Baixar backup dos dados"),
-        h("div", { style: { height: 96 } }),
-      ),
-      h(
-        "div",
-        { class: "painel-doca", style: S.dock },
-        h(
-          "button",
-          {
-            style: S.cta,
-            onClick: () => setForm({ nome: "", whatsapp: "", preExistente: true }),
-          },
-          "Cadastrar cliente",
-        ),
-      ),
-      form &&
-        h(FormCliente, {
-          c: form,
-          clientes: data.clientes,
-          perfis,
-          onFlash,
-          onMesclar,
-          onClose: () => setForm(null),
-          onSave: async (x) => {
-            await onSave(x);
-            onFlash(x.id ? "Cliente atualizada" : "Cliente cadastrada");
-            setForm(null);
-          },
-        }),
-    );
-  }
-  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
-    const [nome, setNome] = useState(c.nome || "");
-    const [wpp, setWpp] = useState(c.whatsapp || "");
-    const [insta, setInsta] = useState(c.instagram || "");
-    const [pre, setPre] = useState(c.preExistente !== false);
-    const [mesclando, setMesclando] = useState(false);
-    const [buscaM, setBuscaM] = useState("");
-    const [alvo, setAlvo] = useState(null);
-    const editando = !!c.id;
-    const candidatas = useMemo(() => {
-      if (!clientes) return [];
-      const q = norm(buscaM);
-      return clientes.filter((x) => x.id !== c.id && (!q || norm(x.nome).includes(q))).slice(0, 6);
-    }, [clientes, buscaM, c.id]);
-    if (mesclando) {
+    corpo: `    if (mesclando) {
       return h(
         "div",
         { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
@@ -1386,6 +1324,99 @@ export default {
               "Já ",
               estampa.vendido === 1 ? "saiu 1 peça" : \`saíram \${estampa.vendido} peças\`,
               ". A quantidade é o total que você tinha; o que resta é calculado sozinho.",
+            ),
+          erro && h("p", { style: S.erro }, erro),
+          h(
+            "button",
+            { style: { ...S.cta, marginTop: 16, opacity: salvando ? 0.6 : 1 }, disabled: salvando, onClick: salvar },
+            editando ? "Salvar alterações" : "Cadastrar estampa",
+          ),
+          editando &&
+            (estampa.vendido > 0
+              ? h(
+                  "p",
+                  { style: { ...S.notaPequena, marginTop: 12 } },
+                  "Essa estampa já tem ",
+                  estampa.vendido,
+                  " ",
+                  estampa.vendido === 1 ? "venda" : "vendas",
+                  ". Para tirar da lista, zere as quantidades em vez de apagar (assim o histórico fica certo).",
+                )
+              : confirmar
+                ? h(
+                    "button",
+                    { style: { ...S.ctaGhost, color: t.rose, borderColor: t.rose }, onClick: () => onExcluir(estampa) },
+                    "Toque de novo para apagar",
+                  )
+                : h("button", { style: S.ctaGhost, onClick: () => setConfirmar(true) }, "Apagar estampa")),
+        ),
+      ),
+    );
+  }
+
+  // app/telas/brinde.jsx
+  function SheetBrinde({ cliente, brinde, onClose, onSalvar, onTirar }) {
+    const editando = !!brinde;
+    const [nome, setNome] = useState(editando ? brinde.peca : "");
+    const [valor, setValor] = useState(editando ? String(Math.abs(brinde.valor)).replace(".", ",") : "");
+    const [erro, setErro] = useState("");
+    const [salvando, setSalvando] = useState(false);
+    const salvar = async () => {
+      if (!nome.trim()) return setErro("Falta o nome do brinde.");
+      const v = parseMoney(valor);
+      if (v <= 0) return setErro("Falta quanto o brinde desconta.");
+      setSalvando(true);
+      await onSalvar({ nome: nome.trim(), valor: v });
+      setSalvando(false);
+    };
+    return h(
+      "div",
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          class: "painel-folha",
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": editando ? "Editar brinde" : "Dar brinde",
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, editando ? "Editar brinde" : \`Brinde para \${cliente.nome.split(" ")[0]}\`),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h("label", { style: S.label, htmlFor: "brinde-nome" }, "O que é o brinde"),
+          h("input", {
+            id: "brinde-nome",
+            style: S.input,
+            value: nome,
+            onChange: (e) => setNome(e.target.value),
+            placeholder: "Ex.: Lenço de presente",
+          }),
+          h("label", { style: S.label, htmlFor: "brinde-valor" }, "Quanto desconta do total (R$)"),
+          h("input", {
+            id: "brinde-valor",
+            style: S.input,
+            inputMode: "decimal",
+            value: valor,
+            onChange: (e) => setValor(e.target.value),
+            placeholder: "0,00",
+          }),
+          h(
+            "p",
+            { style: { ...S.notaPequena, marginTop: 8 } },
+            "Aparece na lista dela como desconto",
+            parseMoney(valor) > 0 ? \` de \${brl(parseMoney(valor))}\` : "",
+            " e diminui o valor a pagar. Não conta como peça vendida.",
+          ),
+          erro && h("p", { style: S.erro }, erro),
+          h(
+            "button",
 `,
   },
 };

@@ -80,6 +80,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
       pesoBaseKg: paraCampo(config.central ? config.central.pesoBaseKg : 0.2),
       pesoPorPecaKg: paraCampo(config.central ? config.central.pesoPorPecaKg : 0.3),
       emailDe: (config.central && config.central.emailDe) || '',
+      instagram: (config.central && config.central.instagram) || '',
     },
   }));
   const [erro, setErro] = useState('');
@@ -187,7 +188,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
         uf,
       },
       mensagemLink: d.mensagemLink.trim() || MENSAGEM_LINK_PADRAO,
-      central: { ativa: d.central.ativa, caixaId: d.central.caixaId, pesoBaseKg: pesoBase, pesoPorPecaKg: pesoPeca, emailDe },
+      central: { ativa: d.central.ativa, caixaId: d.central.caixaId, pesoBaseKg: pesoBase, pesoPorPecaKg: pesoPeca, emailDe, instagram: d.central.instagram.trim() },
     };
 
     setSalvando(true);
@@ -389,6 +390,9 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
         <label style={S.label}>Quem assina o e-mail do código de entrada</label>
         <input style={S.input} autoCapitalize="none" spellCheck={false} placeholder="Delas pra Elas <acesso@seudominio.com.br>" value={d.central.emailDe} onChange={(e) => mudarCentral('emailDe', e.target.value)} />
         <p style={S.ajuda}>Precisa ser de um domínio verificado no Resend (Conexões).</p>
+        <label style={S.label}>Instagram da loja</label>
+        <input style={S.input} autoCapitalize="none" spellCheck={false} placeholder="@delasparaelas" value={d.central.instagram} onChange={(e) => mudarCentral('instagram', e.target.value)} />
+        <p style={S.ajuda}>Quando você avisar que está ao vivo, as clientes ganham um botão “Assistir” que abre este perfil.</p>
       </div>
 
       <Campo rotulo="Mensagem que acompanha o link" ajuda="Use {nome} para o nome da cliente e {link} para o endereço do link.">

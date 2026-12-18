@@ -4,7 +4,8 @@ import {
   t, S, sans, display, norm, brl, brlCentavos, lerNumero, soDigitos, num, pesoTexto,
   dataHora, diaMes, httpsOuVazio, waLink, preencher, configDoBanco, CONFIG_FRETE_PADRAO, linkDoFrete,
 } from './base.js';
-import { chamar, quemSou, listarClientes, acompanharFretes } from './dados.js';
+import { chamar, quemSou, listarClientes, acompanharFretes, lerDadosDaLive, gravarNoApp, statusDaLive, marcarLive } from './dados.js';
+import { PainelLoja, Pagamentos, Postagens, Relatorios, situacaoDasClientes } from './secoes.jsx';
 import { carregarFontes } from '../estilos.js';
 import { Folha, LinhaCopiavel, ChipStatus, BotaoAcao, ConfirmarDuplo } from './componentes.jsx';
 import { SheetAjustes, SheetConexoes } from './ajustes.jsx';
@@ -36,6 +37,10 @@ function situacao(f, agora) {
       return { txt: f.status || '—', cor: 'neutral' };
   }
 }
+
+/* As seções da loja: no computador, pelo menu da esquerda; no celular, pela fileira de abas abaixo do título. */
+const SECOES_DA_LOJA = ['painel', 'pagamentos', 'fretes', 'postagens', 'relatorios'];
+const TITULOS_DA_LOJA = { painel: 'Painel', pagamentos: 'Pagamentos', fretes: 'Fretes', postagens: 'Postagens', relatorios: 'Relatórios' };
 
 const FILTROS = [
   ['ativos', 'Ativos', (f) => f.status !== 'entregue' && f.status !== 'cancelado'],
@@ -84,10 +89,10 @@ function CartaoFrete({ f, agora, onAbrir }) {
 /* ── novo frete ─────────────────────────────────────────── */
 const PESOS_RAPIDOS = [0.3, 0.5, 1, 1.5, 2, 3];
 
-function SheetNovo({ clientes, config, onClose, onFlash, aoMudar }) {
-  const [nome, setNome] = useState('');
-  const [cliente, setCliente] = useState(null);
-  const [wpp, setWpp] = useState('');
+function SheetNovo({ clientes, config, onClose, onFlash, aoMudar, clienteInicial }) {
+  const [nome, setNome] = useState(clienteInicial ? clienteInicial.nome : '');
+  const [cliente, setCliente] = useState(clienteInicial || null);
+  const [wpp, setWpp] = useState(clienteInicial ? clienteInicial.whatsapp || '' : '');
   const [caixaId, setCaixaId] = useState(config.caixas[0].id);
   const [peso, setPeso] = useState('');
   const [declarado, setDeclarado] = useState(String(config.valorDeclaradoPadrao).replace('.', ','));
@@ -670,7 +675,14 @@ function Fretes({ aoPerderLogin, usuario }) {
   const [cred, setCred] = useState(null);
   const [credErro, setCredErro] = useState('');
   const [filtro, setFiltro] = useState('ativos');
-  const [folha, setFolha] = useState(null); // { tipo, id? }
+  const [folha, setFolha] = useState(null); // { tipo, id?, cliente? }
+  const [secao, setSecao] = useState(() => {
+    const h = location.hash.replace('#', '');
+    return SECOES_DA_LOJA.includes(h) ? h : 'fretes';
+  });
+  const [dados, setDados] = useState({ clientes: [], vendas: [], estampas: [] });
+  const [carregouDados, setCarregouDados] = useState(false);
+  const [live, setLive] = useState(null);
   const [toast, setToast] = useState(null);
   const [agora, setAgora] = useState(Date.now());
   const anterior = useRef(null);
@@ -716,6 +728,43 @@ function Fretes({ aoPerderLogin, usuario }) {
 
   const carregarClientes = () => listarClientes().then(setClientes, (e) => e.semLogin && aoPerderLogin());
 
+  /* Vendas e clientes do app da live: Painel, Pagamentos e Relatórios contam com eles. */
+  const carregarDados = () =>
+    lerDadosDaLive().then(
+      (d) => {
+        setDados(d);
+        setCarregouDados(true);
+      },
+      (e) => (e.semLogin ? aoPerderLogin() : flash('Não consegui ler as vendas agora.')),
+    );
+  useEffect(() => {
+    if (secao !== 'fretes' && secao !== 'postagens') carregarDados();
+  }, [secao]);
+
+  /* Aviso "estamos ao vivo" (as clientes veem na área delas). */
+  useEffect(() => {
+    const ler = () => statusDaLive().then(setLive, () => {});
+    ler();
+    const i = setInterval(ler, 60000);
+    return () => clearInterval(i);
+  }, []);
+  const mudarLive = async (aoVivo) => {
+    try {
+      setLive(await marcarLive(aoVivo));
+      flash(aoVivo ? 'Pronto: as clientes veem que você está ao vivo' : 'Aviso de live desligado');
+    } catch (e) {
+      if (e.semLogin) return aoPerderLogin();
+      flash(e.message);
+    }
+    return undefined;
+  };
+
+  const marcarPagas = async (c) => {
+    const ops = c.abertas.map((v) => ({ col: 'vendas', id: v.id, op: 'mesclar', dados: { pago: true } }));
+    for (let i = 0; i < ops.length; i += 100) await gravarNoApp(ops.slice(i, i + 100));
+    await carregarDados();
+  };
+
   useEffect(() => {
     carregarClientes();
     chamar('lerAjustes').then(
@@ -723,8 +772,10 @@ function Fretes({ aoPerderLogin, usuario }) {
         setConfig(configDoBanco(r));
         // vindo do menu (/fretes.html#ajustes ou #conexoes): abre a janela certa, mas só depois que os ajustes chegaram
         const pedido = location.hash.replace('#', '');
-        if (pedido === 'ajustes' || pedido === 'conexoes') setFolha({ tipo: pedido });
-        if (location.hash) history.replaceState(null, '', location.pathname);
+        if (pedido === 'ajustes' || pedido === 'conexoes') {
+          setFolha({ tipo: pedido });
+          history.replaceState(null, '', location.pathname);
+        }
       },
       (e) => (e.semLogin ? aoPerderLogin() : flash('Não consegui abrir os ajustes agora.')),
     );
@@ -769,11 +820,22 @@ function Fretes({ aoPerderLogin, usuario }) {
 
   const aberto = folha && folha.tipo === 'detalhe' ? fretes.find((f) => f.id === folha.id) : null;
 
-  const secao = folha && (folha.tipo === 'ajustes' || folha.tipo === 'conexoes') ? folha.tipo : 'fretes';
-  const navegar = (id) => setFolha(id === 'fretes' ? null : { tipo: id });
+  const ativo = folha && (folha.tipo === 'ajustes' || folha.tipo === 'conexoes') ? folha.tipo : secao;
+  const irPara = (id, filtroDaLista) => {
+    if (id === 'ajustes' || id === 'conexoes') return setFolha({ tipo: id });
+    setFolha(null);
+    setSecao(id);
+    if (filtroDaLista) setFiltro(filtroDaLista);
+    history.replaceState(null, '', id === 'fretes' ? location.pathname : `#${id}`);
+    window.scrollTo(0, 0);
+    return undefined;
+  };
+  const devendo = useMemo(() => situacaoDasClientes(dados, fretes).filter((c) => c.faltaCentavos > 0).length, [dados, fretes]);
+  const avisos = { postagens: fretes.filter((f) => f.status === 'pago' || f.status === 'etiqueta').length, pagamentos: carregouDados ? devendo : 0 };
+  const abrirFrete = (id) => setFolha({ tipo: 'detalhe', id });
 
   return (
-    <Moldura pagina="fretes" ativo={secao} usuario={usuario} avisos={{ fretes: paraEnviar }} aoNavegar={navegar}>
+    <Moldura pagina="fretes" ativo={ativo} usuario={usuario} avisos={avisos} aoNavegar={irPara}>
     <div style={S.screen}>
       <div class="painel-pagina" style={S.frame}>
         <div style={S.header}>
@@ -783,8 +845,8 @@ function Fretes({ aoPerderLogin, usuario }) {
               ‹ Voltar ao app
             </a>
           </div>
-          <h1 style={S.titulo}>Fretes</h1>
-          <div style={{ display: 'flex', gap: 18 }}>
+          <h1 style={S.titulo}>{TITULOS_DA_LOJA[secao]}</h1>
+          <div class="so-celular" style={{ display: 'flex', gap: 18 }}>
             <button style={{ ...S.linkRose, padding: '4px 0' }} onClick={() => setFolha({ tipo: 'ajustes' })}>
               Ajustes
             </button>
@@ -792,6 +854,15 @@ function Fretes({ aoPerderLogin, usuario }) {
               Conexões
             </button>
           </div>
+        </div>
+
+        <div class="so-celular" style={{ ...S.chips, paddingTop: 10 }} role="tablist" aria-label="Seções da loja">
+          {SECOES_DA_LOJA.map((id) => (
+            <button key={id} role="tab" aria-selected={secao === id} style={{ ...S.secaoAba, ...(secao === id ? S.secaoAbaOn : {}) }} onClick={() => irPara(id)}>
+              {TITULOS_DA_LOJA[id]}
+              {avisos[id] ? ` · ${avisos[id]}` : ''}
+            </button>
+          ))}
         </div>
 
         <Pendencia
@@ -808,31 +879,55 @@ function Fretes({ aoPerderLogin, usuario }) {
           </div>
         )}
 
-        <div style={S.chips} role="tablist" aria-label="Filtro">
-          {FILTROS.map(([id, nome]) => (
-            <button key={id} style={{ ...S.chip, ...(filtro === id ? S.chipOn : {}) }} onClick={() => setFiltro(id)} aria-pressed={filtro === id}>
-              {nome} {contagem[id] ? `· ${contagem[id]}` : ''}
-            </button>
-          ))}
-        </div>
+        {secao === 'painel' && (
+          <PainelLoja fretes={fretes} dados={dados} carregouDados={carregouDados} live={live} onLive={mudarLive} irPara={irPara} abrirFrete={abrirFrete} agora={agora} />
+        )}
+        {secao === 'pagamentos' && (
+          <Pagamentos
+            dados={dados}
+            fretes={fretes}
+            carregouDados={carregouDados}
+            config={config}
+            onCriarLink={(c) => {
+              carregarClientes();
+              setFolha({ tipo: 'novo', cliente: c });
+            }}
+            onMarcarPagas={marcarPagas}
+            onFlash={flash}
+          />
+        )}
+        {secao === 'postagens' && <Postagens fretes={fretes} agora={agora} cartao={CartaoFrete} abrirFrete={abrirFrete} />}
+        {secao === 'relatorios' && <Relatorios dados={dados} fretes={fretes} carregouDados={carregouDados} agora={agora} />}
+        {secao === 'fretes' && (
+          <>
+          <div style={S.chips} role="tablist" aria-label="Filtro">
+            {FILTROS.map(([id, nome]) => (
+              <button key={id} style={{ ...S.chip, ...(filtro === id ? S.chipOn : {}) }} onClick={() => setFiltro(id)} aria-pressed={filtro === id}>
+                {nome} {contagem[id] ? `· ${contagem[id]}` : ''}
+              </button>
+            ))}
+          </div>
 
-        <div style={S.list}>
-          {!carregou ? (
-            <div style={S.empty}><p style={S.emptyTxt}>Carregando…</p></div>
-          ) : visiveis.length === 0 ? (
-            <div style={S.empty}>
-              <p style={S.emptyTitle}>{fretes.length === 0 ? 'Nenhum frete ainda' : 'Nada por aqui'}</p>
-              <p style={S.emptyTxt}>
-                {fretes.length === 0
-                  ? 'Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida.'
-                  : 'Nenhum frete nesta lista agora.'}
-              </p>
-            </div>
-          ) : (
-            visiveis.map((f) => <CartaoFrete key={f.id} f={f} agora={agora} onAbrir={(id) => setFolha({ tipo: 'detalhe', id })} />)
-          )}
-        </div>
+          <div style={S.list}>
+            {!carregou ? (
+              <div style={S.empty}><p style={S.emptyTxt}>Carregando…</p></div>
+            ) : visiveis.length === 0 ? (
+              <div style={S.empty}>
+                <p style={S.emptyTitle}>{fretes.length === 0 ? 'Nenhum frete ainda' : 'Nada por aqui'}</p>
+                <p style={S.emptyTxt}>
+                  {fretes.length === 0
+                    ? 'Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida.'
+                    : 'Nenhum frete nesta lista agora.'}
+                </p>
+              </div>
+            ) : (
+              visiveis.map((f) => <CartaoFrete key={f.id} f={f} agora={agora} onAbrir={(id) => setFolha({ tipo: 'detalhe', id })} />)
+            )}
+          </div>
+          </>
+        )}
 
+        {secao !== 'relatorios' && (
         <div class="painel-doca" style={S.dock}>
           <button
             style={S.cta}
@@ -844,8 +939,9 @@ function Fretes({ aoPerderLogin, usuario }) {
             Novo frete
           </button>
         </div>
+        )}
 
-        {folha && folha.tipo === 'novo' && <SheetNovo clientes={clientes} config={config} onClose={() => setFolha(null)} onFlash={flash} aoMudar={aoMudar} />}
+        {folha && folha.tipo === 'novo' && <SheetNovo clientes={clientes} config={config} clienteInicial={folha.cliente} onClose={() => setFolha(null)} onFlash={flash} aoMudar={aoMudar} />}
         {folha && folha.tipo === 'detalhe' && <SheetDetalhe f={aberto} config={config} onClose={() => setFolha(null)} onFlash={flash} aoMudar={aoMudar} />}
         {folha && folha.tipo === 'ajustes' && (
           <SheetAjustes config={config} onClose={() => setFolha(null)} onFlash={flash} onSalvo={(salvo) => setConfig(configDoBanco(salvo))} aoPerderLogin={aoPerderLogin} />

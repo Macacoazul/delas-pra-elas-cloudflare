@@ -57,7 +57,7 @@ test('colagem: arquivos esperados, nomes simples na raiz, tamanhos e linhas conf
     assert.ok(!texto.includes('\r'), `${nome}: quebra de linha do Windows dentro do arquivo`);
     assert.ok(texto.endsWith('\n'), nome);
   }
-  assert.ok(nomes.length <= 16, `${nomes.length} arquivos para colar é demais`);
+  assert.ok(nomes.length <= 18, `${nomes.length} arquivos para colar é demais`);
   for (const g of GRUPOS_DO_SITE) assert.ok(nomes.some((n) => n.startsWith(`site-${g.nome}`)), g.nome);
   assert.ok(!nomes.includes('loja.js'), 'não existe mais arquivo de configuração para editar: tudo vai por segredos do painel');
 });

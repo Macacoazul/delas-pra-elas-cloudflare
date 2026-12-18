@@ -175,3 +175,20 @@ details.historico summary { cursor: pointer; color: var(--tinta-suave); font-siz
 
 .toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 10; background: var(--tinta); color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 40px); }
 @media (min-width: 860px) { .toast { bottom: 28px; } }
+
+/* ── aviso de live ───────────────────────────────────────── */
+.ao-vivo { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 14px; border: 1px solid var(--linha); border-radius: 14px; background: var(--branco); color: var(--tinta); text-decoration: none; }
+.ao-vivo-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.ao-vivo-texto strong { font-weight: 500; font-size: 15px; }
+.ao-vivo-texto small { font-size: 13px; color: var(--tinta-suave); }
+.ao-vivo-texto small a { color: var(--bronze); }
+.ao-vivo .pulso { position: relative; flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; background: var(--tijolo); }
+.ao-vivo .pulso::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--tijolo); opacity: 0; animation: pulso 1.6s ease-out infinite; }
+.ao-vivo .pulso.parado { background: var(--tinta-fraca); }
+.ao-vivo .pulso.parado::after { display: none; }
+@keyframes pulso { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+.ao-vivo.ligada { border-color: var(--tijolo); background: var(--tijolo-claro); }
+.ao-vivo.ligada strong { color: var(--tijolo); }
+.ao-vivo-acao { flex: 0 0 auto; background: var(--tijolo); color: #fff; font-size: 14px; font-weight: 500; padding: 8px 14px; border-radius: 10px; }
+.ao-vivo-entrada { width: 100%; max-width: 400px; }
+.ao-vivo-entrada .ao-vivo { margin-top: 22px; }

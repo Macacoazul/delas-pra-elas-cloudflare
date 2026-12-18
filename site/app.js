@@ -4713,6 +4713,11 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
     );
   }
   var ICONES = {
+    painel: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z",
+    pagamentos: "M3 6h18v12H3zM3 10h18M7 15h4",
+    postagens:
+      "M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
+    relatorios: "M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6",
     live: "M4 6h16M4 12h16M4 18h10",
     farm: "M8 3h8l4 4-3 3v11H7V10L4 7z",
     calendario: "M4 6h16v14H4zM4 10h16M9 3v5M15 3v5",
@@ -4734,6 +4739,11 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
   }
   var SECOES = [
     {
+      grupo: "",
+      soDona: true,
+      itens: [{ id: "painel", nome: "Painel", icone: "painel", href: "/fretes.html#painel", pagina: "fretes" }],
+    },
+    {
       grupo: "Live",
       itens: [
         { id: "hoje", nome: "Live", icone: "live", href: "/#live", pagina: "app" },
@@ -4746,7 +4756,28 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       grupo: "Loja",
       soDona: true,
       itens: [
+        {
+          id: "pagamentos",
+          nome: "Pagamentos",
+          icone: "pagamentos",
+          href: "/fretes.html#pagamentos",
+          pagina: "fretes",
+        },
         { id: "fretes", nome: "Fretes", icone: "fretes", href: "/fretes.html", pagina: "fretes" },
+        { id: "postagens", nome: "Postagens", icone: "postagens", href: "/fretes.html#postagens", pagina: "fretes" },
+        {
+          id: "relatorios",
+          nome: "Relatórios",
+          icone: "relatorios",
+          href: "/fretes.html#relatorios",
+          pagina: "fretes",
+        },
+      ],
+    },
+    {
+      grupo: "Configurações",
+      soDona: true,
+      itens: [
         { id: "ajustes", nome: "Ajustes", icone: "ajustes", href: "/fretes.html#ajustes", pagina: "fretes" },
         { id: "conexoes", nome: "Conexões", icone: "conexoes", href: "/fretes.html#conexoes", pagina: "fretes" },
       ],
@@ -4779,8 +4810,8 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             SECOES.filter((g) => !g.soDona || dona).map((g) =>
               h(
                 "div",
-                { key: g.grupo, class: "painel-grupo" },
-                h("p", { class: "painel-grupo-nome" }, g.grupo),
+                { key: g.grupo || "inicio", class: "painel-grupo" },
+                g.grupo && h("p", { class: "painel-grupo-nome" }, g.grupo),
                 g.itens.map((item) =>
                   h(
                     "a",
@@ -4826,6 +4857,94 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             ),
         ),
       h("div", { class: "painel-conteudo" }, children),
+    );
+  }
+
+  // app/telas/aviso-live.jsx
+  var E = {
+    linha: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      margin: "2px 20px 10px",
+      padding: "8px 12px",
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 12,
+      fontSize: 13.5,
+      color: t.inkSoft,
+    },
+    bolinha: (ligada) => ({
+      display: "inline-block",
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      marginRight: 8,
+      background: ligada ? t.red : t.inkFaint,
+      boxShadow: ligada ? `0 0 0 3px ${t.redSoft}` : "none",
+    }),
+    botao: (ligada) => ({
+      flexShrink: 0,
+      border: ligada ? `1px solid ${t.line}` : "none",
+      background: ligada ? t.surface : t.rose,
+      color: ligada ? t.ink : "#fff",
+      borderRadius: 9,
+      padding: "7px 11px",
+      fontSize: 13.5,
+      fontFamily: "inherit",
+      fontWeight: 500,
+    }),
+  };
+  function AvisoDeLive({ onFlash }) {
+    const [live, setLive] = useState(null);
+    const [ocupado, setOcupado] = useState(false);
+    useEffect(() => {
+      const ler = () => {
+        if (navigator.onLine === false) return;
+        fetch("/api/cliente/live", { credentials: "same-origin", cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => j && setLive(j))
+          .catch(() => {});
+      };
+      ler();
+      const i = setInterval(ler, 6e4);
+      return () => clearInterval(i);
+    }, []);
+    const ligada = !!(live && live.aoVivo);
+    const mudar = async () => {
+      setOcupado(true);
+      try {
+        const r = await fetch("/api/app/live", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ aoVivo: !ligada }),
+        });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j) throw new Error((j && j.erro) || "Não deu para mudar o aviso agora.");
+        setLive(j);
+        onFlash(j.aoVivo ? "As clientes veem que você está ao vivo" : "Aviso de live desligado");
+      } catch (e) {
+        onFlash(e.message === "Failed to fetch" ? "Sem internet: tente de novo." : e.message);
+      }
+      setOcupado(false);
+    };
+    if (!live) return null;
+    return h(
+      "div",
+      { style: E.linha },
+      h(
+        "span",
+        null,
+        h("span", { style: E.bolinha(ligada) }),
+        ligada ? "As clientes estão vendo que você está ao vivo" : "Aviso de live para as clientes: desligado",
+      ),
+      h(
+        "button",
+        { style: { ...E.botao(ligada), opacity: ocupado ? 0.6 : 1 }, disabled: ocupado, onClick: mudar },
+        ligada ? "A live acabou" : "Estou ao vivo",
+      ),
     );
   }
 
@@ -5277,7 +5396,12 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
               ),
               estado.usuario &&
                 estado.usuario.papel === "dono" &&
-                h("a", { style: { ...S.tab, textDecoration: "none" }, href: "/fretes.html" }, "Fretes"),
+                h(
+                  Fragment,
+                  null,
+                  h("a", { style: { ...S.tab, textDecoration: "none" }, href: "/fretes.html" }, "Fretes"),
+                  h("a", { style: { ...S.tab, textDecoration: "none" }, href: "/fretes.html#painel" }, "Painel"),
+                ),
             ),
           ),
           h(FaixaDeConexao, { conexao: estado.conexao, pendentes: estado.pendentes }),
@@ -5311,6 +5435,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
                     "›",
                   ),
                 ),
+                dia === todayKey() && h(AvisoDeLive, { onFlash: flash }),
                 h(Resumo, { r: resumo }),
                 h(
                   "main",

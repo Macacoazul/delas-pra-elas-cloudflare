@@ -12,41 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f8d2079ba4746177",
+    etag: "0e54baff305736c8",
     parte: 2,
     de: 4,
-    corpo: `Beijo 🍀♥️😘\`;
-  var CONFIG_PADRAO = { abertura: ABERTURA_PADRAO, fechamento: FECHAMENTO_PADRAO };
-  var preencher = (txt, vals) => String(txt || "").replace(/\\{(\\w+)\\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
-  function calcResumo(vendas, clientes, dia) {
-    const doDia = vendas.filter((v) => v.data === dia);
-    const mapa = {};
-    clientes.forEach((c) => (mapa[c.id] = c));
-    const ids = [...new Set(doDia.map((v) => v.clienteId))];
-    return {
-      total: doDia.reduce((s, v) => s + v.valor, 0),
-      // o brinde (valor negativo) desconta do que falta receber e não conta como peça
-      // (o brinde já descontado num frete pago não desconta de novo)
-      pendente: doDia.filter((v) => (v.brinde ? !v.usadoNoFrete : !v.pago)).reduce((s, v) => s + v.valor, 0),
-      pecas: doDia.filter((v) => !v.brinde).length,
-      clientes: ids.length,
-      novas: ids.filter((id) => {
-        const c = mapa[id];
-        return c && !c.preExistente && c.primeiraCompra === dia;
-      }).length,
-    };
-  }
-  var dataCurta = (k) => {
-    const [y, m, d] = k.split("-");
-    return \`\${d}/\${m}/\${y}\`;
-  };
-  var arquivoNome = (s) =>
-    norm(s)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "exportacao";
-  var itemLinha = (v, comCodigo) =>
-    v.brinde
-      ? \`• \${v.peca} — desconto de \${brl(Math.abs(v.valor))}\`
+    corpo: `      ? \`• \${v.peca} — desconto de \${brl(Math.abs(v.valor))}\`
       : \`• \${v.peca}\${comCodigo && v.codigo ? \` (\${v.codigo})\` : ""} — \${brl(v.valor)}\`;
   var somaPaga = (vendas) =>
     vendas.filter((v) => (v.brinde ? !!v.usadoNoFrete : v.pago)).reduce((s, v) => s + v.valor, 0);
@@ -1386,6 +1355,68 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
                     : c.whatsapp
                       ? h("div", { style: S.cliSub }, c.whatsapp)
                       : null,
+                ),
+              ),
+            ),
+        escopo === "sempre" &&
+          h(
+            "button",
+            { style: { ...S.ctaGhost, marginTop: 18 }, onClick: onExportTudo },
+            "Exportar histórico completo",
+          ),
+        h(
+          "button",
+          {
+            style: { ...S.ctaGhost, marginTop: escopo === "sempre" ? 10 : 18 },
+            onClick: onEditarMensagem,
+          },
+          "Mensagem do WhatsApp",
+        ),
+        h("button", { style: { ...S.ctaGhost, marginTop: 10 }, onClick: onExport }, "Baixar backup dos dados"),
+        h("div", { style: { height: 96 } }),
+      ),
+      h(
+        "div",
+        { class: "painel-doca", style: S.dock },
+        h(
+          "button",
+          {
+            style: S.cta,
+            onClick: () => setForm({ nome: "", whatsapp: "", preExistente: true }),
+          },
+          "Cadastrar cliente",
+        ),
+      ),
+      form &&
+        h(FormCliente, {
+          c: form,
+          clientes: data.clientes,
+          perfis,
+          onFlash,
+          onMesclar,
+          onClose: () => setForm(null),
+          onSave: async (x) => {
+            await onSave(x);
+            onFlash(x.id ? "Cliente atualizada" : "Cliente cadastrada");
+            setForm(null);
+          },
+        }),
+    );
+  }
+  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar }) {
+    const [nome, setNome] = useState(c.nome || "");
+    const [wpp, setWpp] = useState(c.whatsapp || "");
+    const [insta, setInsta] = useState(c.instagram || "");
+    const [pre, setPre] = useState(c.preExistente !== false);
+    const [mesclando, setMesclando] = useState(false);
+    const [buscaM, setBuscaM] = useState("");
+    const [alvo, setAlvo] = useState(null);
+    const editando = !!c.id;
+    const candidatas = useMemo(() => {
+      if (!clientes) return [];
+      const q = norm(buscaM);
+      return clientes.filter((x) => x.id !== c.id && (!q || norm(x.nome).includes(q))).slice(0, 6);
+    }, [clientes, buscaM, c.id]);
 `,
   },
 };

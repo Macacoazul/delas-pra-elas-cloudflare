@@ -58,7 +58,7 @@ export const CAMADAS = [
   {
     arquivo: 'clientes.js',
     resumo: 'As clientes: perfil cifrado (e-mail, CPF, endereço), importação da planilha e a área da cliente.',
-    modulos: ['perfis', 'login-cliente', 'central'],
+    modulos: ['perfis', 'login-cliente', 'central', 'live'],
   },
   {
     arquivo: 'servidor.js',

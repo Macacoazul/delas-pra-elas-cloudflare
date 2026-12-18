@@ -48,6 +48,7 @@
     return d;
   };
   var linkSeguro = (url) => {
+    if (!url) return "";
     try {
       const u = new URL(String(url || ""), location.origin);
       return u.protocol === "https:" || u.origin === location.origin ? u.href : "";
@@ -206,6 +207,69 @@
   }
   var FlorPequena = () =>
     h("svg", { viewBox: "-64 -64 128 128", "aria-hidden": "true", class: "selo-flor" }, h(Flor, { fio: 4 }));
+  function useLive() {
+    const [live, setLive] = useState(null);
+    useEffect(() => {
+      const ler = () => {
+        if (document.hidden) return;
+        chamar("GET", "/live").then(setLive, () => {});
+      };
+      ler();
+      const i = setInterval(ler, 6e4);
+      document.addEventListener("visibilitychange", ler);
+      return () => {
+        clearInterval(i);
+        document.removeEventListener("visibilitychange", ler);
+      };
+    }, []);
+    return live;
+  }
+  function AvisoDeLive({ live }) {
+    if (!live) return null;
+    const insta = linkSeguro(live.instagram);
+    if (live.aoVivo) {
+      const conteudo = h(
+        Fragment,
+        null,
+        h("span", { class: "pulso", "aria-hidden": "true" }),
+        h(
+          "span",
+          { class: "ao-vivo-texto" },
+          h("strong", null, "Estamos ao vivo agora"),
+          h("small", null, "Corre pra live: as peças saem rapidinho."),
+        ),
+        insta && h("span", { class: "ao-vivo-acao" }, "Assistir"),
+      );
+      return insta
+        ? h(
+            "a",
+            { class: "ao-vivo ligada", href: insta, target: "_blank", rel: "noopener noreferrer", role: "status" },
+            conteudo,
+          )
+        : h("div", { class: "ao-vivo ligada", role: "status" }, conteudo);
+    }
+    return h(
+      "div",
+      { class: "ao-vivo", role: "status" },
+      h("span", { class: "pulso parado", "aria-hidden": "true" }),
+      h(
+        "span",
+        { class: "ao-vivo-texto" },
+        h("strong", null, "Nenhuma live agora"),
+        insta
+          ? h(
+              "small",
+              null,
+              "Acompanhe o",
+              " ",
+              h("a", { href: insta, target: "_blank", rel: "noopener noreferrer" }, "Instagram da loja"),
+              " ",
+              "para saber da próxima.",
+            )
+          : h("small", null, "Quando a loja entrar ao vivo, o aviso aparece aqui."),
+      ),
+    );
+  }
   var ERROS_DA_VOLTA = {
     sem_cadastro:
       "Esse e-mail do Google não está no cadastro da loja. Entre com o e-mail que você passou para a loja, ou fale com ela no WhatsApp.",
@@ -215,7 +279,7 @@
     google_desligado: "A entrada com o Google ainda não foi ligada pela loja. Use o código no e-mail.",
     muitas_tentativas: "Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.",
   };
-  function Entrada({ aoEntrar, erroInicial }) {
+  function Entrada({ aoEntrar, erroInicial, live }) {
     const [metodos, setMetodos] = useState(null);
     const [etapa, setEtapa] = useState("email");
     const [email, setEmail] = useState("");
@@ -268,6 +332,7 @@
       "main",
       { class: "entrada" },
       h("div", { class: "pendurado" }, h(Selo, null)),
+      h("div", { class: "ao-vivo-entrada" }, h(AvisoDeLive, { live })),
       h(
         "section",
         { class: "cartao-entrada", "aria-labelledby": "titulo-entrada" },
@@ -973,7 +1038,7 @@
     const a = location.hash.replace("#", "");
     return ABAS.some(([id]) => id === a) ? a : "sacolinha";
   };
-  function Central({ dados, recarregar, sair }) {
+  function Central({ dados, recarregar, sair, live }) {
     const [aba, setAba] = useState(abaDoEndereco);
     useEffect(() => {
       const ouvir = () => setAba(abaDoEndereco());
@@ -1017,6 +1082,7 @@
       h(
         "main",
         { class: "conteudo" },
+        h(AvisoDeLive, { live }),
         aba === "sacolinha" && h(Sacolinha, { dados, recarregar, irPara }),
         aba === "envios" && h(Envios, { dados }),
         aba === "pagamentos" && h(Pagamentos, { dados }),
@@ -1026,6 +1092,7 @@
   }
   function Raiz() {
     const [estado, setEstado] = useState({ tela: "abrindo" });
+    const live = useLive();
     const [erroDaVolta] = useState(() => {
       const p = new URLSearchParams(location.search).get("erro");
       if (p) history.replaceState(null, "", location.pathname + location.hash);
@@ -1048,7 +1115,7 @@
       setEstado({ tela: "entrada" });
     }
     if (estado.tela === "abrindo") return h("p", { class: "abrindo" }, "Abrindo a sua central…");
-    if (estado.tela === "entrada") return h(Entrada, { aoEntrar: carregar, erroInicial: erroDaVolta });
+    if (estado.tela === "entrada") return h(Entrada, { aoEntrar: carregar, erroInicial: erroDaVolta, live });
     if (estado.tela === "falha")
       return h(
         "main",
@@ -1056,7 +1123,7 @@
         h("p", { class: "aviso erro", role: "alert" }, estado.msg),
         h("button", { class: "botao", type: "button", onClick: carregar }, "Tentar de novo"),
       );
-    return h(Central, { dados: estado.dados, recarregar: carregar, sair });
+    return h(Central, { dados: estado.dados, recarregar: carregar, sair, live });
   }
   createRoot(document.getElementById("central")).render(h(Raiz, null));
 })();

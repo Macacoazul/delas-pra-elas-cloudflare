@@ -57,10 +57,12 @@ const ROTAS = [
   rota('GET', '/api/app/estado', 'sessao', App.estado),
   rota('POST', '/api/app/gravar', 'sessao', App.gravar, { corpoMax: 1_000_000 }),
   rota('GET', '/api/app/foto/:id', 'sessao', App.foto),
+  rota('POST', '/api/app/live', 'sessao', Cliente.marcarLive, { corpoMax: 1024 }),
 
   rota('POST', '/api/admin/:comando', 'dono', admin),
 
   rota('GET', '/api/cliente/metodos', 'publica', Cliente.metodos),
+  rota('GET', '/api/cliente/live', 'publica', Cliente.live),
   rota('POST', '/api/cliente/codigo', 'publica', Cliente.pedirCodigo, { corpoMax: 2048 }),
   rota('POST', '/api/cliente/entrar', 'publica', Cliente.entrar, { corpoMax: 2048 }),
   rota('GET', '/api/cliente/google', 'publica', Cliente.google),

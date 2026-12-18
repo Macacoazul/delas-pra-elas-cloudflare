@@ -11,7 +11,7 @@
  */
 import { acesso_js, app_api_js, fretes_js } from './negocio.js';
 import { credenciais_js } from './servicos.js';
-import { central_js, login_cliente_js, perfis_js } from './clientes.js';
+import { central_js, live_js, login_cliente_js, perfis_js } from './clientes.js';
 import { banco_d1_js, config_js, cripto_js, dados_js, site_js, util_js } from './base.js';
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -250,6 +250,7 @@ export const rotas_cliente_js = (() => {
  */
 const Login = login_cliente_js;
 const Central = central_js;
+const Live = live_js;
 
 const objeto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const ok = (corpo) => ({ http: 200, corpo });
@@ -266,8 +267,10 @@ const salvarPerfil = async (ctx, p) => ok(await Central.salvarPerfil(ctx, p.clie
 const pedirFrete = async (ctx, p) => ok(await Central.pedirFrete(ctx, p.cliente.clienteId, objeto(p.corpo)));
 const preencher = async (ctx, p) => ok(await Central.preencher(ctx, p.cliente.clienteId, p.params.token));
 const cep = async (ctx, p) => ok(await Central.cep(ctx, p.params.cep));
+const live = async (ctx) => ok(await Live.statusDaLive(ctx));
+const marcarLive = async (ctx, p) => ok(await Live.marcarLive(ctx, p.eu, objeto(p.corpo)));
 
-return { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep };
+return { metodos, pedirCodigo, entrar, google, googleRetorno, sair, painel, salvarPerfil, pedirFrete, preencher, cep, live, marcarLive };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -392,10 +395,12 @@ const ROTAS = [
   rota('GET', '/api/app/estado', 'sessao', App.estado),
   rota('POST', '/api/app/gravar', 'sessao', App.gravar, { corpoMax: 1_000_000 }),
   rota('GET', '/api/app/foto/:id', 'sessao', App.foto),
+  rota('POST', '/api/app/live', 'sessao', Cliente.marcarLive, { corpoMax: 1024 }),
 
   rota('POST', '/api/admin/:comando', 'dono', admin),
 
   rota('GET', '/api/cliente/metodos', 'publica', Cliente.metodos),
+  rota('GET', '/api/cliente/live', 'publica', Cliente.live),
   rota('POST', '/api/cliente/codigo', 'publica', Cliente.pedirCodigo, { corpoMax: 2048 }),
   rota('POST', '/api/cliente/entrar', 'publica', Cliente.entrar, { corpoMax: 2048 }),
   rota('GET', '/api/cliente/google', 'publica', Cliente.google),

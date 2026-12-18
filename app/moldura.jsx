@@ -38,6 +38,10 @@ export function FlorDaMarca({ tamanho = 34 }) {
 }
 
 const ICONES = {
+  painel: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  pagamentos: 'M3 6h18v12H3zM3 10h18M7 15h4',
+  postagens: 'M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  relatorios: 'M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6',
   live: 'M4 6h16M4 12h16M4 18h10',
   farm: 'M8 3h8l4 4-3 3v11H7V10L4 7z',
   calendario: 'M4 6h16v14H4zM4 10h16M9 3v5M15 3v5',
@@ -60,6 +64,7 @@ function Icone({ nome }) {
 
 /** As seções do painel. `onde`: 'app' (/) ou 'fretes' (/fretes.html); o resto vira link para a outra página. */
 export const SECOES = [
+  { grupo: '', soDona: true, itens: [{ id: 'painel', nome: 'Painel', icone: 'painel', href: '/fretes.html#painel', pagina: 'fretes' }] },
   { grupo: 'Live', itens: [
     { id: 'hoje', nome: 'Live', icone: 'live', href: '/#live', pagina: 'app' },
     { id: 'farm', nome: 'Farm', icone: 'farm', href: '/#farm', pagina: 'app' },
@@ -67,7 +72,12 @@ export const SECOES = [
     { id: 'clientes', nome: 'Clientes', icone: 'clientes', href: '/#clientes', pagina: 'app' },
   ] },
   { grupo: 'Loja', soDona: true, itens: [
+    { id: 'pagamentos', nome: 'Pagamentos', icone: 'pagamentos', href: '/fretes.html#pagamentos', pagina: 'fretes' },
     { id: 'fretes', nome: 'Fretes', icone: 'fretes', href: '/fretes.html', pagina: 'fretes' },
+    { id: 'postagens', nome: 'Postagens', icone: 'postagens', href: '/fretes.html#postagens', pagina: 'fretes' },
+    { id: 'relatorios', nome: 'Relatórios', icone: 'relatorios', href: '/fretes.html#relatorios', pagina: 'fretes' },
+  ] },
+  { grupo: 'Configurações', soDona: true, itens: [
     { id: 'ajustes', nome: 'Ajustes', icone: 'ajustes', href: '/fretes.html#ajustes', pagina: 'fretes' },
     { id: 'conexoes', nome: 'Conexões', icone: 'conexoes', href: '/fretes.html#conexoes', pagina: 'fretes' },
   ] },
@@ -103,8 +113,8 @@ export function Moldura({ pagina, ativo, usuario, avisos = {}, aoNavegar, aoCont
         </a>
         <nav>
           {SECOES.filter((g) => !g.soDona || dona).map((g) => (
-            <div key={g.grupo} class="painel-grupo">
-              <p class="painel-grupo-nome">{g.grupo}</p>
+            <div key={g.grupo || 'inicio'} class="painel-grupo">
+              {g.grupo && <p class="painel-grupo-nome">{g.grupo}</p>}
               {g.itens.map((item) => (
                 <a key={item.id} href={item.href} class="painel-item" aria-current={ativo === item.id ? 'page' : undefined} onClick={clicar(item)}>
                   <Icone nome={item.icone} />

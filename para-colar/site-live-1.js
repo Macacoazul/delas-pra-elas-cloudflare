@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "f8d2079ba4746177",
+    etag: "0e54baff305736c8",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -1386,6 +1386,37 @@ Tipo de Chave: Telefone
 Você tem a opção de pagar em cartão de crédito à vista ou parcelado , em até *3*x sem acréscimo , compras acima de $120,00 .
 Acima de 3 parcelas - acréscimo da operadora ( varia pela quantidade de parcela ) .
 
+Beijo 🍀♥️😘\`;
+  var CONFIG_PADRAO = { abertura: ABERTURA_PADRAO, fechamento: FECHAMENTO_PADRAO };
+  var preencher = (txt, vals) => String(txt || "").replace(/\\{(\\w+)\\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
+  function calcResumo(vendas, clientes, dia) {
+    const doDia = vendas.filter((v) => v.data === dia);
+    const mapa = {};
+    clientes.forEach((c) => (mapa[c.id] = c));
+    const ids = [...new Set(doDia.map((v) => v.clienteId))];
+    return {
+      total: doDia.reduce((s, v) => s + v.valor, 0),
+      // o brinde (valor negativo) desconta do que falta receber e não conta como peça
+      // (o brinde já descontado num frete pago não desconta de novo)
+      pendente: doDia.filter((v) => (v.brinde ? !v.usadoNoFrete : !v.pago)).reduce((s, v) => s + v.valor, 0),
+      pecas: doDia.filter((v) => !v.brinde).length,
+      clientes: ids.length,
+      novas: ids.filter((id) => {
+        const c = mapa[id];
+        return c && !c.preExistente && c.primeiraCompra === dia;
+      }).length,
+    };
+  }
+  var dataCurta = (k) => {
+    const [y, m, d] = k.split("-");
+    return \`\${d}/\${m}/\${y}\`;
+  };
+  var arquivoNome = (s) =>
+    norm(s)
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "exportacao";
+  var itemLinha = (v, comCodigo) =>
+    v.brinde
 `,
   },
 };

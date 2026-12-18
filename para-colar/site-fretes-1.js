@@ -1,6 +1,6 @@
 /**
  * Delas pra Elas — site-fretes-1.js
- * Parte do site, guardada como texto: o código da tela de Fretes — parte 1 de 3 do arquivo /fretes.js.
+ * Parte do site, guardada como texto: o código da tela de Fretes — parte 1 de 4 do arquivo /fretes.js.
  *
  * Arquivo gerado por "npm run colar" (o texto de verdade fica nas pastas src/, app/ e site/ do projeto).
  * Cole o arquivo INTEIRO, num arquivo com o nome site-fretes-1.js no editor do Cloudflare. Não precisa mudar nada nele.
@@ -12,9 +12,9 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "10ec7ae3fbbfccc0",
+    etag: "b2a9548aa74290da",
     parte: 1,
-    de: 3,
+    de: 4,
     corpo: `/* fretes.js — a tela de Fretes
    ARQUIVO GERADO por "npm run site" a partir da pasta app/. Não edite aqui: o código-fonte comentado fica lá. */
 (() => {
@@ -595,6 +595,32 @@ export default {
       .replace(/\\s+/g, " ");
   var brl = (n) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   var preencher = (txt, vals) => String(txt || "").replace(/\\{(\\w+)\\}/g, (m, k) => (vals[k] !== void 0 ? vals[k] : m));
+  var dataCurta = (k) => {
+    const [y, m, d] = k.split("-");
+    return \`\${d}/\${m}/\${y}\`;
+  };
+  function csvVendas(vendas, clientes) {
+    const mapa = {};
+    clientes.forEach((c) => (mapa[c.id] = c));
+    const esc = (x) => \`"\${String(x === void 0 || x === null ? "" : x).replace(/"/g, '""')}"\`;
+    const linhas = [["Data", "Cliente", "Codigo", "Peca", "Valor", "Situacao"].join(";")];
+    [...vendas]
+      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm)
+      .forEach((v) => {
+        const c = mapa[v.clienteId] || {};
+        linhas.push(
+          [
+            esc(dataCurta(v.data)),
+            esc(c.nome || ""),
+            esc(v.codigo),
+            esc(v.peca),
+            esc(v.valor.toFixed(2).replace(".", ",")),
+            esc(v.brinde ? "Brinde" : v.pago ? "Pago" : "Pendente"),
+          ].join(";"),
+        );
+      });
+    return linhas.join("\\r\\n");
+  }
 
   // app/mensagens.js
   function numeroDoWhatsapp(whatsapp) {
@@ -755,6 +781,19 @@ export default {
       cursor: "pointer",
     },
     chipOn: { background: t.roseSoft, borderColor: t.roseSoft, color: t.rose, fontWeight: 500 },
+    secaoAba: {
+      flexShrink: 0,
+      background: "none",
+      border: "none",
+      borderBottom: "2px solid transparent",
+      padding: "8px 2px",
+      marginRight: 12,
+      fontSize: 15,
+      color: t.inkSoft,
+      fontFamily: "inherit",
+      cursor: "pointer",
+    },
+    secaoAbaOn: { color: t.ink, borderBottomColor: t.rose, fontWeight: 500 },
     list: { padding: "14px 20px 0" },
     empty: { padding: "48px 8px", textAlign: "center" },
     emptyTitle: { fontFamily: display, fontWeight: 600, fontSize: 22, color: t.ink, margin: "0 0 8px" },
@@ -1080,6 +1119,29 @@ export default {
     }
     return resposta.ate;
   }
+  async function lerDadosDaLive() {
+    const mapas = {
+      clientes: /* @__PURE__ */ new Map(),
+      vendas: /* @__PURE__ */ new Map(),
+      estampas: /* @__PURE__ */ new Map(),
+    };
+    let desde = 0;
+    for (let volta = 0; volta < 60; volta += 1) {
+      const r = await pedir("GET", \`/api/app/estado?desde=\${desde}&c=clientes,vendas,estampas\`, void 0, 3e4);
+      let ate = desde;
+      for (const col of Object.keys(mapas)) ate = aplicar(mapas[col], r, col);
+      desde = ate;
+      if (r.completo) break;
+    }
+    return {
+      clientes: [...mapas.clientes.values()],
+      vendas: [...mapas.vendas.values()],
+      estampas: [...mapas.estampas.values()],
+    };
+  }
+  var gravarNoApp = (ops) => pedir("POST", "/api/app/gravar", { ops }, 3e4);
+  var statusDaLive = () => pedir("GET", "/api/cliente/live", void 0, 15e3);
+  var marcarLive = (aoVivo) => pedir("POST", "/api/app/live", { aoVivo }, 15e3);
   async function listarClientes() {
     const mapa = /* @__PURE__ */ new Map();
     let desde = 0;
@@ -1159,139 +1221,6 @@ export default {
       if (!documento || documento.visibilityState !== "hidden") {
         falhasSeguidas = 0;
         conferirAgora();
-      }
-    };
-    function parar() {
-      rodando = false;
-      clearTimeout(relogio);
-      if (janela) {
-        janela.removeEventListener("online", aoVoltar);
-        janela.removeEventListener("focus", aoVoltar);
-      }
-      if (documento) documento.removeEventListener("visibilitychange", aoVoltar);
-    }
-    if (janela) {
-      janela.addEventListener("online", aoVoltar);
-      janela.addEventListener("focus", aoVoltar);
-    }
-    if (documento) documento.addEventListener("visibilitychange", aoVoltar);
-    ciclo();
-    return { parar, conferirAgora };
-  }
-
-  // app/fretes/componentes.jsx
-  function Folha({ titulo, onClose, children }) {
-    return h(
-      "div",
-      { class: "painel-fundo-folha", style: S2.overlay, onClick: onClose },
-      h(
-        "div",
-        {
-          class: "painel-folha",
-          style: S2.sheet,
-          onClick: (e) => e.stopPropagation(),
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": titulo,
-        },
-        h(
-          "div",
-          { style: S2.sheetHead },
-          h("span", { style: S2.sheetTitle }, titulo),
-          h("button", { style: S2.linkBtn, onClick: onClose }, "Fechar"),
-        ),
-        h("div", { style: S2.sheetBody }, children),
-      ),
-    );
-  }
-  async function copiarTexto(texto) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(texto);
-        return true;
-      }
-    } catch {}
-    try {
-      const a = document.createElement("textarea");
-      a.value = texto;
-      a.setAttribute("readonly", "");
-      a.style.position = "fixed";
-      a.style.opacity = "0";
-      document.body.appendChild(a);
-      a.select();
-      const ok = document.execCommand("copy");
-      a.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-  function LinhaCopiavel({ texto, rotulo = "Copiar", onCopiado }) {
-    return h(
-      "div",
-      { style: S2.codigoLinha },
-      h("span", { style: S2.codigoTxt }, texto),
-      h(
-        "button",
-        {
-          style: S2.linkRose,
-          onClick: async () => onCopiado(await copiarTexto(texto)),
-        },
-        rotulo,
-      ),
-    );
-  }
-  function ChipStatus({ cor, children }) {
-    const cores = {
-      amber: { background: t.amberSoft, color: t.amber },
-      green: { background: t.greenSoft, color: t.green },
-      rose: { background: t.roseSoft, color: t.rose },
-      neutral: { background: "#F1ECE2", color: t.inkSoft },
-    };
-    return h("span", { style: { ...S2.chipStatus, ...(cores[cor] || cores.neutral) } }, children);
-  }
-  function BotaoAcao({ estilo = S2.cta, ocupado, rotulo, rotuloOcupado, onClick, desabilitado }) {
-    return h(
-      "button",
-      {
-        style: { ...estilo, opacity: ocupado || desabilitado ? 0.6 : 1 },
-        disabled: ocupado || desabilitado,
-        onClick,
-      },
-      ocupado ? rotuloOcupado || "Aguarde…" : rotulo,
-    );
-  }
-  function ConfirmarDuplo({ rotulo, rotuloConfirma, onConfirma, ocupado }) {
-    const [pedindo, setPedindo] = useState(false);
-    if (!pedindo) {
-      return h("button", { style: S2.ctaGhost, onClick: () => setPedindo(true) }, rotulo);
-    }
-    return h(
-      "div",
-      { style: S2.caixaErro },
-      h("div", { style: { marginBottom: 10 } }, rotuloConfirma),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8 } },
-        h(
-          "button",
-          {
-            style: { ...S2.ctaGhost, marginTop: 0, flex: 1, background: t.surface },
-            onClick: () => setPedindo(false),
-            disabled: ocupado,
-          },
-          "Voltar",
-        ),
-        h(
-          "button",
-          {
-            style: { ...S2.cta, flex: 1, padding: "13px 10px", fontSize: 15, opacity: ocupado ? 0.6 : 1 },
-            disabled: ocupado,
-            onClick: onConfirma,
-          },
-          ocupado ? "Aguarde…" : "Sim, cancelar",
-        ),
-      ),
 `,
   },
 };

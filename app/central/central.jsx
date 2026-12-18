@@ -40,6 +40,7 @@ const mascaraCpf = (v) => {
   return d;
 };
 const linkSeguro = (url) => {
+  if (!url) return '';
   try {
     const u = new URL(String(url || ''), location.origin);
     return u.protocol === 'https:' || u.origin === location.origin ? u.href : '';
@@ -177,6 +178,70 @@ const FlorPequena = () => (
   </svg>
 );
 
+/* ── aviso de live (aparece até antes de entrar) ───────────────── */
+function useLive() {
+  const [live, setLive] = useState(null);
+  useEffect(() => {
+    const ler = () => {
+      if (document.hidden) return;
+      chamar('GET', '/live').then(setLive, () => {});
+    };
+    ler();
+    const i = setInterval(ler, 60000);
+    document.addEventListener('visibilitychange', ler);
+    return () => {
+      clearInterval(i);
+      document.removeEventListener('visibilitychange', ler);
+    };
+  }, []);
+  return live;
+}
+
+function AvisoDeLive({ live }) {
+  if (!live) return null;
+  const insta = linkSeguro(live.instagram);
+  if (live.aoVivo) {
+    const conteudo = (
+      <>
+        <span class="pulso" aria-hidden="true" />
+        <span class="ao-vivo-texto">
+          <strong>Estamos ao vivo agora</strong>
+          <small>Corre pra live: as peças saem rapidinho.</small>
+        </span>
+        {insta && <span class="ao-vivo-acao">Assistir</span>}
+      </>
+    );
+    return insta ? (
+      <a class="ao-vivo ligada" href={insta} target="_blank" rel="noopener noreferrer" role="status">
+        {conteudo}
+      </a>
+    ) : (
+      <div class="ao-vivo ligada" role="status">
+        {conteudo}
+      </div>
+    );
+  }
+  return (
+    <div class="ao-vivo" role="status">
+      <span class="pulso parado" aria-hidden="true" />
+      <span class="ao-vivo-texto">
+        <strong>Nenhuma live agora</strong>
+        {insta ? (
+          <small>
+            Acompanhe o{' '}
+            <a href={insta} target="_blank" rel="noopener noreferrer">
+              Instagram da loja
+            </a>{' '}
+            para saber da próxima.
+          </small>
+        ) : (
+          <small>Quando a loja entrar ao vivo, o aviso aparece aqui.</small>
+        )}
+      </span>
+    </div>
+  );
+}
+
 /* ── entrada ────────────────────────────────────────────────── */
 const ERROS_DA_VOLTA = {
   sem_cadastro: 'Esse e-mail do Google não está no cadastro da loja. Entre com o e-mail que você passou para a loja, ou fale com ela no WhatsApp.',
@@ -187,7 +252,7 @@ const ERROS_DA_VOLTA = {
   muitas_tentativas: 'Muitas tentativas seguidas. Espere uns 15 minutos e tente de novo.',
 };
 
-function Entrada({ aoEntrar, erroInicial }) {
+function Entrada({ aoEntrar, erroInicial, live }) {
   const [metodos, setMetodos] = useState(null);
   const [etapa, setEtapa] = useState('email');
   const [email, setEmail] = useState('');
@@ -240,6 +305,9 @@ function Entrada({ aoEntrar, erroInicial }) {
     <main class="entrada">
       <div class="pendurado">
         <Selo />
+      </div>
+      <div class="ao-vivo-entrada">
+        <AvisoDeLive live={live} />
       </div>
       <section class="cartao-entrada" aria-labelledby="titulo-entrada">
           <h1 id="titulo-entrada">Minha central</h1>
@@ -880,7 +948,7 @@ const abaDoEndereco = () => {
   return ABAS.some(([id]) => id === a) ? a : 'sacolinha';
 };
 
-function Central({ dados, recarregar, sair }) {
+function Central({ dados, recarregar, sair, live }) {
   const [aba, setAba] = useState(abaDoEndereco);
   useEffect(() => {
     const ouvir = () => setAba(abaDoEndereco());
@@ -915,6 +983,7 @@ function Central({ dados, recarregar, sair }) {
         ))}
       </nav>
       <main class="conteudo">
+        <AvisoDeLive live={live} />
         {aba === 'sacolinha' && <Sacolinha dados={dados} recarregar={recarregar} irPara={irPara} />}
         {aba === 'envios' && <Envios dados={dados} />}
         {aba === 'pagamentos' && <Pagamentos dados={dados} />}
@@ -926,6 +995,7 @@ function Central({ dados, recarregar, sair }) {
 
 function Raiz() {
   const [estado, setEstado] = useState({ tela: 'abrindo' });
+  const live = useLive();
   const [erroDaVolta] = useState(() => {
     const p = new URLSearchParams(location.search).get('erro');
     if (p) history.replaceState(null, '', location.pathname + location.hash);
@@ -951,7 +1021,7 @@ function Raiz() {
   }
 
   if (estado.tela === 'abrindo') return <p class="abrindo">Abrindo a sua central…</p>;
-  if (estado.tela === 'entrada') return <Entrada aoEntrar={carregar} erroInicial={erroDaVolta} />;
+  if (estado.tela === 'entrada') return <Entrada aoEntrar={carregar} erroInicial={erroDaVolta} live={live} />;
   if (estado.tela === 'falha')
     return (
       <main class="entrada">
@@ -963,7 +1033,7 @@ function Raiz() {
         </button>
       </main>
     );
-  return <Central dados={estado.dados} recarregar={carregar} sair={sair} />;
+  return <Central dados={estado.dados} recarregar={carregar} sair={sair} live={live} />;
 }
 
 createRoot(document.getElementById('central')).render(<Raiz />);
