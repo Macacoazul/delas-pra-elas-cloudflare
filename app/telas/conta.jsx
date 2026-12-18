@@ -141,6 +141,7 @@ export function SheetEquipe({ aoFechar, equipe, meuEmail, aoAvisar }) {
   const [senha, setSenha] = useState('');
   const [trabalhando, setTrabalhando] = useState(false);
   const [mexendo, setMexendo] = useState(null); // { email, acao: 'senha' | 'remover' }
+  const [papelNovo, setPapelNovo] = useState('equipe');
   const [novaSenha, setNovaSenha] = useState('');
 
   const carregar = async () => {
@@ -174,7 +175,7 @@ export function SheetEquipe({ aoFechar, equipe, meuEmail, aoAvisar }) {
   const adicionar = async () => {
     if (!email.trim() || !senha) return setErro('Preencha o e-mail e a senha da pessoa.');
     if (senha.length < SENHA_MIN) return setErro(`A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
-    if (await fazer(() => equipe.adicionar(email.trim(), senha), 'Pessoa adicionada')) {
+    if (await fazer(() => equipe.adicionar(email.trim(), senha, papelNovo), papelNovo === 'dono' ? 'Admin adicionada' : 'Pessoa adicionada')) {
       setEmail('');
       setSenha('');
     }
@@ -194,7 +195,7 @@ export function SheetEquipe({ aoFechar, equipe, meuEmail, aoAvisar }) {
 
   return (
     <Folha titulo="Equipe do app" aoFechar={aoFechar}>
-      <p style={S.nota}>Quem está aqui entra no app da live com o próprio e-mail e senha. Só a dona cadastra e remove pessoas.</p>
+      <p style={S.nota}>Cada pessoa entra com o próprio e-mail e senha. Equipe usa o app da live; admin vê tudo (fretes, pagamentos, relatórios, ajustes) e cuida da equipe. Para trocar o admin: adicione a pessoa nova como admin; depois, entrando com a conta nova, remova a antiga.</p>
 
       {pessoas === null && !erro && <p style={S.nota}>Abrindo a lista…</p>}
       {(pessoas || []).map((p) => {
@@ -207,9 +208,12 @@ export function SheetEquipe({ aoFechar, equipe, meuEmail, aoAvisar }) {
                 {p.email}
                 {eu ? ' (você)' : ''}
               </span>
-              <span style={S.pessoaPapel}>{p.papel === 'dono' ? 'dona' : 'equipe'}</span>
-              {p.papel !== 'dono' && !aberta && (
+              <span style={S.pessoaPapel}>{p.papel === 'dono' ? 'admin' : 'equipe'}</span>
+              {!eu && !aberta && (
                 <>
+                  <button style={S.linkAcao} onClick={() => fazer(() => equipe.mudarPapel(p.email, p.papel === 'dono' ? 'equipe' : 'dono'), p.papel === 'dono' ? 'Agora é equipe' : 'Agora é admin')}>
+                    {p.papel === 'dono' ? 'Tirar admin' : 'Tornar admin'}
+                  </button>
                   <button style={S.linkAcao} onClick={() => { setMexendo({ email: p.email, acao: 'senha' }); setNovaSenha(''); setErro(''); }}>
                     Nova senha
                   </button>
@@ -246,6 +250,16 @@ export function SheetEquipe({ aoFechar, equipe, meuEmail, aoAvisar }) {
       })}
 
       <label style={{ ...S.label, marginTop: 22 }}>Adicionar uma pessoa</label>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        {[
+          ['equipe', 'Equipe'],
+          ['dono', 'Admin'],
+        ].map(([id, nome]) => (
+          <button key={id} style={{ ...S.ctaGhost, marginTop: 0, flex: 1, ...(papelNovo === id ? { borderColor: t.rose, color: t.rose, fontWeight: 500 } : {}) }} aria-pressed={papelNovo === id} onClick={() => setPapelNovo(id)}>
+            {nome}
+          </button>
+        ))}
+      </div>
       <input style={S.input} type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" autoComplete="off" value={email} placeholder="E-mail dela" onChange={(e) => { setEmail(e.target.value); setErro(''); }} />
       <input style={{ ...S.input, marginTop: 10 }} type="password" autoComplete="new-password" value={senha} placeholder={`Senha para ela (mínimo ${SENHA_MIN} caracteres)`} onChange={(e) => { setSenha(e.target.value); setErro(''); }} onKeyDown={(e) => e.key === 'Enter' && adicionar()} />
       <p style={S.notaPequena}>Combine a senha com ela pessoalmente. Depois ela pode trocar em “Minha conta”.</p>

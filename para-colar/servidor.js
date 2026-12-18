@@ -229,7 +229,12 @@ async function listarEquipe(ctx) {
 
 async function adicionarPessoa(ctx, p) {
   const c = objeto(p.corpo);
-  return ok({ pessoa: await Acesso.adicionarPessoa(ctx, { email: c.email, senha: c.senha }) });
+  return ok({ pessoa: await Acesso.adicionarPessoa(ctx, { email: c.email, senha: c.senha, papel: c.papel === undefined ? 'equipe' : c.papel }) });
+}
+
+async function mudarPapel(ctx, p) {
+  const c = objeto(p.corpo);
+  return ok(await Acesso.mudarPapel(ctx, { email: c.email, papel: c.papel }));
 }
 
 async function removerPessoa(ctx, p) {
@@ -241,7 +246,7 @@ async function redefinirSenha(ctx, p) {
   return ok(await Acesso.redefinirSenha(ctx, { email: c.email, senha: c.senha }));
 }
 
-return { eu, entrar, primeiroAcesso, sair, trocarSenha, listarEquipe, adicionarPessoa, removerPessoa, redefinirSenha };
+return { eu, entrar, primeiroAcesso, sair, trocarSenha, listarEquipe, adicionarPessoa, mudarPapel, removerPessoa, redefinirSenha };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -402,6 +407,7 @@ const ROTAS = [
   rota('GET', '/api/equipe', 'dono', Conta.listarEquipe),
   rota('POST', '/api/equipe/adicionar', 'dono', Conta.adicionarPessoa),
   rota('POST', '/api/equipe/remover', 'dono', Conta.removerPessoa),
+  rota('POST', '/api/equipe/papel', 'dono', Conta.mudarPapel),
   rota('POST', '/api/equipe/redefinir-senha', 'dono', Conta.redefinirSenha),
 
   rota('GET', '/api/app/estado', 'sessao', App.estado),

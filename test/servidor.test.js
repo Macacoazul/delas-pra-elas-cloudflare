@@ -271,6 +271,7 @@ test('permissões: o nível de acesso de cada rota é exatamente este (mexer na 
       ['GET', '/api/equipe', 'dono'],
       ['POST', '/api/equipe/adicionar', 'dono'],
       ['POST', '/api/equipe/remover', 'dono'],
+      ['POST', '/api/equipe/papel', 'dono'],
       ['POST', '/api/equipe/redefinir-senha', 'dono'],
       ['GET', '/api/app/estado', 'sessao'],
       ['POST', '/api/app/gravar', 'sessao'],

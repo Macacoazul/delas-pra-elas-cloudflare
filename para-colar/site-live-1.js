@@ -12,7 +12,7 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "400d67d4c0c7ca46",
+    etag: "604bf8f6ff1eb81f",
     parte: 1,
     de: 4,
     corpo: `/* app.js — o app da live
@@ -724,7 +724,9 @@ export default {
     const trocarSenha = (atual, nova) => pedirLogada("POST", "/api/auth/trocar-senha", { atual, nova });
     const equipe = {
       listar: async () => (await pedirLogada("GET", "/api/equipe")).pessoas,
-      adicionar: (email, senha) => pedirLogada("POST", "/api/equipe/adicionar", { email, senha }),
+      adicionar: (email, senha, papel = "equipe") =>
+        pedirLogada("POST", "/api/equipe/adicionar", { email, senha, papel }),
+      mudarPapel: (email, papel) => pedirLogada("POST", "/api/equipe/papel", { email, papel }),
       remover: (email) => pedirLogada("POST", "/api/equipe/remover", { email }),
       redefinirSenha: (email, senha) => pedirLogada("POST", "/api/equipe/redefinir-senha", { email, senha }),
     };
@@ -1479,6 +1481,15 @@ Beijo 🍀♥️😘\`;
       ordem.map((v) => itemLinha(v, false)).join("\\n") +
       \`
 
+*Valor total: \${brl(grupo.total)}*
+*Valor a pagar: \${brl(falta)}*\`;
+    return [preencher(cfg.abertura, vals).trim(), corpo, preencher(cfg.fechamento, vals).trim()]
+      .filter(Boolean)
+      .join("\\n\\n");
+  }
+  function comprasDaCliente(vendas, clienteId) {
+    return vendas
+      .filter((v) => v.clienteId === clienteId)
 `,
   },
 };

@@ -229,11 +229,22 @@ test('equipe: dona adiciona, lista e remove; regras de duplicidade, limite e pro
   assert.deepEqual(Object.keys(lista[0]).sort(), ['criado', 'email', 'papel'], 'a lista nunca traz hash nem sal');
 
   await assert.rejects(() => Acesso.removerPessoa(ctx, dona, { email: 'dona@exemplo.com' }), falhaCom('nao_remover_a_si', 400));
-  await assert.rejects(() => Acesso.removerPessoa(ctx, { email: 'ana@exemplo.com' }, { email: 'dona@exemplo.com' }), falhaCom('nao_remover_dono', 400));
+  await assert.rejects(() => Acesso.removerPessoa(ctx, { email: 'ana@exemplo.com' }, { email: 'dona@exemplo.com' }), falhaCom('ultimo_admin', 400), 'o único admin não sai');
+  await assert.rejects(() => Acesso.mudarPapel(ctx, { email: 'dona@exemplo.com', papel: 'equipe' }), falhaCom('ultimo_admin', 400));
+  await assert.rejects(() => Acesso.mudarPapel(ctx, { email: 'ana@exemplo.com', papel: 'chefe' }), falhaCom('papel_invalido', 400));
   await assert.rejects(() => Acesso.removerPessoa(ctx, dona, { email: 'ninguem@exemplo.com' }), falhaCom('nao_encontrada', 404));
   await assert.rejects(() => Acesso.redefinirSenha(ctx, { email: 'ninguem@exemplo.com', senha: SENHA }), falhaCom('nao_encontrada', 404));
   await assert.rejects(() => Acesso.redefinirSenha(ctx, { email: 'ana@exemplo.com', senha: 'curta' }), falhaCom('senha_curta', 400));
   assert.deepEqual(await Acesso.removerPessoa(ctx, dona, { email: 'ANA@exemplo.com' }), { email: 'ana@exemplo.com' });
+
+  // trocar o admin: entra uma admin nova, ela tira a antiga
+  assert.deepEqual(await Acesso.adicionarPessoa(ctx, { email: 'nova@exemplo.com', senha: SENHA, papel: 'dono' }), { email: 'nova@exemplo.com', papel: 'dono' });
+  await Acesso.adicionarPessoa(ctx, { email: 'eva@exemplo.com', senha: SENHA });
+  assert.deepEqual(await Acesso.mudarPapel(ctx, { email: 'eva@exemplo.com', papel: 'dono' }), { email: 'eva@exemplo.com', papel: 'dono' });
+  assert.deepEqual(await Acesso.mudarPapel(ctx, { email: 'eva@exemplo.com', papel: 'equipe' }), { email: 'eva@exemplo.com', papel: 'equipe' });
+  assert.deepEqual(await Acesso.removerPessoa(ctx, { email: 'nova@exemplo.com' }, { email: 'dona@exemplo.com' }), { email: 'dona@exemplo.com' });
+  await assert.rejects(() => Acesso.adicionarPessoa(ctx, { email: 'x@exemplo.com', senha: SENHA, papel: 'chefe' }), falhaCom('papel_invalido', 400));
+  await Acesso.removerPessoa(ctx, { email: 'nova@exemplo.com' }, { email: 'eva@exemplo.com' });
 
   for (let i = 1; i < 20; i += 1) await Acesso.adicionarPessoa(ctx, { email: `p${i}@exemplo.com`, senha: SENHA });
   await assert.rejects(() => Acesso.adicionarPessoa(ctx, { email: 'p20@exemplo.com', senha: SENHA }), falhaCom('equipe_cheia', 400));

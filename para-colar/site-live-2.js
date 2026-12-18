@@ -12,19 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "400d67d4c0c7ca46",
+    etag: "604bf8f6ff1eb81f",
     parte: 2,
     de: 4,
-    corpo: `*Valor total: \${brl(grupo.total)}*
-*Valor a pagar: \${brl(falta)}*\`;
-    return [preencher(cfg.abertura, vals).trim(), corpo, preencher(cfg.fechamento, vals).trim()]
-      .filter(Boolean)
-      .join("\\n\\n");
-  }
-  function comprasDaCliente(vendas, clienteId) {
-    return vendas
-      .filter((v) => v.clienteId === clienteId)
-      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
+    corpo: `      .sort((a, b) => a.data.localeCompare(b.data) || a.criadaEm - b.criadaEm);
   }
   function mensagemHistorico(cliente, compras) {
     const porData = [];
@@ -1479,6 +1470,26 @@ Peças: \${vendas.filter((v) => !v.brinde).length}\`;
               setForm({ ...x, id, recemCriada: true });
             }
           },
+          onApagado: () => {
+            onFlash("Cliente apagada");
+            setForm(null);
+          },
+        }),
+    );
+  }
+  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
+    const [apagando, setApagando] = useState("nao");
+    const [erroApagar, setErroApagar] = useState("");
+    const apagar = async () => {
+      setApagando("ocupado");
+      setErroApagar("");
+      try {
+        await perfis.apagar(c.id);
+        onApagado();
+      } catch (e) {
+        setErroApagar(e.message || "Não consegui apagar.");
+        setApagando("nao");
+      }
 `,
   },
 };

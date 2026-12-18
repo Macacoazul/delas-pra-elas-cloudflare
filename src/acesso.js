@@ -192,17 +192,34 @@ async function listarEquipe(ctx) {
   return (r.results || []).map((u) => ({ email: u.email, papel: u.papel, criado: u.criado }));
 }
 
-async function adicionarPessoa(ctx, { email, senha }) {
+const PAPEIS = ['dono', 'equipe'];
+const quantosDonos = async (ctx) => (await ctx.d1.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE papel = 'dono'").first()).n;
+
+/** Adiciona uma pessoa: 'equipe' (app da live) ou 'dono' (admin: tudo, inclusive fretes, ajustes e equipe). */
+async function adicionarPessoa(ctx, { email, senha, papel = 'equipe' }) {
+  if (!PAPEIS.includes(papel)) throw new ErroNegocio('papel_invalido', 'Escolha equipe ou admin.', 400);
   const e = exigirEmail(email);
   exigirSenhaBoa(senha, e);
   if ((await quantasPessoas(ctx)) >= MAX_PESSOAS) throw new ErroNegocio('equipe_cheia', `A equipe pode ter até ${MAX_PESSOAS} pessoas.`, 400);
   const sal = paraBase64Url(bytesAleatorios(16));
   const r = await ctx.d1
-    .prepare("INSERT INTO usuarios (email, papel, sal, hash, sv, criado) VALUES (?, 'equipe', ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING")
-    .bind(e, sal, await assinaturaDaSenha(ctx, sal, senha), novaVersao(), ctx.now())
+    .prepare('INSERT INTO usuarios (email, papel, sal, hash, sv, criado) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING')
+    .bind(e, papel, sal, await assinaturaDaSenha(ctx, sal, senha), novaVersao(), ctx.now())
     .run();
   if (!r.meta || r.meta.changes !== 1) throw new ErroNegocio('ja_existe', 'Já existe uma conta com esse e-mail.', 409);
-  return { email: e, papel: 'equipe' };
+  return { email: e, papel };
+}
+
+/** Torna admin ou volta para equipe. Sempre sobra pelo menos um admin; a pessoa precisa entrar de novo. */
+async function mudarPapel(ctx, { email, papel }) {
+  if (!PAPEIS.includes(papel)) throw new ErroNegocio('papel_invalido', 'Escolha equipe ou admin.', 400);
+  const e = normalizarEmail(email);
+  const alvo = await ctx.d1.prepare('SELECT papel FROM usuarios WHERE email = ?').bind(e).first();
+  if (!alvo) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
+  if (alvo.papel === papel) return { email: e, papel };
+  if (alvo.papel === 'dono' && (await quantosDonos(ctx)) <= 1) throw new ErroNegocio('ultimo_admin', 'Precisa sobrar pelo menos um admin. Torne outra pessoa admin antes.', 400);
+  await ctx.d1.prepare('UPDATE usuarios SET papel = ?, sv = sv + 1 WHERE email = ?').bind(papel, e).run();
+  return { email: e, papel };
 }
 
 async function removerPessoa(ctx, eu, { email }) {
@@ -210,7 +227,7 @@ async function removerPessoa(ctx, eu, { email }) {
   if (e === eu.email) throw new ErroNegocio('nao_remover_a_si', 'Você não pode remover a própria conta.', 400);
   const alvo = await ctx.d1.prepare('SELECT papel FROM usuarios WHERE email = ?').bind(e).first();
   if (!alvo) throw new ErroNegocio('nao_encontrada', 'Essa conta não existe.', 404);
-  if (alvo.papel === 'dono') throw new ErroNegocio('nao_remover_dono', 'A conta da dona não pode ser removida.', 400);
+  if (alvo.papel === 'dono' && (await quantosDonos(ctx)) <= 1) throw new ErroNegocio('ultimo_admin', 'Precisa sobrar pelo menos um admin.', 400);
   await ctx.d1.prepare('DELETE FROM usuarios WHERE email = ?').bind(e).run();
   return { email: e };
 }
@@ -230,4 +247,4 @@ async function limparLimites(ctx) {
 }
 
 export { estaBloqueado, registrarFalha, zerarFalhas };
-export { entrar, primeiroAcesso, usuarioDaSessao, cookieDeSessao, cookieDeSaida, trocarSenha, listarEquipe, adicionarPessoa, removerPessoa, redefinirSenha, limparLimites, quantasPessoas, criarSessao, valorDoCookie };
+export { entrar, primeiroAcesso, usuarioDaSessao, cookieDeSessao, cookieDeSaida, trocarSenha, listarEquipe, adicionarPessoa, mudarPapel, removerPessoa, redefinirSenha, limparLimites, quantasPessoas, criarSessao, valorDoCookie };

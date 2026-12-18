@@ -707,7 +707,9 @@
     const trocarSenha = (atual, nova) => pedirLogada("POST", "/api/auth/trocar-senha", { atual, nova });
     const equipe = {
       listar: async () => (await pedirLogada("GET", "/api/equipe")).pessoas,
-      adicionar: (email, senha) => pedirLogada("POST", "/api/equipe/adicionar", { email, senha }),
+      adicionar: (email, senha, papel = "equipe") =>
+        pedirLogada("POST", "/api/equipe/adicionar", { email, senha, papel }),
+      mudarPapel: (email, papel) => pedirLogada("POST", "/api/equipe/papel", { email, papel }),
       remover: (email) => pedirLogada("POST", "/api/equipe/remover", { email }),
       redefinirSenha: (email, senha) => pedirLogada("POST", "/api/equipe/redefinir-senha", { email, senha }),
     };
@@ -4613,6 +4615,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
     const [senha, setSenha] = useState("");
     const [trabalhando, setTrabalhando] = useState(false);
     const [mexendo, setMexendo] = useState(null);
+    const [papelNovo, setPapelNovo] = useState("equipe");
     const [novaSenha, setNovaSenha] = useState("");
     const carregar = async () => {
       try {
@@ -4642,7 +4645,12 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
     const adicionar = async () => {
       if (!email.trim() || !senha) return setErro("Preencha o e-mail e a senha da pessoa.");
       if (senha.length < SENHA_MIN) return setErro(`A senha precisa ter pelo menos ${SENHA_MIN} caracteres.`);
-      if (await fazer(() => equipe.adicionar(email.trim(), senha), "Pessoa adicionada")) {
+      if (
+        await fazer(
+          () => equipe.adicionar(email.trim(), senha, papelNovo),
+          papelNovo === "dono" ? "Admin adicionada" : "Pessoa adicionada",
+        )
+      ) {
         setEmail("");
         setSenha("");
       }
@@ -4663,7 +4671,7 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
       h(
         "p",
         { style: S.nota },
-        "Quem está aqui entra no app da live com o próprio e-mail e senha. Só a dona cadastra e remove pessoas.",
+        "Cada pessoa entra com o próprio e-mail e senha. Equipe usa o app da live; admin vê tudo (fretes, pagamentos, relatórios, ajustes) e cuida da equipe. Para trocar o admin: adicione a pessoa nova como admin; depois, entrando com a conta nova, remova a antiga.",
       ),
       pessoas === null && !erro && h("p", { style: S.nota }, "Abrindo a lista…"),
       (pessoas || []).map((p) => {
@@ -4676,12 +4684,24 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
             "div",
             { style: { ...S.pessoa, borderBottom: "none" } },
             h("span", { style: S.pessoaEmail }, p.email, eu ? " (você)" : ""),
-            h("span", { style: S.pessoaPapel }, p.papel === "dono" ? "dona" : "equipe"),
-            p.papel !== "dono" &&
+            h("span", { style: S.pessoaPapel }, p.papel === "dono" ? "admin" : "equipe"),
+            !eu &&
               !aberta &&
               h(
                 Fragment,
                 null,
+                h(
+                  "button",
+                  {
+                    style: S.linkAcao,
+                    onClick: () =>
+                      fazer(
+                        () => equipe.mudarPapel(p.email, p.papel === "dono" ? "equipe" : "dono"),
+                        p.papel === "dono" ? "Agora é equipe" : "Agora é admin",
+                      ),
+                  },
+                  p.papel === "dono" ? "Tirar admin" : "Tornar admin",
+                ),
                 h(
                   "button",
                   {
@@ -4752,6 +4772,30 @@ Peças: ${vendas.filter((v) => !v.brinde).length}`;
         );
       }),
       h("label", { style: { ...S.label, marginTop: 22 } }, "Adicionar uma pessoa"),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, marginBottom: 10 } },
+        [
+          ["equipe", "Equipe"],
+          ["dono", "Admin"],
+        ].map(([id, nome]) =>
+          h(
+            "button",
+            {
+              key: id,
+              style: {
+                ...S.ctaGhost,
+                marginTop: 0,
+                flex: 1,
+                ...(papelNovo === id ? { borderColor: t.rose, color: t.rose, fontWeight: 500 } : {}),
+              },
+              "aria-pressed": papelNovo === id,
+              onClick: () => setPapelNovo(id),
+            },
+            nome,
+          ),
+        ),
+      ),
       h("input", {
         style: S.input,
         type: "email",

@@ -544,7 +544,8 @@ export function criarCliente({
 
   const equipe = {
     listar: async () => (await pedirLogada('GET', '/api/equipe')).pessoas,
-    adicionar: (email, senha) => pedirLogada('POST', '/api/equipe/adicionar', { email, senha }),
+    adicionar: (email, senha, papel = 'equipe') => pedirLogada('POST', '/api/equipe/adicionar', { email, senha, papel }),
+    mudarPapel: (email, papel) => pedirLogada('POST', '/api/equipe/papel', { email, papel }),
     remover: (email) => pedirLogada('POST', '/api/equipe/remover', { email }),
     redefinirSenha: (email, senha) => pedirLogada('POST', '/api/equipe/redefinir-senha', { email, senha }),
   };

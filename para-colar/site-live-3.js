@@ -12,30 +12,10 @@
 export default {
   "/app.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "400d67d4c0c7ca46",
+    etag: "604bf8f6ff1eb81f",
     parte: 3,
     de: 4,
-    corpo: `          onApagado: () => {
-            onFlash("Cliente apagada");
-            setForm(null);
-          },
-        }),
-    );
-  }
-  function FormCliente({ c, clientes, perfis, onFlash, onClose, onSave, onMesclar, onApagado }) {
-    const [apagando, setApagando] = useState("nao");
-    const [erroApagar, setErroApagar] = useState("");
-    const apagar = async () => {
-      setApagando("ocupado");
-      setErroApagar("");
-      try {
-        await perfis.apagar(c.id);
-        onApagado();
-      } catch (e) {
-        setErroApagar(e.message || "Não consegui apagar.");
-        setApagando("nao");
-      }
-    };
+    corpo: `    };
     const [nome, setNome] = useState(c.nome || "");
     const [wpp, setWpp] = useState(c.whatsapp || "");
     const [insta, setInsta] = useState(c.instagram || "");
@@ -1479,6 +1459,37 @@ export default {
       if (v <= 0) return setErro("Falta quanto o brinde desconta.");
       setSalvando(true);
       await onSalvar({ nome: nome.trim(), valor: v });
+      setSalvando(false);
+    };
+    return h(
+      "div",
+      { class: "painel-fundo-folha", style: S.overlay, onClick: onClose },
+      h(
+        "div",
+        {
+          class: "painel-folha",
+          style: S.sheet,
+          onClick: (e) => e.stopPropagation(),
+          role: "dialog",
+          "aria-label": editando ? "Editar brinde" : "Dar brinde",
+        },
+        h(
+          "div",
+          { style: S.sheetHead },
+          h("span", { style: S.sheetTitle }, editando ? "Editar brinde" : \`Brinde para \${cliente.nome.split(" ")[0]}\`),
+          h("button", { style: S.linkBtn, onClick: onClose }, "Fechar"),
+        ),
+        h(
+          "div",
+          { style: { padding: "4px 20px 24px", overflowY: "auto" } },
+          h("label", { style: S.label, htmlFor: "brinde-nome" }, "O que é o brinde"),
+          h("input", {
+            id: "brinde-nome",
+            style: S.input,
+            value: nome,
+            onChange: (e) => setNome(e.target.value),
+            placeholder: "Ex.: Lenço de presente",
+          }),
 `,
   },
 };

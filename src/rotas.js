@@ -52,6 +52,7 @@ const ROTAS = [
   rota('GET', '/api/equipe', 'dono', Conta.listarEquipe),
   rota('POST', '/api/equipe/adicionar', 'dono', Conta.adicionarPessoa),
   rota('POST', '/api/equipe/remover', 'dono', Conta.removerPessoa),
+  rota('POST', '/api/equipe/papel', 'dono', Conta.mudarPapel),
   rota('POST', '/api/equipe/redefinir-senha', 'dono', Conta.redefinirSenha),
 
   rota('GET', '/api/app/estado', 'sessao', App.estado),
