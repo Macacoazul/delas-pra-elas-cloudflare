@@ -13,7 +13,7 @@
 export default {
   "/central.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "13ca6805070a880c",
+    etag: "9a9c104ac9aae909",
     parte: 1,
     de: 2,
     corpo: `/* central.js — a Minha central (área da cliente)
@@ -692,11 +692,13 @@ export default {
           ? { txt: "O pagamento venceu", cor: "", acao: "Gerar o pagamento de novo" }
           : { txt: "Esperando o pagamento", cor: "rosa", acao: "Pagar agora" };
       case "pago":
-        return { txt: "Pago, a loja está preparando o envio", cor: "verde" };
+        return f.tipo === "pecas" ? { txt: "Peças pagas", cor: "verde" } : { txt: "Preparando pacote", cor: "verde" };
       case "etiqueta":
-        return { txt: "Etiqueta pronta, logo vai para a transportadora", cor: "verde" };
+        return f.despachadoEm
+          ? { txt: "Despachado — aguardando o bip da transportadora", cor: "verde" }
+          : { txt: "Preparando pacote", cor: "verde" };
       case "postado":
-        return { txt: "A caminho", cor: "verde" };
+        return { txt: "Postado", cor: "verde" };
       case "entregue":
         return { txt: "Entregue", cor: "neutro" };
       case "quitado":
@@ -710,25 +712,17 @@ export default {
   var ABERTOS = ["criado", "aguardando_pagamento"];
   var ABERTOS_LISTA = ["criado", "aguardando_pagamento"];
   var A_CAMINHO = ["pago", "etiqueta", "postado"];
-  var PASSOS = [
-    ["pago", "Pago"],
-    ["etiqueta", "Etiqueta"],
-    ["postado", "Postado"],
-    ["entregue", "Entregue"],
-  ];
+  var PASSOS = ["Frete pago", "Preparando pacote", "Postado", "Em trânsito", "Saiu para entrega", "Entregue"];
+  var PASSO_DO_STATUS = { pago: 1, etiqueta: 1, postado: 3, entregue: 6 };
   function Trilha({ status }) {
-    const i = PASSOS.findIndex(([s]) => s === status);
+    const i = PASSO_DO_STATUS[status] ?? 0;
     return h(
       "ol",
       { class: "trilha", "aria-label": "Andamento do envio" },
-      PASSOS.map(([s, nome], n) =>
+      PASSOS.map((nome, n) =>
         h(
           "li",
-          {
-            key: s,
-            class: n < i || status === "entregue" ? "feito" : n === i ? "agora" : "",
-            "aria-current": n === i ? "step" : void 0,
-          },
+          { key: nome, class: n < i ? "feito" : n === i ? "agora" : "", "aria-current": n === i ? "step" : void 0 },
           nome,
         ),
       ),
@@ -736,6 +730,7 @@ export default {
   }
   function Etiqueta({ p, marcada, aoMarcar, fixa }) {
     const sub = [
+      p.pago && !p.brinde && "Paga (na sacolinha)",
       p.codigo && \`cód. \${p.codigo}\`,
       p.pagando ? "já está num pagamento aberto" : p.noFrete && "já está num link de frete",
       p.pago && p.prazoEnvio && !p.prazoVencido && \`envio até \${dia(p.prazoEnvio)}\`,
@@ -846,6 +841,39 @@ export default {
       h(
         "p",
         { class: "meta" },
+        plural(f.pecas.length, "peça", "peças"),
+        f.servico
+          ? \`, frete \${f.servico.empresa} \${f.servico.nome} (\${brl(f.servico.precoCentavos)}, até \${plural(f.servico.prazoDias, "dia útil", "dias úteis")})\`
+          : ", frete ainda não escolhido",
+        f.descontoCentavos ? \`, brinde de \${brl(f.descontoCentavos)} descontado\` : "",
+      ),
+      h("p", { class: "valor" }, f.servico ? \`\${brl(total)} no total\` : \`\${brl(f.pecasCentavos)} em peças + o frete\`),
+      link && h("a", { class: "botao", href: link }, s.acao || "Abrir"),
+    );
+  }
+  function useMarcadas(lista) {
+    const [marcadas, setMarcadas] = useState(() => new Set(lista.map((p) => p.id)));
+    const alternar = (id) =>
+      setMarcadas((m) => {
+        const n = new Set(m);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      });
+    return [lista.filter((p) => marcadas.has(p.id)), marcadas, alternar];
+  }
+  function porLiveDe(lista) {
+    const grupos = /* @__PURE__ */ new Map();
+    for (const p of lista) {
+      if (!grupos.has(p.data)) grupos.set(p.data, []);
+      grupos.get(p.data).push(p);
+    }
+    return [...grupos.entries()];
+  }
+  function Etiquetas({ lista, marcadas, aoMarcar, fixa }) {
+    return porLiveDe(lista).map(([data, pecas]) =>
+      h(
+        "div",
 `,
   },
 };

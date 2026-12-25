@@ -26,6 +26,7 @@ const Fretes = fretes_js;
 const Cred = credenciais_js;
 const Perfis = perfis_js;
 const Listas = listas_js;
+const Central = central_js;
 const LoginCliente = login_cliente_js;
 const { ErroNegocio, lerConfig, normalizarConfig } = dados_js;
 const { mudancasEmJson } = banco_d1_js;
@@ -103,6 +104,8 @@ const acoes = {
   lerAjustes: (ctx) => lerConfig(ctx),
   salvarAjustes,
   vendasDaCliente,
+  marcarDespachado: (ctx, _u, d) => Fretes.marcarDespachado(ctx, exigirTexto(d && d.freteId, 'freteId'), { desfazer: !!(d && d.desfazer) }),
+  sacolinhasAtivas: (ctx) => Central.sacolinhasAtivas(ctx),
   listarListas: (ctx) => Listas.listar(ctx),
   salvarLista: (ctx, _u, d) => Listas.salvar(ctx, exigirTexto(d && d.id, 'id'), d || {}),
   fecharLista: (ctx, _u, d) => Listas.fechar(ctx, exigirTexto(d && d.id, 'id')),
@@ -503,6 +506,7 @@ const { clienteDaSessao } = login_cliente_js;
 const { achar } = rotas_js;
 const { rotina } = fretes_js;
 const { processarImportacao } = perfis_js;
+const { revisarCobrancasAbertas } = central_js;
 const { ErroNegocio } = dados_js;
 const { tokenValido } = cripto_js;
 const { limparParaLog } = util_js;
@@ -749,6 +753,10 @@ function criarServidor({ arquivos, agora = () => Date.now() } = {}) {
             const importacao = await processarImportacao(ctx);
             if (importacao.importadas || importacao.atualizadas) log.info('Planilha de clientes: um pedaço importado', { importadas: importacao.importadas, atualizadas: importacao.atualizadas });
             const resumo = await rotina(ctx);
+            // cobranças de peças/envio que não batem mais com as peças (apagadas, preço mudou, pagas por outro caminho)
+            if (typeof ctx.chamadasRestantes !== 'function' || ctx.chamadasRestantes() > 12) {
+              await revisarCobrancasAbertas(ctx, 5).catch((e) => log.warn('Revisão das cobranças abertas falhou', { motivo: String((e && e.message) || e) }));
+            }
             await limparLimites(ctx);
             log.info('Rotina de fretes concluída', resumo);
           } catch (e) {

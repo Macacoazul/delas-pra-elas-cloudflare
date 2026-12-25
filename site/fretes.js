@@ -2419,6 +2419,7 @@
     /^(https:\/\/[A-Za-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}))(:\d+)?$/;
   var DIAS_DA_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
   var AGENDA_PADRAO = {
+    abertura: { dia: 3, hora: "15:00" },
     fechamento: { dia: 1, hora: "12:00" },
     divulgacao: { dia: 2, hora: "21:00" },
     pagamento: { dia: 3, hora: "12:00" },
@@ -3113,6 +3114,7 @@
               "Agenda de toda semana (horário de Brasília). Dá para mudar as datas de uma semana só em Fretes e postagens.",
             ),
             [
+              ["abertura", "Abertura dos pedidos de envio"],
               ["fechamento", "Fechamento da lista"],
               ["divulgacao", "Divulgação das cotações"],
               ["pagamento", "Pagamento do frete até"],
@@ -3795,7 +3797,7 @@
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #bbb;padding:6px 8px;text-align:left;vertical-align:top}
     th{background:#f2f2f2}td.ok{width:34px}small{color:#666}@media print{body{margin:10mm}}</style></head><body>
     <h1>${escapar(lista.nome)}</h1>
-    <p>Fechamento ${escapar(quandoBr(lista.fechamento))} · Cotações ${escapar(quandoBr(lista.divulgacao))} · Pagamento até ${escapar(quandoBr(lista.pagamento))} · Coleta ${escapar(quandoBr(lista.coleta))} · ${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"}</p>
+    <p>Abertura ${escapar(quandoBr(lista.abertura))} · Fechamento ${escapar(quandoBr(lista.fechamento))} · Cotações ${escapar(quandoBr(lista.divulgacao))} · Pagamento até ${escapar(quandoBr(lista.pagamento))} · Coleta ${escapar(quandoBr(lista.coleta))} · ${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"}</p>
     <table><thead><tr><th>#</th><th>Cliente</th><th>Cidade</th><th>Peças</th><th>Transportadora</th><th>Situação</th><th>✓</th></tr></thead><tbody>${linhas || '<tr><td colspan="7">Nenhum pedido nesta lista.</td></tr>'}</tbody></table>
     <script>window.onload=function(){window.print()}<\/script></body></html>`);
     w.document.close();
@@ -3903,6 +3905,7 @@
       if (lista)
         setForm({
           nome: lista.nome,
+          abertura: paraCampo2(lista.abertura),
           fechamento: paraCampo2(lista.fechamento),
           divulgacao: paraCampo2(lista.divulgacao),
           pagamento: paraCampo2(lista.pagamento),
@@ -3910,6 +3913,7 @@
         });
     }, [
       lista && lista.id,
+      lista && lista.abertura,
       lista && lista.fechamento,
       lista && lista.divulgacao,
       lista && lista.pagamento,
@@ -3941,6 +3945,7 @@
     const salvar = async () => {
       setErro("");
       const corpo = { id: lista.id, nome: form.nome };
+      corpo.abertura = form.abertura ? doCampo(form.abertura) : "";
       for (const k of ["fechamento", "divulgacao", "pagamento", "coleta"]) {
         corpo[k] = doCampo(form[k]);
         if (!Number.isFinite(corpo[k])) return setErro("Preencha todas as datas.");
@@ -4029,6 +4034,11 @@
         { style: C.grade },
         campo("nome", "Nome da lista"),
         campo(
+          "abertura",
+          "Abertura dos pedidos",
+          "Antes disso o botão de pedir envio fica desligado para as clientes.",
+        ),
+        campo(
           "fechamento",
           "Fechamento",
           aberta ? "A lista fecha sozinha neste horário." : "Depois disso, os pedidos vão para a lista seguinte.",
@@ -4061,6 +4071,7 @@
         agora > lista.pagamento &&
           atrasados > 0 &&
           h("span", { style: { color: t.amber } }, atrasados, " sem pagar no prazo"),
+        agora < (lista.abertura || 0) && h("span", null, "pedidos abrem ", quandoBr(lista.abertura)),
         agora < lista.divulgacao && h("span", null, "cotações saem ", quandoBr(lista.divulgacao)),
         pedidos.length > 0 &&
           h(
@@ -4096,6 +4107,210 @@
             );
           }),
         ),
+    );
+  }
+
+  // app/fretes/postagens.jsx
+  var C2 = {
+    cartao: {
+      background: t.surface,
+      border: `1px solid ${t.line}`,
+      borderRadius: 16,
+      padding: "14px 16px",
+      marginBottom: 10,
+    },
+    topo: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 },
+    nome: {
+      fontFamily: display,
+      fontSize: 19,
+      fontWeight: 600,
+      color: t.ink,
+      background: "none",
+      border: "none",
+      padding: 0,
+      cursor: "pointer",
+      textAlign: "left",
+    },
+    sub: { fontSize: 13, color: t.inkSoft, marginTop: 2 },
+    pecas: { listStyle: "none", margin: "10px 0 0", padding: 0, borderTop: `1px solid ${t.line}` },
+    peca: {
+      display: "flex",
+      justifyContent: "space-between",
+      gap: 10,
+      fontSize: 14,
+      padding: "7px 0",
+      borderBottom: `1px solid ${t.line}`,
+      color: t.ink,
+    },
+    acoes: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 },
+    btn: { ...S2.ctaGhost, marginTop: 0, width: "auto", flex: "1 1 160px", padding: "11px 14px", fontSize: 14 },
+    btnForte: { ...S2.cta, marginTop: 0, width: "auto", flex: "1 1 160px", padding: "11px 14px", fontSize: 14 },
+  };
+  var primeiroNome2 = (s) =>
+    String(s || "")
+      .trim()
+      .split(/\s+/)[0] || "";
+  var dataBr = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
+  function SacolinhasAtivas({ dados, erro }) {
+    if (erro) return h("p", { style: { ...S2.erro, margin: "0 20px" } }, erro);
+    if (!dados) return h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"));
+    if (!dados.clientes.length) {
+      return h(
+        "div",
+        { style: S2.empty },
+        h("p", { style: S2.emptyTitle }, "Nenhuma sacolinha juntando peças"),
+        h("p", { style: S2.emptyTxt }, "Quando uma cliente pagar peças e ainda não pedir o envio, ela aparece aqui."),
+      );
+    }
+    return h(
+      "div",
+      { style: { padding: "0 20px" } },
+      h(
+        "p",
+        { style: { ...S2.ajuda, marginTop: 0 } },
+        "Pagaram as peças e ainda não pediram o envio. As peças ficam guardadas aqui até elas pedirem.",
+      ),
+      dados.clientes.map((c) =>
+        h(
+          "article",
+          { key: c.clienteId, style: C2.cartao },
+          h(
+            "div",
+            { style: C2.topo },
+            h("span", { style: { ...C2.nome, cursor: "default" } }, c.nome),
+            h("strong", { style: { fontSize: 15 } }, brlCentavos(c.totalCentavos)),
+          ),
+          h(
+            "p",
+            { style: C2.sub },
+            c.pecas.length,
+            " ",
+            c.pecas.length === 1 ? "peça paga" : "peças pagas",
+            " · juntando desde ",
+            dataBr(c.desde),
+          ),
+          h(
+            "ul",
+            { style: C2.pecas },
+            c.pecas.map((p) =>
+              h(
+                "li",
+                { key: p.id, style: C2.peca },
+                h(
+                  "span",
+                  null,
+                  p.nome,
+                  p.codigo ? h("span", { style: { color: t.inkFaint } }, " · cód. ", p.codigo) : null,
+                  p.prazoVencido ? h("span", { style: { color: t.amber } }, " · prazo de envio passou") : null,
+                ),
+                h("span", { style: { whiteSpace: "nowrap" } }, brlCentavos(p.valorCentavos)),
+              ),
+            ),
+          ),
+          c.whatsapp &&
+            h(
+              "div",
+              { style: C2.acoes },
+              h(
+                "a",
+                {
+                  style: C2.btn,
+                  href: linkDoWhatsapp(
+                    c.whatsapp,
+                    `Oi ${primeiroNome2(c.nome)}! Suas peças pagas estão guardadas na sacolinha. Quando quiser receber, é só pedir o envio na Minha central.`,
+                  ),
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                },
+                "Lembrar pelo WhatsApp",
+              ),
+            ),
+        ),
+      ),
+    );
+  }
+  function CartaoEmbalar({ f, situacao: situacao2, onAbrir, onFlash, aoMudar }) {
+    const [ocupado, setOcupado] = useState("");
+    const noPacote = [...(Array.isArray(f.pecas) ? f.pecas : []), ...(Array.isArray(f.itens) ? f.itens : [])];
+    const etiquetaPronta = f.etiqueta && f.etiqueta.etapa === "gerada";
+    const destino = f.cidade ? `${f.cidade}/${f.uf}` : "";
+    const imprimir2 = async () => {
+      const janela = window.open("", "_blank");
+      setOcupado("imprimir");
+      try {
+        const r = await chamar("urlEtiqueta", { freteId: f.id });
+        if (janela && /^https:\/\//.test(r.url)) janela.location.href = r.url;
+        else onFlash("Libere as janelas (pop-up) deste site para imprimir");
+      } catch (e) {
+        if (janela) janela.close();
+        onFlash(e.message);
+      }
+      setOcupado("");
+    };
+    const despachar = async () => {
+      setOcupado("despachar");
+      try {
+        await chamar("marcarDespachado", { freteId: f.id });
+        onFlash("Marcado como entregue à transportadora");
+        aoMudar();
+      } catch (e) {
+        onFlash(e.message);
+      }
+      setOcupado("");
+    };
+    return h(
+      "article",
+      { style: { ...C2.cartao, ...(f.status === "pago" ? { borderColor: t.green } : {}) } },
+      h(
+        "div",
+        { style: C2.topo },
+        h("button", { style: C2.nome, onClick: () => onAbrir(f.id) }, f.clienteNome),
+        f.servico && h("span", { style: { fontSize: 14, color: t.inkSoft } }, brlCentavos(f.servico.precoCentavos)),
+      ),
+      h(
+        "p",
+        { style: C2.sub },
+        [
+          f.servico ? `${f.servico.empresa} ${f.servico.nome}` : "",
+          destino,
+          f.pagamento && f.pagamento.pagoEm ? `pago ${dataHora(f.pagamento.pagoEm)}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+      h("div", { style: { marginTop: 8 } }, h(ChipStatus, { cor: situacao2.cor }, situacao2.txt)),
+      h(
+        "ul",
+        { style: C2.pecas, "aria-label": "O que vai no pacote" },
+        noPacote.length
+          ? noPacote.map((p, i) =>
+              h(
+                "li",
+                { key: p.id || i, style: C2.peca },
+                h("span", null, "☐ ", p.nome),
+                h("span", { style: { whiteSpace: "nowrap", color: t.inkSoft } }, brlCentavos(p.centavos)),
+              ),
+            )
+          : h("li", { style: { ...C2.peca, color: t.inkSoft } }, f.conteudo || "Peças combinadas com a cliente"),
+      ),
+      h(
+        "div",
+        { style: C2.acoes },
+        f.status === "pago" && h("button", { style: C2.btnForte, onClick: () => onAbrir(f.id) }, "Gerar etiqueta"),
+        etiquetaPronta &&
+          h(
+            "button",
+            { style: C2.btnForte, disabled: !!ocupado, onClick: imprimir2 },
+            ocupado === "imprimir" ? "Abrindo…" : "Imprimir etiqueta",
+          ),
+        f.status === "etiqueta" &&
+          !f.despachadoEm &&
+          h(
+            "button",
+            { style: C2.btn, disabled: !!ocupado, onClick: despachar },
+            ocupado === "despachar" ? "Marcando…" : "Entregue à transportadora",
+          ),
+      ),
     );
   }
 
@@ -4270,7 +4485,7 @@
   }
 
   // app/fretes/fretes.jsx
-  var primeiroNome2 = (s) =>
+  var primeiroNome3 = (s) =>
     String(s || "")
       .trim()
       .split(/\s+/)[0] || "";
@@ -4288,7 +4503,9 @@
       case "pago":
         return { txt: "Pago · gerar etiqueta", cor: "green" };
       case "etiqueta":
-        return { txt: "Etiqueta pronta · falta postar", cor: "green" };
+        return f.despachadoEm
+          ? { txt: "Despachado · aguardando o bip", cor: "green" }
+          : { txt: "Etiqueta pronta · embalar e postar", cor: "green" };
       case "postado":
         return { txt: "Postado · a caminho", cor: "neutral" };
       case "entregue":
@@ -4308,28 +4525,32 @@
     fretes: "Fretes e postagens",
     relatorios: "Relatórios",
   };
+  var ehEnvio = (f) => f.tipo !== "pecas";
   var FILTROS = [
-    ["ativos", "Em andamento", (f) => f.status !== "entregue" && f.status !== "cancelado"],
-    ["aguardando", "Com a cliente", (f) => f.status === "criado" || f.status === "aguardando_pagamento"],
-    ["etiqueta", "Gerar etiqueta", (f) => f.status === "pago"],
-    ["postar", "Levar para postar", (f) => f.status === "etiqueta"],
-    ["caminho", "A caminho", (f) => f.status === "postado"],
-    ["entregues", "Entregues", (f) => f.status === "entregue"],
+    ["ativos", "Em andamento", (f) => ehEnvio(f) && f.status !== "entregue" && f.status !== "cancelado"],
+    ["sacolinhas", "Sacolinhas ativas", () => false],
+    [
+      "aguardando",
+      "Lista da semana",
+      (f) => ehEnvio(f) && (f.status === "criado" || f.status === "aguardando_pagamento"),
+    ],
+    ["embalar", "Prontos para embalar", (f) => ehEnvio(f) && (f.status === "pago" || f.status === "etiqueta")],
+    ["postados", "Postados / concluídos", (f) => ehEnvio(f) && (f.status === "postado" || f.status === "entregue")],
     ["todos", "Todos", () => true],
   ];
   var ESTEIRA = [
-    ["aguardando", "Com a cliente", "escolhendo o frete ou pagando"],
-    ["etiqueta", "Gerar etiqueta", "já pagaram"],
-    ["postar", "Levar para postar", "etiqueta pronta"],
-    ["caminho", "A caminho", "postados"],
-    ["entregues", "Entregues", "chegaram"],
+    ["sacolinhas", "Sacolinhas ativas", "pagaram peças, sem pedir envio"],
+    ["aguardando", "Lista da semana", "aguardando cotação ou pagamento do frete"],
+    ["embalar", "Prontos para embalar", "frete pago · etiqueta e postagem"],
+    ["postados", "Postados / concluídos", "a caminho e entregues"],
   ];
+  var FILTRO_ANTIGO = { etiqueta: "embalar", postar: "embalar", caminho: "postados", entregues: "postados" };
   var GRUPOS_ANDAMENTO = [
-    ["pago", "Gerar a etiqueta"],
-    ["etiqueta", "Levar para postar"],
-    ["aguardando_pagamento", "Esperando o pagamento"],
-    ["criado", "Esperando escolher o frete"],
-    ["postado", "A caminho"],
+    ["pago", "Prontos para embalar · gerar a etiqueta"],
+    ["etiqueta", "Prontos para embalar · imprimir e postar"],
+    ["aguardando_pagamento", "Lista da semana · esperando o pagamento do frete"],
+    ["criado", "Lista da semana · esperando a cotação ou a escolha do frete"],
+    ["postado", "Postados · a caminho"],
   ];
   function textoPagamento(f, agora) {
     const p = f.pagamento;
@@ -4459,7 +4680,7 @@
     };
     if (criado) {
       const link = linkDoFrete(config, criado.token);
-      const mensagem = preencher(config.mensagemLink, { nome: primeiroNome2(criado.nome), link });
+      const mensagem = preencher(config.mensagemLink, { nome: primeiroNome3(criado.nome), link });
       return h(
         Folha,
         { titulo: "Link pronto", onClose },
@@ -4467,7 +4688,7 @@
           "p",
           { style: { ...S2.subtitulo, lineHeight: 1.5 } },
           "Envie para ",
-          h("strong", null, primeiroNome2(criado.nome)),
+          h("strong", null, primeiroNome3(criado.nome)),
           ". Ela digita o CEP, escolhe o frete e paga",
           " ",
           criado.comPecas ? "as peças e o frete de uma vez" : "o frete",
@@ -4694,7 +4915,7 @@
         h("p", { style: S2.subtitulo }, "Este frete não está mais na lista."),
       );
     }
-    const nome = primeiroNome2(f.clienteNome);
+    const nome = primeiroNome3(f.clienteNome);
     const link = linkDoFrete(config, f.token);
     const s = situacao(f, agora);
     const r = f.rastreio && f.rastreio.codigo ? f.rastreio : null;
@@ -4747,6 +4968,11 @@
       rodar("imprimir", async () => {
         const resp = await chamar("urlEtiqueta", { freteId: f.id });
         setEtq({ url: resp.url, avisoImpressao: "", codigo: r ? r.codigo : "" });
+      });
+    const despachar = (desfazer) =>
+      rodar("despachar", async () => {
+        await chamar("marcarDespachado", { freteId: f.id, desfazer });
+        onFlash(desfazer ? "Desfeito" : "Marcado como entregue à transportadora");
       });
     const cancelar = () =>
       rodar("cancelar", async () => {
@@ -5017,7 +5243,7 @@ Acompanhe aqui: ${link}`
                   "A cliente acompanha pelo mesmo link que recebeu.",
                 ),
               )
-            : h("p", { style: S2.ajuda }, "O código de rastreio ainda não apareceu. Toque em “Atualizar rastreio”."),
+            : h("p", { style: S2.ajuda }, "O código de rastreio ainda não apareceu. Toque em “Sincronizar rastreio”."),
           urlEtiqueta
             ? h(
                 Fragment,
@@ -5042,12 +5268,30 @@ Acompanhe aqui: ${link}`
                   rotuloOcupado: "Buscando a etiqueta…",
                   onClick: abrirEtiqueta,
                 }),
+          f.status === "etiqueta" &&
+            (f.despachadoEm
+              ? h(
+                  "p",
+                  { style: S2.ajuda },
+                  "Entregue à transportadora em ",
+                  dataHora(f.despachadoEm),
+                  ". A cliente vê “Despachado — aguardando o bip da transportadora” até o Melhor Envio confirmar a postagem.",
+                  " ",
+                  h("button", { style: S2.linkRose, disabled: !!ocupado, onClick: () => despachar(true) }, "Desfazer"),
+                )
+              : h(BotaoAcao, {
+                  estilo: S2.ctaGhost,
+                  ocupado: ocupado === "despachar",
+                  rotulo: "Entregue à transportadora",
+                  rotuloOcupado: "Marcando…",
+                  onClick: () => despachar(false),
+                })),
           f.status !== "entregue" &&
             h(BotaoAcao, {
               estilo: S2.ctaGhost,
               ocupado: ocupado === "conferir",
-              rotulo: "Atualizar rastreio",
-              rotuloOcupado: "Atualizando…",
+              rotulo: "Sincronizar rastreio",
+              rotuloOcupado: "Sincronizando com o Melhor Envio…",
               onClick: conferir,
             }),
           urlRastreio &&
@@ -5154,7 +5398,7 @@ Acompanhe aqui: ${link}`
       return SECOES_DA_LOJA.includes(h2) ? h2 : "fretes";
     });
     useEffect(() => {
-      if (location.hash === "#postagens") setFiltro("etiqueta");
+      if (location.hash === "#postagens") setFiltro("embalar");
     }, []);
     const [dados, setDados] = useState({ clientes: [], vendas: [], estampas: [] });
     const [carregouDados, setCarregouDados] = useState(false);
@@ -5180,12 +5424,12 @@ Acompanhe aqui: ${link}`
             lista.forEach((f) => {
               const antes = anterior.current[f.id];
               if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "quitado") {
-                flash(`${primeiroNome2(f.clienteNome)} pagou as peças pelo site!`, "pago");
+                flash(`${primeiroNome3(f.clienteNome)} pagou as peças pelo site!`, "pago");
                 if (navigator.vibrate) navigator.vibrate(200);
               }
               if ((antes === "criado" || antes === "aguardando_pagamento") && f.status === "pago") {
                 flash(
-                  `${primeiroNome2(f.clienteNome)} pagou${f.forma === "checkout" ? "" : " o frete"}! Já dá para gerar a etiqueta.`,
+                  `${primeiroNome3(f.clienteNome)} pagou${f.forma === "checkout" ? "" : " o frete"}! Já dá para gerar a etiqueta.`,
                   "pago",
                 );
                 if (navigator.vibrate) navigator.vibrate(200);
@@ -5203,6 +5447,19 @@ Acompanhe aqui: ${link}`
       return () => acompanhamento.current.parar();
     }, []);
     const aoMudar = () => acompanhamento.current && acompanhamento.current.conferirAgora();
+    const [sacolinhas, setSacolinhas] = useState(null);
+    const [erroSacolinhas, setErroSacolinhas] = useState("");
+    const assinaturaFretes = fretes.map((f) => `${f.id}:${f.status}`).join(",");
+    useEffect(() => {
+      if (secao !== "fretes") return void 0;
+      let vivo = true;
+      chamar("sacolinhasAtivas")
+        .then((r) => vivo && (setSacolinhas(r), setErroSacolinhas("")))
+        .catch((e) => vivo && setErroSacolinhas(e.message));
+      return () => {
+        vivo = false;
+      };
+    }, [secao, assinaturaFretes]);
     const carregarClientes = () => listarClientes().then(setClientes, (e) => e.semLogin && aoPerderLogin());
     const carregarDados = () =>
       lerDadosDaLive().then(
@@ -5275,8 +5532,9 @@ Acompanhe aqui: ${link}`
       FILTROS.forEach(([id, , fn]) => {
         m[id] = fretes.filter(fn).length;
       });
+      m.sacolinhas = sacolinhas ? sacolinhas.clientes.length : 0;
       return m;
-    }, [fretes]);
+    }, [fretes, sacolinhas]);
     const visiveis = useMemo(() => {
       const fn = FILTROS.find((x) => x[0] === filtro)[2];
       return fretes.filter(fn);
@@ -5287,7 +5545,7 @@ Acompanhe aqui: ${link}`
       if (id === "ajustes" || id === "conexoes") return setFolha({ tipo: id });
       setFolha(null);
       setSecao(id);
-      if (filtroDaLista) setFiltro(filtroDaLista);
+      if (filtroDaLista) setFiltro(FILTRO_ANTIGO[filtroDaLista] || filtroDaLista);
       history.replaceState(null, "", id === "fretes" ? location.pathname : `#${id}`);
       window.scrollTo(0, 0);
       return void 0;
@@ -5440,39 +5698,60 @@ Acompanhe aqui: ${link}`
               h(
                 "div",
                 { style: S2.list },
-                !carregou
-                  ? h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"))
-                  : visiveis.length === 0
+                filtro === "sacolinhas"
+                  ? h(SacolinhasAtivas, { dados: sacolinhas, erro: erroSacolinhas })
+                  : filtro === "embalar" && carregou && visiveis.length > 0
                     ? h(
                         "div",
-                        { style: S2.empty },
-                        h("p", { style: S2.emptyTitle }, fretes.length === 0 ? "Nenhum frete ainda" : "Nada por aqui"),
-                        h(
-                          "p",
-                          { style: S2.emptyTxt },
-                          fretes.length === 0
-                            ? "Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida."
-                            : "Nenhum frete nesta lista agora.",
+                        { style: { padding: "0 20px" } },
+                        visiveis.map((f) =>
+                          h(CartaoEmbalar, {
+                            key: f.id,
+                            f,
+                            situacao: situacao(f, agora),
+                            onAbrir: abrirFrete,
+                            onFlash: flash,
+                            aoMudar,
+                          }),
                         ),
                       )
-                    : filtro === "ativos"
-                      ? GRUPOS_ANDAMENTO.map(([status, titulo]) => {
-                          const lista = visiveis.filter((f) => f.status === status);
-                          if (!lista.length) return null;
-                          return h(
-                            "section",
-                            { key: status, "aria-label": titulo },
+                    : !carregou
+                      ? h("div", { style: S2.empty }, h("p", { style: S2.emptyTxt }, "Carregando…"))
+                      : visiveis.length === 0
+                        ? h(
+                            "div",
+                            { style: S2.empty },
                             h(
-                              "h2",
-                              { style: S2.grupoTitulo },
-                              titulo,
-                              " ",
-                              h("span", { style: S2.grupoConta }, lista.length),
+                              "p",
+                              { style: S2.emptyTitle },
+                              fretes.length === 0 ? "Nenhum frete ainda" : "Nada por aqui",
                             ),
-                            lista.map((f) => h(CartaoFrete, { key: f.id, f, agora, onAbrir: abrirFrete })),
-                          );
-                        })
-                      : visiveis.map((f) => h(CartaoFrete, { key: f.id, f, agora, onAbrir: abrirFrete })),
+                            h(
+                              "p",
+                              { style: S2.emptyTxt },
+                              fretes.length === 0
+                                ? "Toque em “Novo frete”, escolha a cliente, a caixa e o peso. O link para ela pagar o frete aparece em seguida."
+                                : "Nenhum frete nesta lista agora.",
+                            ),
+                          )
+                        : filtro === "ativos"
+                          ? GRUPOS_ANDAMENTO.map(([status, titulo]) => {
+                              const lista = visiveis.filter((f) => f.status === status);
+                              if (!lista.length) return null;
+                              return h(
+                                "section",
+                                { key: status, "aria-label": titulo },
+                                h(
+                                  "h2",
+                                  { style: S2.grupoTitulo },
+                                  titulo,
+                                  " ",
+                                  h("span", { style: S2.grupoConta }, lista.length),
+                                ),
+                                lista.map((f) => h(CartaoFrete, { key: f.id, f, agora, onAbrir: abrirFrete })),
+                              );
+                            })
+                          : visiveis.map((f) => h(CartaoFrete, { key: f.id, f, agora, onAbrir: abrirFrete })),
               ),
             ),
           secao !== "relatorios" &&

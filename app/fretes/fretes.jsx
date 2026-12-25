@@ -10,6 +10,7 @@ import { carregarFontes } from '../estilos.js';
 import { Folha, LinhaCopiavel, ChipStatus, BotaoAcao, ConfirmarDuplo } from './componentes.jsx';
 import { SheetAjustes, SheetConexoes } from './ajustes.jsx';
 import { ListaDaSemana } from './semana.jsx';
+import { SacolinhasAtivas, CartaoEmbalar } from './postagens.jsx';
 import { Moldura } from '../moldura.jsx';
 
 const primeiroNome = (s) => String(s || '').trim().split(/\s+/)[0] || '';
@@ -27,7 +28,7 @@ function situacao(f, agora) {
     case 'pago':
       return { txt: 'Pago · gerar etiqueta', cor: 'green' };
     case 'etiqueta':
-      return { txt: 'Etiqueta pronta · falta postar', cor: 'green' };
+      return f.despachadoEm ? { txt: 'Despachado · aguardando o bip', cor: 'green' } : { txt: 'Etiqueta pronta · embalar e postar', cor: 'green' };
     case 'postado':
       return { txt: 'Postado · a caminho', cor: 'neutral' };
     case 'entregue':
@@ -45,30 +46,33 @@ function situacao(f, agora) {
 const SECOES_DA_LOJA = ['painel', 'pagamentos', 'fretes', 'relatorios'];
 const TITULOS_DA_LOJA = { painel: 'Painel', pagamentos: 'Pagamentos', fretes: 'Fretes e postagens', relatorios: 'Relatórios' };
 
-/* Fretes e postagens numa esteira só: do link enviado até a entrega. Cada etapa é um filtro. */
+/* Fretes e postagens em quatro blocos, na ordem da operação:
+   sacolinhas ativas (pagaram peças e ainda não pediram envio) → lista da semana (pediram envio: cotação/pagamento do frete)
+   → prontos para embalar (frete pago: etiqueta e postagem) → postados/concluídos. As cobranças só de peças ficam em Pagamentos. */
+const ehEnvio = (f) => f.tipo !== 'pecas';
 const FILTROS = [
-  ['ativos', 'Em andamento', (f) => f.status !== 'entregue' && f.status !== 'cancelado'],
-  ['aguardando', 'Com a cliente', (f) => f.status === 'criado' || f.status === 'aguardando_pagamento'],
-  ['etiqueta', 'Gerar etiqueta', (f) => f.status === 'pago'],
-  ['postar', 'Levar para postar', (f) => f.status === 'etiqueta'],
-  ['caminho', 'A caminho', (f) => f.status === 'postado'],
-  ['entregues', 'Entregues', (f) => f.status === 'entregue'],
+  ['ativos', 'Em andamento', (f) => ehEnvio(f) && f.status !== 'entregue' && f.status !== 'cancelado'],
+  ['sacolinhas', 'Sacolinhas ativas', () => false],
+  ['aguardando', 'Lista da semana', (f) => ehEnvio(f) && (f.status === 'criado' || f.status === 'aguardando_pagamento')],
+  ['embalar', 'Prontos para embalar', (f) => ehEnvio(f) && (f.status === 'pago' || f.status === 'etiqueta')],
+  ['postados', 'Postados / concluídos', (f) => ehEnvio(f) && (f.status === 'postado' || f.status === 'entregue')],
   ['todos', 'Todos', () => true],
 ];
 const ESTEIRA = [
-  ['aguardando', 'Com a cliente', 'escolhendo o frete ou pagando'],
-  ['etiqueta', 'Gerar etiqueta', 'já pagaram'],
-  ['postar', 'Levar para postar', 'etiqueta pronta'],
-  ['caminho', 'A caminho', 'postados'],
-  ['entregues', 'Entregues', 'chegaram'],
+  ['sacolinhas', 'Sacolinhas ativas', 'pagaram peças, sem pedir envio'],
+  ['aguardando', 'Lista da semana', 'aguardando cotação ou pagamento do frete'],
+  ['embalar', 'Prontos para embalar', 'frete pago · etiqueta e postagem'],
+  ['postados', 'Postados / concluídos', 'a caminho e entregues'],
 ];
+/* nomes antigos dos filtros (atalhos do Painel e #postagens) */
+const FILTRO_ANTIGO = { etiqueta: 'embalar', postar: 'embalar', caminho: 'postados', entregues: 'postados' };
 /* Em andamento: o que pede ação primeiro. */
 const GRUPOS_ANDAMENTO = [
-  ['pago', 'Gerar a etiqueta'],
-  ['etiqueta', 'Levar para postar'],
-  ['aguardando_pagamento', 'Esperando o pagamento'],
-  ['criado', 'Esperando escolher o frete'],
-  ['postado', 'A caminho'],
+  ['pago', 'Prontos para embalar · gerar a etiqueta'],
+  ['etiqueta', 'Prontos para embalar · imprimir e postar'],
+  ['aguardando_pagamento', 'Lista da semana · esperando o pagamento do frete'],
+  ['criado', 'Lista da semana · esperando a cotação ou a escolha do frete'],
+  ['postado', 'Postados · a caminho'],
 ];
 
 function textoPagamento(f, agora) {
@@ -404,6 +408,12 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
       setEtq({ url: resp.url, avisoImpressao: '', codigo: r ? r.codigo : '' });
     });
 
+  const despachar = (desfazer) =>
+    rodar('despachar', async () => {
+      await chamar('marcarDespachado', { freteId: f.id, desfazer });
+      onFlash(desfazer ? 'Desfeito' : 'Marcado como entregue à transportadora');
+    });
+
   const cancelar = () =>
     rodar('cancelar', async () => {
       await chamar('cancelarFrete', { freteId: f.id });
@@ -560,7 +570,7 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
             </p>
           </>
         ) : (
-          <p style={S.ajuda}>O código de rastreio ainda não apareceu. Toque em “Atualizar rastreio”.</p>
+          <p style={S.ajuda}>O código de rastreio ainda não apareceu. Toque em “Sincronizar rastreio”.</p>
         )}
         {urlEtiqueta ? (
           <>
@@ -574,8 +584,19 @@ function SheetDetalhe({ f, config, onClose, onFlash, aoMudar }) {
             <BotaoAcao estilo={{ ...S.cta, marginTop: 12 }} ocupado={ocupado === 'imprimir'} rotulo="Imprimir etiqueta" rotuloOcupado="Buscando a etiqueta…" onClick={abrirEtiqueta} />
           )
         )}
+        {f.status === 'etiqueta' &&
+          (f.despachadoEm ? (
+            <p style={S.ajuda}>
+              Entregue à transportadora em {dataHora(f.despachadoEm)}. A cliente vê “Despachado — aguardando o bip da transportadora” até o Melhor Envio confirmar a postagem.{' '}
+              <button style={S.linkRose} disabled={!!ocupado} onClick={() => despachar(true)}>
+                Desfazer
+              </button>
+            </p>
+          ) : (
+            <BotaoAcao estilo={S.ctaGhost} ocupado={ocupado === 'despachar'} rotulo="Entregue à transportadora" rotuloOcupado="Marcando…" onClick={() => despachar(false)} />
+          ))}
         {f.status !== 'entregue' && (
-          <BotaoAcao estilo={S.ctaGhost} ocupado={ocupado === 'conferir'} rotulo="Atualizar rastreio" rotuloOcupado="Atualizando…" onClick={conferir} />
+          <BotaoAcao estilo={S.ctaGhost} ocupado={ocupado === 'conferir'} rotulo="Sincronizar rastreio" rotuloOcupado="Sincronizando com o Melhor Envio…" onClick={conferir} />
         )}
         {urlRastreio && (
           <a style={{ ...S.ctaGhost, border: 'none' }} href={urlRastreio} target="_blank" rel="noopener noreferrer">
@@ -706,7 +727,7 @@ function Fretes({ aoPerderLogin, usuario }) {
   });
   // endereço antigo de Postagens: cai na esteira, filtrando o que falta enviar
   useEffect(() => {
-    if (location.hash === '#postagens') setFiltro('etiqueta');
+    if (location.hash === '#postagens') setFiltro('embalar');
   }, []);
   const [dados, setDados] = useState({ clientes: [], vendas: [], estampas: [] });
   const [carregouDados, setCarregouDados] = useState(false);
@@ -757,6 +778,21 @@ function Fretes({ aoPerderLogin, usuario }) {
 
   /* Depois de uma ação da própria dona (criar, gerar etiqueta, cancelar…), a lista é conferida na hora, sem esperar o relógio. */
   const aoMudar = () => acompanhamento.current && acompanhamento.current.conferirAgora();
+
+  /* Sacolinhas ativas: calculadas no servidor (vendas pagas sem pedido de envio). Recarrega quando os fretes mudam. */
+  const [sacolinhas, setSacolinhas] = useState(null);
+  const [erroSacolinhas, setErroSacolinhas] = useState('');
+  const assinaturaFretes = fretes.map((f) => `${f.id}:${f.status}`).join(',');
+  useEffect(() => {
+    if (secao !== 'fretes') return undefined;
+    let vivo = true;
+    chamar('sacolinhasAtivas')
+      .then((r) => vivo && (setSacolinhas(r), setErroSacolinhas('')))
+      .catch((e) => vivo && setErroSacolinhas(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [secao, assinaturaFretes]);
 
   const carregarClientes = () => listarClientes().then(setClientes, (e) => e.semLogin && aoPerderLogin());
 
@@ -842,8 +878,9 @@ function Fretes({ aoPerderLogin, usuario }) {
     FILTROS.forEach(([id, , fn]) => {
       m[id] = fretes.filter(fn).length;
     });
+    m.sacolinhas = sacolinhas ? sacolinhas.clientes.length : 0;
     return m;
-  }, [fretes]);
+  }, [fretes, sacolinhas]);
 
   const visiveis = useMemo(() => {
     const fn = FILTROS.find((x) => x[0] === filtro)[2];
@@ -857,7 +894,7 @@ function Fretes({ aoPerderLogin, usuario }) {
     if (id === 'ajustes' || id === 'conexoes') return setFolha({ tipo: id });
     setFolha(null);
     setSecao(id);
-    if (filtroDaLista) setFiltro(filtroDaLista);
+    if (filtroDaLista) setFiltro(FILTRO_ANTIGO[filtroDaLista] || filtroDaLista);
     history.replaceState(null, '', id === 'fretes' ? location.pathname : `#${id}`);
     window.scrollTo(0, 0);
     return undefined;
@@ -951,7 +988,15 @@ function Fretes({ aoPerderLogin, usuario }) {
           </div>
 
           <div style={S.list}>
-            {!carregou ? (
+            {filtro === 'sacolinhas' ? (
+              <SacolinhasAtivas dados={sacolinhas} erro={erroSacolinhas} />
+            ) : filtro === 'embalar' && carregou && visiveis.length > 0 ? (
+              <div style={{ padding: '0 20px' }}>
+                {visiveis.map((f) => (
+                  <CartaoEmbalar key={f.id} f={f} situacao={situacao(f, agora)} onAbrir={abrirFrete} onFlash={flash} aoMudar={aoMudar} />
+                ))}
+              </div>
+            ) : !carregou ? (
               <div style={S.empty}><p style={S.emptyTxt}>Carregando…</p></div>
             ) : visiveis.length === 0 ? (
               <div style={S.empty}>

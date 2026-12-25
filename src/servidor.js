@@ -19,6 +19,7 @@ import { clienteDaSessao } from './login-cliente.js';
 import { achar } from './rotas.js';
 import { rotina } from './fretes.js';
 import { processarImportacao } from './perfis.js';
+import { revisarCobrancasAbertas } from './central.js';
 import { ErroNegocio } from './dados.js';
 import { tokenValido } from './cripto.js';
 import { limparParaLog } from './util.js';
@@ -265,6 +266,10 @@ export function criarServidor({ arquivos, agora = () => Date.now() } = {}) {
             const importacao = await processarImportacao(ctx);
             if (importacao.importadas || importacao.atualizadas) log.info('Planilha de clientes: um pedaço importado', { importadas: importacao.importadas, atualizadas: importacao.atualizadas });
             const resumo = await rotina(ctx);
+            // cobranças de peças/envio que não batem mais com as peças (apagadas, preço mudou, pagas por outro caminho)
+            if (typeof ctx.chamadasRestantes !== 'function' || ctx.chamadasRestantes() > 12) {
+              await revisarCobrancasAbertas(ctx, 5).catch((e) => log.warn('Revisão das cobranças abertas falhou', { motivo: String((e && e.message) || e) }));
+            }
             await limparLimites(ctx);
             log.info('Rotina de fretes concluída', resumo);
           } catch (e) {

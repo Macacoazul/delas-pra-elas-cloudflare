@@ -1185,6 +1185,7 @@ function freteParaCliente(f, listas = new Map(), agora = 0) {
     uf: f.uf || '',
     servico: f.servico ? { empresa: f.servico.empresa, nome: f.servico.nome, precoCentavos: f.servico.precoCentavos, prazoDias: f.servico.prazoDias } : null,
     pagamento: pag ? { status: pag.status, valorCentavos: pag.valorCentavos || 0, pagoEm: pag.pagoEm || 0, expiraEm: pag.expiraEm || 0 } : null,
+    despachadoEm: f.status === 'etiqueta' ? f.despachadoEm || 0 : 0,
     rastreio: r && (r.codigo || r.status) ? { codigo: r.codigo || '', url: r.url || '', status: r.status || '', postadoEm: r.postadoEm || 0, entregueEm: r.entregueEm || 0 } : null,
     // o link da página de frete é dela: a central só mostra enquanto ele serve para alguma coisa
     link: f.status !== 'cancelado' && f.tipo !== 'pecas' && f.token ? `/f/${f.token}` : '',
@@ -1192,9 +1193,87 @@ function freteParaCliente(f, listas = new Map(), agora = 0) {
   };
 }
 
+/**
+ * Uma cobrança aberta (peças ou envio) que não bate mais com as peças: a peça foi apagada, mudou de preço,
+ * já foi paga por outro pagamento ou (no envio) deixou de estar paga. Devolve o motivo, ou '' se ainda vale.
+ */
+function motivoDesatualizada(f, vendasPorId) {
+  if (!Fretes.ANTES_DO_PAGAMENTO.includes(f.status)) return '';
+  if (f.tipo === 'pecas') {
+    for (const p of Array.isArray(f.pecas) ? f.pecas : []) {
+      const v = vendasPorId.get(p.id);
+      if (!v) return 'peca_apagada';
+      if (v.pago === true) return 'peca_ja_paga';
+      if (centavos(v.valor) !== p.centavos) return 'preco_mudou';
+    }
+  } else if (f.tipo === 'envio') {
+    for (const p of Array.isArray(f.itens) ? f.itens : []) {
+      const v = vendasPorId.get(p.id);
+      if (!v) return 'peca_apagada';
+      if (v.pago !== true) return 'peca_nao_paga';
+    }
+  }
+  return '';
+}
+
+/**
+ * Cancela as cobranças abertas desatualizadas (e exclui a fatura antiga no Asaas). Antes confere o pagamento:
+ * se ela pagou nesse meio-tempo, não cancela. Devolve a lista de fretes já com os status novos.
+ */
+async function revisarCobrancas(ctx, fretes, vendasPorId) {
+  const saida = [];
+  for (const f of fretes) {
+    const motivo = motivoDesatualizada(f, vendasPorId);
+    if (!motivo) {
+      saida.push(f);
+      continue;
+    }
+    try {
+      if (f.status === 'aguardando_pagamento') await Fretes.sincronizarPagamento(ctx, f.id).catch(() => null);
+      const s = await ctx.db.doc(`fretes/${f.id}`).get();
+      const atual = s.exists ? { id: f.id, ...s.data() } : f;
+      if (!Fretes.ANTES_DO_PAGAMENTO.includes(atual.status)) {
+        saida.push(atual);
+        continue;
+      }
+      await Fretes.cancelarFrete(ctx, f.id);
+      await ctx.db.doc(`fretes/${f.id}`).update({ canceladoMotivo: motivo });
+      saida.push({ ...atual, status: 'cancelado', canceladoMotivo: motivo });
+      ctx.log.info('Cobrança desatualizada cancelada', { freteId: f.id, motivo });
+    } catch (e) {
+      ctx.log.warn('Não foi possível cancelar a cobrança desatualizada', { freteId: f.id, motivo: U.limparParaLog(e && e.message) });
+      saida.push(f);
+    }
+  }
+  return saida;
+}
+
+/** Rotina: revisa as cobranças abertas de peças e de envio de todas as clientes (no máximo `limite` por rodada). */
+async function revisarCobrancasAbertas(ctx, limite = 20) {
+  let revisadas = 0;
+  for (const status of Fretes.ANTES_DO_PAGAMENTO) {
+    const q = await ctx.db.collection('fretes').where('status', '==', status).get();
+    for (const d of q.docs) {
+      const f = { id: d.id, ...d.data() };
+      if (f.tipo !== 'pecas' && f.tipo !== 'envio') continue;
+      if (revisadas >= limite) return revisadas;
+      revisadas += 1;
+      const ids = [...(f.pecas || []), ...(f.itens || [])].map((p) => p.id);
+      const vendas = new Map();
+      for (const id of ids) {
+        const v = await ctx.db.doc(`vendas/${id}`).get();
+        if (v.exists) vendas.set(id, v.data());
+      }
+      await revisarCobrancas(ctx, [f], vendas);
+    }
+  }
+  return revisadas;
+}
+
 async function painel(ctx, clienteId) {
   const ficha = await fichaDa(ctx, clienteId);
-  const [perfil, vendas, fretes, cfg] = await Promise.all([Perfis.lerPerfil(ctx, clienteId), vendasDa(ctx, clienteId), Fretes.fretesDaCliente(ctx, clienteId), lerConfig(ctx)]);
+  const [perfil, vendas, fretesBrutos, cfg] = await Promise.all([Perfis.lerPerfil(ctx, clienteId), vendasDa(ctx, clienteId), Fretes.fretesDaCliente(ctx, clienteId), lerConfig(ctx)]);
+  const fretes = await revisarCobrancas(ctx, fretesBrutos, new Map(vendas.map((d) => [d.id, d.data() || {}])));
   const mapa = mapaDosFretes(fretes);
   const dias = cfg.central.prazoEnvioDias;
   const agora = ctx.now();
@@ -1247,6 +1326,47 @@ async function painel(ctx, clienteId) {
       lista: listaAtual ? Listas.paraCliente(listaAtual, agora) : null,
     },
   };
+}
+
+/**
+ * Painel da dona: clientes com peças pagas que ainda NÃO pediram o envio (estão só juntando na sacolinha).
+ * Peças num pedido de envio aberto ou já enviadas ficam de fora; brindes também.
+ */
+async function sacolinhasAtivas(ctx) {
+  const cfg = await lerConfig(ctx);
+  const dias = cfg.central.prazoEnvioDias;
+  const hoje = hojeEmBrasilia(ctx.now());
+  const [qf, qv, qc] = await Promise.all([ctx.db.collection('fretes').get(), ctx.db.collection('vendas').where('pago', '==', true).get(), ctx.db.collection('clientes').get()]);
+  const mapa = mapaDosFretes(qf.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const fichas = new Map(qc.docs.map((d) => [d.id, d.data() || {}]));
+  const porCliente = new Map();
+  for (const d of qv.docs) {
+    const v = d.data() || {};
+    if (v.brinde === true || !v.clienteId || !v.data || mapa.enviadas.has(d.id) || mapa.noEnvio.has(d.id) || mapa.pagando.has(d.id)) continue;
+    if (!porCliente.has(v.clienteId)) porCliente.set(v.clienteId, []);
+    porCliente.get(v.clienteId).push({
+      id: d.id,
+      nome: U.texto(v.peca, 160) || 'Peça',
+      codigo: U.texto(v.codigo, 40),
+      data: v.data,
+      valorCentavos: centavos(v.valor),
+      prazoVencido: !!dias && prazoDoEnvio(v.data, dias) < hoje,
+    });
+  }
+  const clientes = [...porCliente.entries()].map(([clienteId, pecas]) => {
+    const ficha = fichas.get(clienteId) || {};
+    pecas.sort((a, b) => String(a.data).localeCompare(String(b.data)));
+    return {
+      clienteId,
+      nome: U.texto(ficha.nome, 80) || 'Cliente',
+      whatsapp: U.texto(ficha.whatsapp, 20),
+      pecas,
+      totalCentavos: pecas.reduce((t, p) => t + p.valorCentavos, 0),
+      desde: pecas[0].data,
+    };
+  });
+  clientes.sort((a, b) => String(a.desde).localeCompare(String(b.desde)) || a.nome.localeCompare(b.nome));
+  return { clientes };
 }
 
 /** Ela atualiza WhatsApp, CPF e endereço. O e-mail continua o mesmo (é o login dela). */
@@ -1338,8 +1458,10 @@ async function pagarPecas(ctx, clienteId, entrada) {
   if (!pedidas.length) throw new ErroNegocio('sem_pecas', 'Você não tem peças esperando pagamento.', 409);
   if (!pedidas.every((id) => emAberto.some((d) => d.id === id))) throw new ErroNegocio('peca_invalida', 'Uma das peças já foi paga ou saiu da sua lista. Atualize a página e tente de novo.', 409);
 
-  // Um pagamento aberto com exatamente essas peças: continua nele. Com parte delas e ainda sem cobrança: refaz.
-  const abertos = (await Fretes.fretesDaCliente(ctx, clienteId)).filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
+  // Um pagamento aberto com exatamente essas peças (e os mesmos preços): continua nele. Com parte delas e ainda sem cobrança: refaz.
+  // Antes, cancela as cobranças que não batem mais com as peças (peça apagada, preço mudou).
+  const revisados = await revisarCobrancas(ctx, await Fretes.fretesDaCliente(ctx, clienteId), new Map(vendas.map((d) => [d.id, d.data() || {}])));
+  const abertos = revisados.filter((f) => Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
   const agora = ctx.now();
   let id = '';
   for (const f of abertos) {
@@ -1398,6 +1520,13 @@ async function pedirEnvio(ctx, clienteId, entrada) {
   if (escolhidas.some((d) => !d)) throw new ErroNegocio('peca_invalida', 'Uma das peças ainda não foi paga ou já foi enviada. Atualize a página e tente de novo.', 409);
   if (escolhidas.some((d) => !dentroDoPrazo(d))) throw new ErroNegocio('prazo_vencido', 'O prazo para pedir o envio de uma das peças já passou. Fale com a loja pelo WhatsApp.', 409);
 
+  // Lista da semana: só dá para pedir o envio enquanto a lista está recebendo pedidos (da abertura ao fechamento).
+  const lista = await Listas.atual(ctx);
+  if (cfg.central.listaSemanal && !Listas.recebendo(lista, ctx.now())) {
+    const quando = lista && lista.abertura > ctx.now() ? ` Abre ${Listas.quando(lista.abertura)}.` : '';
+    throw new ErroNegocio('envios_fechados', `Os pedidos de envio desta semana estão fechados.${quando} Suas peças pagas continuam guardadas na sacolinha.`, 409, { abertura: lista ? lista.abertura : 0 });
+  }
+
   const abertos = fretes.filter((f) => f.tipo === 'envio' && Fretes.ANTES_DO_PAGAMENTO.includes(f.status));
   for (const f of abertos) {
     const ids = (Array.isArray(f.itens) ? f.itens : []).map((p) => p.id);
@@ -1415,7 +1544,6 @@ async function pedirEnvio(ctx, clienteId, entrada) {
   const caixa = cfg.caixas.find((c) => c.id === cfg.central.caixaId) || cfg.caixas[0];
   const pesoKg = Math.round(Math.min(30, cfg.central.pesoBaseKg + cfg.central.pesoPorPecaKg * pedidas.length) * 1000) / 1000;
   const soma = escolhidas.reduce((t, d) => t + Number(d.data().valor || 0), 0);
-  const lista = await Listas.atual(ctx);
   const r = await Fretes.criarFrete(
     ctx,
     { email: 'pedido pela cliente' },
@@ -1470,7 +1598,7 @@ async function cep(ctx, bruto) {
   return { cep: c, endereco: { rua: r.endereco.rua, bairro: r.endereco.bairro, cidade: r.endereco.cidade, uf: r.endereco.uf } };
 }
 
-return { painel, salvarPerfil, pedirFrete, pagarPecas, conferirPagamentos, pedirEnvio, preencher, cep, cpfMascarado, prazoDoEnvio, JA_PAGOS };
+return { painel, sacolinhasAtivas, revisarCobrancas, revisarCobrancasAbertas, motivoDesatualizada, salvarPerfil, pedirFrete, pagarPecas, conferirPagamentos, pedirEnvio, preencher, cep, cpfMascarado, prazoDoEnvio, JA_PAGOS };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────

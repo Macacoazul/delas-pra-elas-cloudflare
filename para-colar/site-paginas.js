@@ -304,7 +304,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   },
   "/frete.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "df28212b75678b95",
+    etag: "5d3cfc743e3d9ec3",
     corpo: `/* ─────────────────────────────────────────────────────────────
    Página do frete (a que a cliente abre pelo link).
 
@@ -506,7 +506,7 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   }
 
   function assinatura(v) {
-    return JSON.stringify([v.status, v.servico, v.pagamento && v.pagamento.status, !!v.pix, !!v.checkout, v.rastreio, v.etiquetaPronta, v.lista && v.lista.liberada]);
+    return JSON.stringify([v.status, v.servico, v.pagamento && v.pagamento.status, !!v.pix, !!v.checkout, v.rastreio, v.etiquetaPronta, v.lista && v.lista.liberada, v.despachadoEm]);
   }
 
   function etapaDaView(v) {
@@ -1105,16 +1105,20 @@ a.botao { display: block; text-align: center; text-decoration: none; }
   function telaAcompanha() {
     var v = estado.view;
     var s = v.status;
-    var ordem = { pago: 1, etiqueta: 2, postado: 3, entregue: 4 };
+    // O Melhor Envio só avisa a postagem e a entrega: depois de postado, "Em trânsito" fica como passo atual.
+    var ordem = { pago: 1, etiqueta: 1, postado: 3, entregue: 6 };
+    var despachado = s === 'etiqueta' && v.despachadoEm > 0;
     var nivel = ordem[s] || 1;
     var r = v.rastreio;
 
     var servico = v.servico ? v.servico.empresa + ' ' + v.servico.nome : '';
     var passos = [
       { t: usaCheckout() ? 'Pagamento confirmado' : 'Frete pago', d: v.pagamento && v.pagamento.valorCentavos ? brl(v.pagamento.valorCentavos) + (v.pagamento.pagoEm ? ' · ' + dataHora(v.pagamento.pagoEm) : '') : '' },
-      { t: nivel >= 2 ? 'Pedido preparado' : 'Preparando o seu pedido', d: nivel >= 2 ? 'Etiqueta pronta' + (servico ? ' · ' + servico : '') : 'A loja está separando e embalando' },
-      { t: nivel >= 3 ? 'Postado' : 'Postagem', d: r && r.postadoEm ? dataHora(r.postadoEm) : (nivel >= 3 ? 'A transportadora já está com o seu pacote' : 'Aparece aqui quando o pacote for entregue à transportadora') },
-      { t: nivel >= 4 ? 'Entregue' : 'Entrega', d: r && r.entregueEm ? dataHora(r.entregueEm) : (v.servico && v.servico.prazoDias && nivel < 4 ? prazoTexto(v.servico.prazoDias) + ', contando da postagem' : '') },
+      { t: 'Preparando pacote', d: despachado ? 'Despachado ' + dataHora(v.despachadoEm) + ' · aguardando o bip da transportadora' : (nivel >= 2 ? 'Pacote pronto' + (servico ? ' · ' + servico : '') : 'A loja está separando e embalando') },
+      { t: 'Postado', d: r && r.postadoEm ? dataHora(r.postadoEm) : (nivel >= 3 ? 'A transportadora já está com o seu pacote' : 'Aparece quando a transportadora registrar o pacote') },
+      { t: 'Em trânsito', d: nivel === 3 ? 'Os detalhes do caminho aparecem no rastreio da transportadora' : '' },
+      { t: 'Saiu para entrega', d: '' },
+      { t: 'Entregue', d: r && r.entregueEm ? dataHora(r.entregueEm) : (v.servico && v.servico.prazoDias && nivel < 6 ? prazoTexto(v.servico.prazoDias) + ', contando da postagem' : '') },
     ];
 
     var lista = h('ul', { class: 'passos' }, passos.map(function (p, i) {
@@ -1126,10 +1130,10 @@ a.botao { display: block; text-align: center; text-decoration: none; }
       );
     }));
 
-    var titulo = { pago: usaCheckout() ? 'Pagamento confirmado, obrigada!' : 'Frete pago, obrigada!', etiqueta: 'Seu pedido está quase saindo', postado: 'Seu pedido está a caminho', entregue: 'Pedido entregue!' }[s] || 'Pagamento confirmado, obrigada!';
+    var titulo = { pago: usaCheckout() ? 'Pagamento confirmado, obrigada!' : 'Frete pago, obrigada!', etiqueta: despachado ? 'Seu pacote foi despachado' : 'Preparando o seu pacote', postado: 'Seu pedido está a caminho', entregue: 'Pedido entregue!' }[s] || 'Pagamento confirmado, obrigada!';
     var frase = {
       pago: 'Recebemos o seu pagamento. A loja vai preparar o seu pedido e postar. O código de rastreio aparece aqui, nesta mesma página.',
-      etiqueta: 'A etiqueta já foi feita. Assim que a transportadora receber o pacote, o rastreio começa a andar.',
+      etiqueta: despachado ? 'Entregamos o pacote à transportadora. O status muda para Postado assim que ela registrar o pacote (o bip).' : 'A loja está preparando o seu pacote. Quando a transportadora registrar o pacote, o status muda para Postado.',
       postado: 'A transportadora já está com o seu pacote. Acompanhe pelo código abaixo.',
       entregue: 'Que bom que chegou! Obrigada por comprar na Delas pra Elas.',
     }[s] || '';

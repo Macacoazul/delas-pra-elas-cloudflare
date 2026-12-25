@@ -333,6 +333,7 @@ function visaoPublica(ctx, frete, priv, lista = null) {
         ? { codigo: rastreio.codigo || '', url: rastreio.url || '', status: rastreio.status || '', postadoEm: rastreio.postadoEm || 0, entregueEm: rastreio.entregueEm || 0 }
         : null,
     etiquetaPronta: !!(frete.etiqueta && frete.etiqueta.etapa === 'gerada'),
+    despachadoEm: frete.status === 'etiqueta' ? frete.despachadoEm || 0 : 0,
     lista: Listas.paraCliente(lista, agora),
   };
 }
@@ -692,7 +693,7 @@ async function pagarNoCheckout(ctx, { token, id, cfg, cred, agora, reserva, libe
       parcelasMax,
       expiraEmMs,
       notificationUrl: cfg.siteUrl ? `${cfg.siteUrl}/api/mp/webhook` : '',
-      retornoUrl: cfg.siteUrl ? (token ? `${cfg.siteUrl}/f/${token}` : `${cfg.siteUrl}/minha-central#pagamentos`) : '',
+      retornoUrl: cfg.siteUrl ? (token ? `${cfg.siteUrl}/f/${token}` : `${cfg.siteUrl}/minha-central`) : '',
     });
   } catch (e) {
     await liberar();
@@ -1290,6 +1291,25 @@ async function urlEtiqueta(ctx, freteId) {
   return { url: r.url };
 }
 
+/* ------------------------------------------------- Entregue à transportadora */
+
+/**
+ * A dona levou o pacote à agência (ou a coleta passou): a cliente vê "Despachado — aguardando o bip da transportadora"
+ * até o Melhor Envio confirmar a postagem. `desfazer` volta atrás (marcou no pacote errado).
+ */
+async function marcarDespachado(ctx, freteId, { desfazer = false } = {}) {
+  const fr = refFrete(ctx, freteId);
+  return ctx.db.runTransaction(async (tx) => {
+    const s = await tx.get(fr);
+    if (!s.exists) throw new ErroNegocio('nao_existe', 'Frete não encontrado.', 404);
+    const f = s.data();
+    if (f.status !== 'etiqueta') throw new ErroNegocio('sem_etiqueta', f.status === 'pago' ? 'Gere a etiqueta antes de despachar.' : 'Este pacote já foi postado ou não está pronto.');
+    const despachadoEm = desfazer ? 0 : ctx.now();
+    tx.update(fr, { despachadoEm, atualizadoEm: ctx.now() });
+    return { ok: true, despachadoEm };
+  });
+}
+
 /* ----------------------------------------------------------------- Rastreio */
 
 function statusDoFrete(me) {
@@ -1422,7 +1442,7 @@ async function atualizarAgora(ctx, freteId) {
   return { pagamento: a, rastreio: b };
 }
 
-return { ANTES_DO_PAGAMENTO, JA_PAGOS, criarCobrancaPecas, pagarCobrancaPecas, etiquetaAutomatica, fretesDaCliente, brindesParaDescontar, visaoPublica, criarFrete, infoPublica, cotar, pagar, consultarStatus, tratarWebhookMp, tratarWebhookAsaas, sincronizarPagamento, cancelarFrete, gerarEtiqueta, agenciasDoFrete, escolherAgencia, urlEtiqueta, atualizarRastreio, atualizarAgora, rotina };
+return { ANTES_DO_PAGAMENTO, JA_PAGOS, criarCobrancaPecas, pagarCobrancaPecas, etiquetaAutomatica, fretesDaCliente, brindesParaDescontar, visaoPublica, criarFrete, infoPublica, cotar, pagar, consultarStatus, tratarWebhookMp, tratarWebhookAsaas, sincronizarPagamento, cancelarFrete, gerarEtiqueta, agenciasDoFrete, escolherAgencia, urlEtiqueta, atualizarRastreio, marcarDespachado, atualizarAgora, rotina };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────

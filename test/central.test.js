@@ -520,7 +520,7 @@ test('pagar só as peças: abre o pagamento com os dados do cadastro; aprovado, 
   const pref = eco.mocks.ultimaPreferencia();
   assert.equal(pref.items.length, 1, 'só as peças na cobrança');
   assert.equal(Math.round(pref.items[0].unit_price * 100), 11000);
-  assert.match(pref.back_urls.success, /\/minha-central#pagamentos$/);
+  assert.match(pref.back_urls.success, /\/minha-central$/, 'volta para a sacolinha, sem cobrar frete');
 
   const denovo = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vp1', 'vp2'] } });
   assert.equal(denovo.json.url, r.json.url, 'mesmas peças: o mesmo pagamento');
@@ -631,9 +631,24 @@ test('lista da semana: o envio entra na lista aberta, a cotação só sai na div
   eco.banco.gravar('ajustes/frete', { ...cfg, central: { ...cfg.central, prazoEnvioDias: 0, listaSemanal: true } });
   try {
     const n = await entrarComCodigo('lia@exemplo.com');
+    const p0 = await n.pedir('GET', '/api/cliente/painel');
+    const id0 = p0.json.loja.lista && (await dona.pedir('POST', '/api/admin/listarListas', { corpo: {} })).json.data.atual;
+    assert.ok(id0, 'a central mostra a lista da semana');
+    // pedidos ainda fechados (abertura no futuro): o botão fica desligado e o servidor recusa
+    const t0 = Date.now();
+    const datas = { id: id0, nome: 'Semana de teste', fechamento: t0 + 86400000, divulgacao: t0 + 2 * 86400000, pagamento: t0 + 3 * 86400000, coleta: t0 + 3 * 86400000 };
+    assert.equal((await dona.pedir('POST', '/api/admin/salvarLista', { corpo: { ...datas, abertura: t0 + 3600000 } })).status, 200);
+    const fechado = await n.pedir('GET', '/api/cliente/painel');
+    assert.equal(fechado.json.loja.lista.recebendo, false);
+    const cedoDemais = await n.pedir('POST', '/api/cliente/envio', { corpo: {} });
+    assert.equal(cedoDemais.status, 409);
+    assert.equal(cedoDemais.json.codigo, 'envios_fechados');
+    assert.match(cedoDemais.json.erro || cedoDemais.texto, /Abre /);
+    // abriu
+    assert.equal((await dona.pedir('POST', '/api/admin/salvarLista', { corpo: { ...datas, abertura: t0 - 3600000 } })).status, 200);
     const painel = await n.pedir('GET', '/api/cliente/painel');
     const lista = painel.json.loja.lista;
-    assert.ok(lista && lista.fechamento > Date.now(), 'a central mostra a lista aberta');
+    assert.equal(lista.recebendo, true);
     assert.equal(lista.liberada, false);
 
     const r = await n.pedir('POST', '/api/cliente/envio', { corpo: {} });
@@ -685,4 +700,75 @@ test('lista da semana: o envio entra na lista aberta, a cotação só sai na div
   } finally {
     eco.banco.gravar('ajustes/frete', cfg);
   }
+});
+
+test('cobrança de peças desatualizada: preço mudado ou peça apagada cancela a cobrança aberta; ela paga pelo preço novo', async () => {
+  await novaCliente('cd1', 'duda@exemplo.com', [
+    ['vd1', { peca: 'Blusinha', valor: 20 }],
+    ['vd2', { peca: 'Saia', valor: 30 }],
+  ]);
+  const n = await entrarComCodigo('duda@exemplo.com');
+  const r = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vd1'] } });
+  assert.equal(r.status, 200, r.texto);
+  const antiga = eco.banco.listar('fretes').find((f) => f.data.clienteId === 'cd1' && f.data.tipo === 'pecas');
+  assert.equal(antiga.data.pecasCentavos, 2000);
+
+  // a loja muda o preço da peça: a cobrança de R$ 20 não vale mais
+  eco.banco.gravar('vendas/vd1', { ...eco.banco.ler('vendas/vd1'), valor: 10 });
+  const painel = await n.pedir('GET', '/api/cliente/painel');
+  assert.equal(painel.status, 200, painel.texto);
+  const doc = eco.banco.ler(`fretes/${antiga.id}`);
+  assert.equal(doc.status, 'cancelado');
+  assert.equal(doc.canceladoMotivo, 'preco_mudou');
+  assert.equal(painel.json.fretes.find((f) => f.id === antiga.id).status, 'cancelado', 'não fica "esperando o pagamento" para sempre');
+  assert.equal(painel.json.pecas.find((p) => p.id === 'vd1').pagando, '');
+
+  const nova = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vd1'] } });
+  assert.equal(nova.status, 200, nova.texto);
+  const doc2 = eco.banco.listar('fretes').find((f) => f.data.clienteId === 'cd1' && f.data.tipo === 'pecas' && f.id !== antiga.id);
+  assert.equal(doc2.data.pecasCentavos, 1000, 'preço novo');
+
+  // peça apagada (a loja apagou e lançou de novo): a cobrança com ela também cai
+  const r2 = await n.pedir('POST', '/api/cliente/pagar-pecas', { corpo: { vendaIds: ['vd2'] } });
+  assert.equal(r2.status, 200, r2.texto);
+  const comSaia = eco.banco.listar('fretes').find((f) => f.data.clienteId === 'cd1' && f.data.status === 'aguardando_pagamento' && f.data.pecas.some((p) => p.id === 'vd2'));
+  await eco.banco.banco.doc('vendas/vd2').delete();
+  await n.pedir('GET', '/api/cliente/painel');
+  assert.equal(eco.banco.ler(`fretes/${comSaia.id}`).status, 'cancelado');
+  assert.equal(eco.banco.ler(`fretes/${comSaia.id}`).canceladoMotivo, 'peca_apagada');
+  assert.equal(eco.banco.ler(`fretes/${doc2.id}`).status, 'aguardando_pagamento', 'a cobrança certa continua');
+});
+
+test('sacolinhas ativas (dona): quem pagou peças e ainda não pediu envio; quem pediu sai da lista; despachar o pacote', async () => {
+  await novaCliente('cs1', 'bia.sacola@exemplo.com', [
+    ['vs1', { peca: 'Vestido', valor: 80, pago: true }],
+    ['vs2', { peca: 'Brinde', valor: -5, brinde: true, pago: true }],
+    ['vs3', { peca: 'Não paga', valor: 10 }],
+  ]);
+  const antes = await dona.pedir('POST', '/api/admin/sacolinhasAtivas', { corpo: {} });
+  assert.equal(antes.status, 200, antes.texto);
+  const nina = antes.json.data.clientes.find((c) => c.clienteId === 'cs1');
+  assert.deepEqual(nina.pecas.map((p) => p.id), ['vs1'], 'só a paga, sem brinde');
+  assert.equal(nina.totalCentavos, 8000);
+
+  const n = await entrarComCodigo('bia.sacola@exemplo.com');
+  const env = await n.pedir('POST', '/api/cliente/envio', { corpo: {} });
+  assert.equal(env.status, 200, env.texto);
+  const depois = await dona.pedir('POST', '/api/admin/sacolinhasAtivas', { corpo: {} });
+  assert.equal(depois.json.data.clientes.some((c) => c.clienteId === 'cs1'), false, 'pediu o envio: sai das sacolinhas');
+
+  // pacote com etiqueta: marcar como entregue à transportadora (e desfazer)
+  const fr = eco.banco.listar('fretes').find((f) => f.data.clienteId === 'cs1' && f.data.tipo === 'envio');
+  const sem = await dona.pedir('POST', '/api/admin/marcarDespachado', { corpo: { freteId: fr.id } });
+  assert.equal(sem.status, 400, 'sem etiqueta não despacha');
+  eco.banco.gravar(`fretes/${fr.id}`, { ...eco.banco.ler(`fretes/${fr.id}`), status: 'etiqueta' });
+  const ok = await dona.pedir('POST', '/api/admin/marcarDespachado', { corpo: { freteId: fr.id } });
+  assert.equal(ok.status, 200, ok.texto);
+  assert.ok(eco.banco.ler(`fretes/${fr.id}`).despachadoEm > 0);
+  const vis = await n.pedir('GET', `/api/frete/${fr.data.token}`);
+  assert.ok(vis.json.despachadoEm > 0, 'a cliente vê que foi despachado');
+  const painel = await n.pedir('GET', '/api/cliente/painel');
+  assert.ok(painel.json.fretes.find((f) => f.id === fr.id).despachadoEm > 0);
+  await dona.pedir('POST', '/api/admin/marcarDespachado', { corpo: { freteId: fr.id, desfazer: true } });
+  assert.equal(eco.banco.ler(`fretes/${fr.id}`).despachadoEm, 0);
 });

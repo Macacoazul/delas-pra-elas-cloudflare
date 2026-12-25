@@ -493,6 +493,7 @@ function normalizarCentral(raw) {
 
 /* Dia da semana (0 = domingo) e hora (HH:MM, horário de Brasília) de cada passo da lista semanal. */
 const AGENDA_PADRAO = {
+  abertura: { dia: 3, hora: '15:00' },
   fechamento: { dia: 1, hora: '12:00' },
   divulgacao: { dia: 2, hora: '21:00' },
   pagamento: { dia: 3, hora: '12:00' },
@@ -654,6 +655,7 @@ export const listas_js = (() => {
 /**
  * Lista da semana dos envios (Ajustes → Área das clientes → "Envios por lista da semana").
  *
+ *   abertura     a partir de quando a cliente pode pedir o envio para esta lista (antes disso o botão fica desligado)
  *   fechamento   até quando os pedidos de envio entram nesta lista (depois disso, vão para a próxima)
  *   divulgacao   a partir de quando a cliente vê a cotação, escolhe a transportadora e paga o frete
  *   pagamento    prazo para pagar o frete e ir nesta coleta; quem paga depois continua podendo pagar, mas vai na próxima
@@ -667,7 +669,7 @@ const U = util_js;
 
 const FUSO_MS = 3 * 3600000;
 const DIA_MS = 86400000;
-const CAMPOS = ['fechamento', 'divulgacao', 'pagamento', 'coleta'];
+const CAMPOS = ['abertura', 'fechamento', 'divulgacao', 'pagamento', 'coleta'];
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const dois = (n) => String(n).padStart(2, '0');
 
@@ -685,7 +687,8 @@ function proxima(depoisDe, { dia, hora }) {
 function datasDaAgenda(agenda, depoisDe) {
   const fechamento = proxima(depoisDe, agenda.fechamento);
   const divulgacao = proxima(fechamento, agenda.divulgacao);
-  return { fechamento, divulgacao, pagamento: proxima(divulgacao, agenda.pagamento), coleta: proxima(divulgacao, agenda.coleta) };
+  const abertura = Math.min(proxima(fechamento - 7 * DIA_MS, agenda.abertura), fechamento);
+  return { abertura, fechamento, divulgacao, pagamento: proxima(divulgacao, agenda.pagamento), coleta: proxima(divulgacao, agenda.coleta) };
 }
 
 function ddmm(ms) {
@@ -700,7 +703,12 @@ function quando(ms) {
 }
 
 function publica(l) {
-  return { id: l.id, nome: l.nome, status: l.status, fechamento: l.fechamento, divulgacao: l.divulgacao, pagamento: l.pagamento, coleta: l.coleta };
+  return { id: l.id, nome: l.nome, status: l.status, abertura: l.abertura || 0, fechamento: l.fechamento, divulgacao: l.divulgacao, pagamento: l.pagamento, coleta: l.coleta };
+}
+
+/** A lista está recebendo pedidos de envio agora? */
+function recebendo(l, agora) {
+  return !!l && l.status === 'aberta' && (l.abertura || 0) <= agora && agora < l.fechamento;
 }
 
 async function ler(ctx, id) {
@@ -788,9 +796,10 @@ async function salvar(ctx, id, e) {
   const agora = ctx.now();
   const nome = U.texto(d.nome, 60);
   if (nome.length < 2) throw new ErroNegocio('sem_nome', 'Dê um nome para a lista.');
-  const nomes = { fechamento: 'fechamento', divulgacao: 'divulgação das cotações', pagamento: 'pagamento do frete', coleta: 'coleta' };
+  const nomes = { abertura: 'abertura dos pedidos', fechamento: 'fechamento', divulgacao: 'divulgação das cotações', pagamento: 'pagamento do frete', coleta: 'coleta' };
   const datas = {};
-  for (const k of CAMPOS) datas[k] = dataValida(d[k], nomes[k], agora);
+  for (const k of CAMPOS) datas[k] = k === 'abertura' && (d[k] === undefined || d[k] === null || d[k] === '') ? 0 : dataValida(d[k], nomes[k], agora);
+  if (datas.abertura && datas.abertura >= datas.fechamento) throw new ErroNegocio('ordem_invalida', 'A abertura dos pedidos precisa ser antes do fechamento.');
   if (datas.divulgacao < datas.fechamento) throw new ErroNegocio('ordem_invalida', 'A divulgação das cotações precisa ser depois do fechamento.');
   if (datas.pagamento < datas.divulgacao) throw new ErroNegocio('ordem_invalida', 'O prazo do pagamento do frete precisa ser depois da divulgação.');
 
@@ -798,6 +807,7 @@ async function salvar(ctx, id, e) {
   const s = await ref.get();
   if (!s.exists) throw new ErroNegocio('nao_encontrada', 'Essa lista não existe.', 404);
   const l = s.data();
+  if (!datas.abertura) datas.abertura = Math.min(l.abertura || 0, datas.fechamento);
   let status = l.status;
   if (datas.fechamento <= agora) status = 'fechada';
   else if (l.status === 'fechada') {
@@ -815,6 +825,8 @@ function paraCliente(l, agora) {
   if (!l) return null;
   return {
     nome: l.nome,
+    abertura: l.abertura || 0,
+    recebendo: recebendo(l, agora),
     fechamento: l.fechamento,
     divulgacao: l.divulgacao,
     pagamento: l.pagamento,
@@ -845,7 +857,7 @@ async function moverSeAtrasado(ctx, freteId) {
   if (nova && nova.id !== f.listaId) await ref.update({ listaId: nova.id, listaAnterior: f.listaId });
 }
 
-return { atual, ler, listar, fechar, salvar, paraCliente, exigirCotacaoLiberada, moverSeAtrasado, quando, proxima, datasDaAgenda, CAMPOS };
+return { atual, ler, recebendo, listar, fechar, salvar, paraCliente, exigirCotacaoLiberada, moverSeAtrasado, quando, proxima, datasDaAgenda, CAMPOS };
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────────────

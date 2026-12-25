@@ -12,80 +12,10 @@
 export default {
   "/fretes.js": {
     tipo: "text/javascript; charset=utf-8",
-    etag: "d1c2e11d3954a0a3",
+    etag: "c0cb1eee6f139322",
     parte: 2,
     de: 4,
-    corpo: `      fontFamily: "inherit",
-      color: t.ink,
-      cursor: "pointer",
-      width: "100%",
-    },
-    numeroValor: {
-      fontFamily: display,
-      fontWeight: 600,
-      fontSize: 30,
-      lineHeight: 1.1,
-      display: "block",
-      marginTop: 6,
-    },
-    numeroRotulo: { fontSize: 13.5, color: t.inkSoft },
-    numeroDetalhe: { fontSize: 12.5, color: t.inkFaint, marginTop: 2, display: "block" },
-    secao: { fontFamily: display, fontWeight: 600, fontSize: 24, color: t.ink, margin: "28px 0 8px" },
-    linha: {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      gap: 12,
-      padding: "11px 0",
-      borderBottom: \`1px solid \${t.line}\`,
-      fontSize: 15,
-    },
-    tabela: { width: "100%", borderCollapse: "collapse", fontSize: 14.5, marginTop: 6 },
-    th: {
-      textAlign: "left",
-      fontWeight: 500,
-      color: t.inkSoft,
-      fontSize: 13,
-      padding: "8px 8px 8px 0",
-      borderBottom: \`1px solid \${t.line}\`,
-    },
-    td: { padding: "10px 8px 10px 0", borderBottom: \`1px solid \${t.line}\`, color: t.ink },
-    caixaLive: {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 14,
-      flexWrap: "wrap",
-      background: t.surface,
-      border: \`1px solid \${t.line}\`,
-      borderRadius: 16,
-      padding: "14px 16px",
-      marginTop: 14,
-    },
-    bolinha: (ligada) => ({
-      display: "inline-block",
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      background: ligada ? t.red : t.inkFaint,
-      marginRight: 8,
-      boxShadow: ligada ? \`0 0 0 4px \${t.redSoft}\` : "none",
-    }),
-    botaoPequeno: {
-      background: t.surface,
-      border: \`1px solid \${t.line}\`,
-      borderRadius: 10,
-      padding: "9px 13px",
-      fontSize: 14,
-      color: t.ink,
-      fontFamily: "inherit",
-      cursor: "pointer",
-      textDecoration: "none",
-      display: "inline-block",
-    },
-    botaoForte: {
-      background: t.rose,
-      border: "none",
+    corpo: `      border: "none",
       borderRadius: 10,
       padding: "10px 14px",
       fontSize: 14,
@@ -1031,6 +961,7 @@ export default {
     /^(https:\\/\\/[A-Za-z0-9.-]+|http:\\/\\/(localhost|127\\.0\\.0\\.1|192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}))(:\\d+)?$/;
   var DIAS_DA_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
   var AGENDA_PADRAO = {
+    abertura: { dia: 3, hora: "15:00" },
     fechamento: { dia: 1, hora: "12:00" },
     divulgacao: { dia: 2, hora: "21:00" },
     pagamento: { dia: 3, hora: "12:00" },
@@ -1420,6 +1351,145 @@ export default {
           ),
         ),
       ),
+      d.provedorPagamento === "mercadopago" &&
+        h(
+          Fragment,
+          null,
+          h(
+            Campo,
+            {
+              rotulo: "Como a cliente paga",
+              ajuda:
+                "Página do Mercado Pago: a cliente escolhe Pix, cartão de crédito (à vista ou parcelado) ou débito, e pode pagar as peças junto com o frete. Só Pix: cobra apenas o frete, com o QR Code aqui no link. Links com peças sempre usam a página do Mercado Pago.",
+            },
+            h(
+              "div",
+              { style: S2.segmento, role: "group", "aria-label": "Como a cliente paga" },
+              [
+                ["checkout", "Pix, crédito e débito"],
+                ["pix", "Só Pix (só frete)"],
+              ].map(([v, nome]) =>
+                h(
+                  "button",
+                  {
+                    key: v,
+                    style: { ...S2.segBtn, ...(d.formaPagamento === v ? S2.segOn : {}) },
+                    onClick: () => mudar("formaPagamento", v),
+                    "aria-pressed": d.formaPagamento === v,
+                  },
+                  nome,
+                ),
+              ),
+            ),
+          ),
+          h(
+            Campo,
+            {
+              rotulo: "Parcelas no cartão de crédito (até)",
+              ajuda:
+                "Para parcelar SEM acréscimo para a cliente, ative “parcelamento sem juros” na sua conta do Mercado Pago (você escolhe quantas vezes). Aqui você só limita o máximo que a página oferece.",
+            },
+            h(
+              "select",
+              { style: S2.input, value: d.parcelasMax, onChange: (e) => mudar("parcelasMax", e.target.value) },
+              [1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) =>
+                h("option", { key: n, value: String(n) }, n === 1 ? "Só à vista" : \`\${n}x\`),
+              ),
+            ),
+          ),
+          h(
+            Campo,
+            {
+              rotulo: "Parcelar só a partir de (R$)",
+              ajuda: "Abaixo desse total do pedido a página oferece apenas pagamento à vista. Exemplo: 120.",
+            },
+            h("input", {
+              style: S2.input,
+              inputMode: "decimal",
+              value: d.parcelasAPartirDe,
+              onChange: (e) => mudar("parcelasAPartirDe", e.target.value),
+            }),
+          ),
+        ),
+      d.provedorPagamento === "asaas" &&
+        h(
+          "p",
+          { style: S2.ajuda },
+          "No Asaas, as formas de pagamento e o parcelamento no cartão seguem o que estiver habilitado na sua conta do Asaas; esta tela não controla as parcelas. O link vale até o fim do dia do vencimento (o Asaas trabalha com dias).",
+        ),
+      h(
+        Campo,
+        {
+          rotulo: "Quanto tempo o link de pagamento fica valendo",
+          ajuda: "Depois disso a cliente gera outro pagamento pelo mesmo link.",
+        },
+        h(
+          "select",
+          { style: S2.input, value: d.pixMin, onChange: (e) => mudar("pixMin", Number(e.target.value)) },
+          opcoesPix.map(([min, nome]) => h("option", { key: min, value: min }, nome)),
+        ),
+      ),
+      h(
+        Campo,
+        {
+          rotulo: "Endereço do seu site",
+          ajuda:
+            "Igual aparece no navegador, começando com https://. Vai nos links da cliente e é por ele que o Asaas (ou o Mercado Pago) avisa quando o pagamento cai.",
+        },
+        h("input", {
+          style: S2.input,
+          inputMode: "url",
+          autoCapitalize: "none",
+          placeholder: "https://delas-fretes.seu-usuario.workers.dev",
+          value: d.siteUrl,
+          onChange: (e) => mudar("siteUrl", e.target.value),
+        }),
+      ),
+      window.location.protocol === "https:" &&
+        d.siteUrl.trim().replace(/\\/+$/, "") !== window.location.origin &&
+        h(
+          "button",
+          { style: S2.linkRose, onClick: () => mudar("siteUrl", window.location.origin) },
+          "Usar ",
+          window.location.origin,
+        ),
+      h(
+        "div",
+        { style: S2.bloco },
+        h("p", { style: S2.blocoTitulo }, "Quem envia (vai na etiqueta)"),
+        h(
+          "p",
+          { style: { ...S2.ajuda, margin: "0 0 4px" } },
+          "O CPF ou CNPJ fica em Conexões, guardado só no servidor.",
+        ),
+        h("label", { style: { ...S2.label, marginTop: 10 } }, "Nome (ou loja)"),
+        h("input", {
+          style: S2.input,
+          value: d.remetente.nome || "",
+          onChange: (e) => mudarRem("nome", e.target.value),
+        }),
+        h("label", { style: S2.label }, "WhatsApp com DDD"),
+        h("input", {
+          style: S2.input,
+          type: "tel",
+          inputMode: "tel",
+          value: d.remetente.telefone || "",
+          onChange: (e) => mudarRem("telefone", e.target.value),
+        }),
+        h("label", { style: S2.label }, "E-mail"),
+        h("input", {
+          style: S2.input,
+          type: "email",
+          inputMode: "email",
+          autoCapitalize: "none",
+          value: d.remetente.email || "",
+          onChange: (e) => mudarRem("email", e.target.value),
+        }),
+        h("label", { style: S2.label }, "CEP"),
+        h("input", {
+          style: S2.input,
+          inputMode: "numeric",
+          value: d.remetente.cep ? mascaraCep(d.remetente.cep) : "",
 `,
   },
 };

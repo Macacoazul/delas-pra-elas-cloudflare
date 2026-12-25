@@ -674,11 +674,13 @@
           ? { txt: "O pagamento venceu", cor: "", acao: "Gerar o pagamento de novo" }
           : { txt: "Esperando o pagamento", cor: "rosa", acao: "Pagar agora" };
       case "pago":
-        return { txt: "Pago, a loja está preparando o envio", cor: "verde" };
+        return f.tipo === "pecas" ? { txt: "Peças pagas", cor: "verde" } : { txt: "Preparando pacote", cor: "verde" };
       case "etiqueta":
-        return { txt: "Etiqueta pronta, logo vai para a transportadora", cor: "verde" };
+        return f.despachadoEm
+          ? { txt: "Despachado — aguardando o bip da transportadora", cor: "verde" }
+          : { txt: "Preparando pacote", cor: "verde" };
       case "postado":
-        return { txt: "A caminho", cor: "verde" };
+        return { txt: "Postado", cor: "verde" };
       case "entregue":
         return { txt: "Entregue", cor: "neutro" };
       case "quitado":
@@ -692,25 +694,17 @@
   var ABERTOS = ["criado", "aguardando_pagamento"];
   var ABERTOS_LISTA = ["criado", "aguardando_pagamento"];
   var A_CAMINHO = ["pago", "etiqueta", "postado"];
-  var PASSOS = [
-    ["pago", "Pago"],
-    ["etiqueta", "Etiqueta"],
-    ["postado", "Postado"],
-    ["entregue", "Entregue"],
-  ];
+  var PASSOS = ["Frete pago", "Preparando pacote", "Postado", "Em trânsito", "Saiu para entrega", "Entregue"];
+  var PASSO_DO_STATUS = { pago: 1, etiqueta: 1, postado: 3, entregue: 6 };
   function Trilha({ status }) {
-    const i = PASSOS.findIndex(([s]) => s === status);
+    const i = PASSO_DO_STATUS[status] ?? 0;
     return h(
       "ol",
       { class: "trilha", "aria-label": "Andamento do envio" },
-      PASSOS.map(([s, nome], n) =>
+      PASSOS.map((nome, n) =>
         h(
           "li",
-          {
-            key: s,
-            class: n < i || status === "entregue" ? "feito" : n === i ? "agora" : "",
-            "aria-current": n === i ? "step" : void 0,
-          },
+          { key: nome, class: n < i ? "feito" : n === i ? "agora" : "", "aria-current": n === i ? "step" : void 0 },
           nome,
         ),
       ),
@@ -718,6 +712,7 @@
   }
   function Etiqueta({ p, marcada, aoMarcar, fixa }) {
     const sub = [
+      p.pago && !p.brinde && "Paga (na sacolinha)",
       p.codigo && `cód. ${p.codigo}`,
       p.pagando ? "já está num pagamento aberto" : p.noFrete && "já está num link de frete",
       p.pago && p.prazoEnvio && !p.prazoVencido && `envio até ${dia(p.prazoEnvio)}`,
@@ -922,6 +917,8 @@
         .map((p) => p.prazoEnvio)
         .filter(Boolean)
         .sort()[0] || "";
+    const lista = dados.loja.lista;
+    const fechadoAgora = !!(lista && !lista.recebendo);
     async function pagarPecas(ids) {
       setOcupado("pecas");
       setErro(null);
@@ -943,7 +940,18 @@
       setOcupado("envio");
       setErroEnvio(null);
       try {
-        const r = await chamar("POST", "/envio", { vendaIds: paraEnviar.map((p) => p.id) });
+        const jaPedidas = dados.pecas
+          .filter(
+            (p) =>
+              p.pago &&
+              p.noEnvio &&
+              !p.enviada &&
+              dados.fretes.some((f) => f.id === p.noEnvio && f.status === "criado"),
+          )
+          .map((p) => p.id);
+        const r = await chamar("POST", "/envio", {
+          vendaIds: [.../* @__PURE__ */ new Set([...paraEnviar.map((p) => p.id), ...jaPedidas])],
+        });
         const destino = linkSeguro(r.link);
         if (r.lista && !r.lista.liberada) {
           setOcupado("");
@@ -1065,7 +1073,7 @@
         h(
           "section",
           { "aria-labelledby": "t-envio" },
-          h("h2", { class: "secao", id: "t-envio" }, "Pagas, prontas para enviar"),
+          h("h2", { class: "secao", id: "t-envio" }, "Pagas, na sacolinha"),
           prontas.length > 0 &&
             h(
               Fragment,
@@ -1073,10 +1081,12 @@
               h(
                 "p",
                 { class: "texto" },
-                "Vai tudo no mesmo pacote. ",
+                "Suas peças pagas ficam guardadas aqui o tempo que precisar. Quando quiser receber, peça o envio: vai tudo no mesmo pacote. ",
                 prazo ? `Peça o envio até ${dia(prazo)}. ` : "",
-                dados.loja.lista
-                  ? `Os pedidos desta semana fecham ${quando(dados.loja.lista.fechamento)}. A cotação do frete sai ${quando(dados.loja.lista.divulgacao)}: você escolhe a transportadora e paga só o frete até ${quando(dados.loja.lista.pagamento)}.`
+                lista
+                  ? lista.recebendo
+                    ? `Os pedidos desta semana fecham ${quando(lista.fechamento)}. A cotação do frete sai ${quando(lista.divulgacao)}: você escolhe a transportadora e paga só o frete até ${quando(lista.pagamento)}.`
+                    : ""
                   : "Na próxima tela você digita o CEP, escolhe o frete e paga só o frete.",
               ),
               h(Etiquetas, { lista: prontas, marcadas: marcadasEnvio, aoMarcar: alternarEnvio }),
@@ -1094,13 +1104,25 @@
                       {
                         class: "botao",
                         type: "button",
-                        disabled: !!ocupado || !paraEnviar.length,
+                        disabled: !!ocupado || !paraEnviar.length || fechadoAgora,
                         onClick: pedirEnvio,
                       },
-                      ocupado === "envio" ? "Preparando…" : paraEnviar.length ? "Pedir o envio" : "Escolha uma peça",
+                      ocupado === "envio"
+                        ? "Preparando…"
+                        : paraEnviar.length
+                          ? "Pedir envio da minha sacolinha"
+                          : "Escolha uma peça",
                     ),
                   )
                 : h("p", { class: "aviso atencao" }, "Por enquanto a loja combina o envio pelo WhatsApp."),
+              fechadoAgora &&
+                h(
+                  "p",
+                  { class: "aviso", role: "status" },
+                  "Os pedidos de envio estão fechados agora",
+                  lista.abertura > agora ? `. Abrem ${quando(lista.abertura)}` : "",
+                  ". Suas peças pagas continuam guardadas na sacolinha.",
+                ),
               h(Aviso, { erro: erroEnvio }),
             ),
           vencidas.length > 0 &&
@@ -1154,16 +1176,51 @@
         dataMs(f.criadoEm),
         f.status === "entregue" && r && r.entregueEm ? `, entregue em ${dataMs(r.entregueEm)}` : "",
       ),
-      f.status !== "entregue" && h(Trilha, { status: f.status }),
+      h(Trilha, { status: f.status }),
       f.lista &&
         ["pago", "etiqueta"].includes(f.status) &&
+        !f.despachadoEm &&
         h("p", { class: "texto" }, "Sai na coleta de ", quando(f.lista.coleta), "."),
+      f.status === "etiqueta" &&
+        f.despachadoEm > 0 &&
+        h(
+          "p",
+          { class: "texto" },
+          "Entregue à transportadora ",
+          quando(f.despachadoEm),
+          ". O rastreio começa a andar quando a transportadora registrar o pacote.",
+        ),
+      (f.status === "postado" || f.status === "entregue") &&
+        r &&
+        r.postadoEm > 0 &&
+        h("p", { class: "texto" }, "Postado ", quando(r.postadoEm), "."),
+      f.status === "postado" &&
+        h(
+          "p",
+          { class: "texto" },
+          "Os detalhes do caminho (em trânsito, saiu para entrega) aparecem no rastreio da transportadora.",
+        ),
       r &&
         r.codigo &&
         h(
           "div",
           { class: "rastreio" },
           h("span", null, "Rastreio ", h("code", null, r.codigo)),
+          h(
+            "button",
+            {
+              class: "link",
+              type: "button",
+              onClick: (e) => {
+                const b = e.currentTarget;
+                navigator.clipboard
+                  .writeText(r.codigo)
+                  .then(() => (b.textContent = "Copiado"))
+                  .catch(() => (b.textContent = "Não deu para copiar"));
+              },
+            },
+            "Copiar",
+          ),
           urlRastreio && h("a", { href: urlRastreio, target: "_blank", rel: "noopener noreferrer" }, "Acompanhar"),
         ),
       noPacote.length > 0 &&

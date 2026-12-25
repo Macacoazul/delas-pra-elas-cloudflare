@@ -23,6 +23,7 @@ const SITE_OK = /^(https:\/\/[A-Za-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1|192
 
 const DIAS_DA_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const AGENDA_PADRAO = {
+  abertura: { dia: 3, hora: '15:00' },
   fechamento: { dia: 1, hora: '12:00' },
   divulgacao: { dia: 2, hora: '21:00' },
   pagamento: { dia: 3, hora: '12:00' },
@@ -407,6 +408,7 @@ export function SheetAjustes({ config, onClose, onFlash, onSalvo, aoPerderLogin 
           <>
             <p style={{ ...S.ajuda, marginTop: 10 }}>Agenda de toda semana (horário de Brasília). Dá para mudar as datas de uma semana só em Fretes e postagens.</p>
             {[
+              ['abertura', 'Abertura dos pedidos de envio'],
               ['fechamento', 'Fechamento da lista'],
               ['divulgacao', 'Divulgação das cotações'],
               ['pagamento', 'Pagamento do frete até'],

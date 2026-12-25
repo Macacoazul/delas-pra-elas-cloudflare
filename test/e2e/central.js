@@ -69,7 +69,7 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await ver(p, 'Vestido midi floral');
     await ver(p, 'Brinde: lenço de seda');
     await ver(p, 'R$ 173,90'); // 89,90 + 54 + 45 − 15
-    await ver(p, 'Pagas, prontas para enviar');
+    await ver(p, 'Pagas, na sacolinha');
     await ver(p, 'Saia jeans');
     await capturar(p, 'central-02-sacolinha');
   });
@@ -81,7 +81,7 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
   });
 
   await passo('central: pedir o envio da peça paga leva à página do frete, já com nome, e-mail, CPF e CEP dela', async () => {
-    await p.getByRole('button', { name: 'Pedir o envio' }).click();
+    await p.getByRole('button', { name: 'Pedir envio da minha sacolinha' }).click();
     await p.waitForURL(/\/f\/[A-Za-z0-9_-]{32}$/);
     await ver(p, 'Vai no pacote');
     await ver(p, 'Saia jeans');
@@ -186,7 +186,7 @@ export async function testarCentral({ navegador, servidor, passo, capturar }) {
     await ver(q, 'Lives do mês');
     await ver(q, 'Quem mais comprou');
     await menu.getByRole('link', { name: /Fretes e postagens/ }).click();
-    await ver(q, 'Levar para postar');
+    await ver(q, 'Prontos para embalar');
 
     // Painel: liga o aviso de live; a cliente vê na tela de entrada da central, sem estar logada
     await menu.getByRole('link', { name: 'Painel' }).click();

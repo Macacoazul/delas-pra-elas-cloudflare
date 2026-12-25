@@ -56,7 +56,7 @@ function imprimir(lista, pedidos, agora) {
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #bbb;padding:6px 8px;text-align:left;vertical-align:top}
     th{background:#f2f2f2}td.ok{width:34px}small{color:#666}@media print{body{margin:10mm}}</style></head><body>
     <h1>${escapar(lista.nome)}</h1>
-    <p>Fechamento ${escapar(quandoBr(lista.fechamento))} · Cotações ${escapar(quandoBr(lista.divulgacao))} · Pagamento até ${escapar(quandoBr(lista.pagamento))} · Coleta ${escapar(quandoBr(lista.coleta))} · ${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'}</p>
+    <p>Abertura ${escapar(quandoBr(lista.abertura))} · Fechamento ${escapar(quandoBr(lista.fechamento))} · Cotações ${escapar(quandoBr(lista.divulgacao))} · Pagamento até ${escapar(quandoBr(lista.pagamento))} · Coleta ${escapar(quandoBr(lista.coleta))} · ${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'}</p>
     <table><thead><tr><th>#</th><th>Cliente</th><th>Cidade</th><th>Peças</th><th>Transportadora</th><th>Situação</th><th>✓</th></tr></thead><tbody>${linhas || '<tr><td colspan="7">Nenhum pedido nesta lista.</td></tr>'}</tbody></table>
     <script>window.onload=function(){window.print()}</` + `script></body></html>`);
   w.document.close();
@@ -100,8 +100,8 @@ export function ListaDaSemana({ fretes, ligada, agora, onFlash, abrirFrete, irPa
 
   const lista = dados && dados.listas.find((l) => l.id === escolhida);
   useEffect(() => {
-    if (lista) setForm({ nome: lista.nome, fechamento: paraCampo(lista.fechamento), divulgacao: paraCampo(lista.divulgacao), pagamento: paraCampo(lista.pagamento), coleta: paraCampo(lista.coleta) });
-  }, [lista && lista.id, lista && lista.fechamento, lista && lista.divulgacao, lista && lista.pagamento, lista && lista.coleta, lista && lista.nome]);
+    if (lista) setForm({ nome: lista.nome, abertura: paraCampo(lista.abertura), fechamento: paraCampo(lista.fechamento), divulgacao: paraCampo(lista.divulgacao), pagamento: paraCampo(lista.pagamento), coleta: paraCampo(lista.coleta) });
+  }, [lista && lista.id, lista && lista.abertura, lista && lista.fechamento, lista && lista.divulgacao, lista && lista.pagamento, lista && lista.coleta, lista && lista.nome]);
 
   if (!ligada) {
     return (
@@ -125,6 +125,7 @@ export function ListaDaSemana({ fretes, ligada, agora, onFlash, abrirFrete, irPa
   const salvar = async () => {
     setErro('');
     const corpo = { id: lista.id, nome: form.nome };
+    corpo.abertura = form.abertura ? doCampo(form.abertura) : '';
     for (const k of ['fechamento', 'divulgacao', 'pagamento', 'coleta']) {
       corpo[k] = doCampo(form[k]);
       if (!Number.isFinite(corpo[k])) return setErro('Preencha todas as datas.');
@@ -192,6 +193,7 @@ export function ListaDaSemana({ fretes, ligada, agora, onFlash, abrirFrete, irPa
       )}
       <div style={C.grade}>
         {campo('nome', 'Nome da lista')}
+        {campo('abertura', 'Abertura dos pedidos', 'Antes disso o botão de pedir envio fica desligado para as clientes.')}
         {campo('fechamento', 'Fechamento', aberta ? 'A lista fecha sozinha neste horário.' : 'Depois disso, os pedidos vão para a lista seguinte.')}
         {campo('divulgacao', 'Divulgação das cotações', 'A partir daqui a cliente vê o frete, escolhe a transportadora e paga.')}
         {campo('pagamento', 'Pagamento do frete até', 'Quem pagar depois ainda pode pagar, mas vai na coleta seguinte.')}
@@ -214,6 +216,7 @@ export function ListaDaSemana({ fretes, ligada, agora, onFlash, abrirFrete, irPa
             {atrasados} sem pagar no prazo
           </span>
         )}
+        {agora < (lista.abertura || 0) && <span>pedidos abrem {quandoBr(lista.abertura)}</span>}
         {agora < lista.divulgacao && <span>cotações saem {quandoBr(lista.divulgacao)}</span>}
         {pedidos.length > 0 && (
           <button style={S.linkRose} onClick={() => setVerPedidos(!verPedidos)} aria-expanded={verPedidos}>

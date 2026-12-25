@@ -257,7 +257,7 @@ export async function testarFretes({ navegador, servidor, passo, capturar }) {
     assert.match(await adm.title(), /^\(1\) Fretes/);
     await capturar(adm, 'fretes-4-pagou');
     await ver(cli, 'Frete pago, obrigada!', 20_000);
-    await ver(cli, 'Preparando o seu pedido');
+    await ver(cli, 'Preparando pacote');
     await capturar(cli, 'fretes-13-cliente-pago');
   });
 
@@ -290,25 +290,32 @@ export async function testarFretes({ navegador, servidor, passo, capturar }) {
     const href = await abrir.getAttribute('href');
     assert.match(href, /^https:\/\/sandbox\.melhorenvio\.com\.br\/me\/imprimir\/pub/);
     assert.equal(await abrir.getAttribute('rel'), 'noopener noreferrer');
-    await ver(adm, 'Etiqueta pronta · falta postar', 4000);
+    await ver(adm, 'Etiqueta pronta · embalar e postar', 4000);
     await capturar(adm, 'fretes-5-etiqueta');
     const f = eco.banco.ler(`fretes/${freteId}`);
     assert.equal(f.status, 'etiqueta');
     assert.ok(f.rastreio.codigo, 'código de rastreio gravado');
   });
 
-  await passo('a cliente passa a ver "quase saindo" com o código de rastreio', async () => {
+  await passo('a cliente vê "Preparando o seu pacote" (não "Postado") com o código; despachado, vê que espera o bip', async () => {
     await cli.reload();
-    await ver(cli, 'Seu pedido está quase saindo');
+    await ver(cli, 'Preparando o seu pacote');
+    assert.equal(await cli.getByText('Seu pedido está a caminho').count(), 0);
     await ver(cli, eco.banco.ler(`fretes/${freteId}`).rastreio.codigo);
     await ver(cli, /só mostra movimento depois que o pacote for postado/);
     await capturar(cli, 'fretes-14-cliente-etiqueta');
+    await adm.getByRole('button', { name: 'Entregue à transportadora' }).click();
+    await ver(adm, 'Despachado · aguardando o bip', 4000);
+    await cli.reload();
+    await ver(cli, 'Seu pacote foi despachado');
+    await ver(cli, /aguardando o bip da transportadora/);
+    await capturar(cli, 'fretes-14b-cliente-despachado');
   });
 
   await passo('postado: a dona atualiza o rastreio e avisa pelo WhatsApp; a cliente acompanha', async () => {
     const f = eco.banco.ler(`fretes/${freteId}`);
     eco.mocks.postar(f.etiqueta.meId);
-    await adm.getByRole('button', { name: 'Atualizar rastreio', exact: true }).click();
+    await adm.getByRole('button', { name: 'Sincronizar rastreio', exact: true }).click();
     await ver(adm, 'Postado · a caminho', 4000);
     const wa = await adm.getByRole('link', { name: 'Avisar o rastreio pelo WhatsApp' }).getAttribute('href');
     const mensagem = decodeURIComponent(wa.split('?text=')[1]);
@@ -322,7 +329,7 @@ export async function testarFretes({ navegador, servidor, passo, capturar }) {
 
   await passo('entregue: as duas telas mostram o fim', async () => {
     eco.mocks.entregar(eco.banco.ler(`fretes/${freteId}`).etiqueta.meId);
-    await adm.getByRole('button', { name: 'Atualizar rastreio', exact: true }).click();
+    await adm.getByRole('button', { name: 'Sincronizar rastreio', exact: true }).click();
     await ver(adm, /Entregue em/, 4000);
     await cli.reload();
     await ver(cli, 'Pedido entregue!');

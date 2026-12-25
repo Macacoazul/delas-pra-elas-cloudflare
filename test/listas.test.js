@@ -22,12 +22,14 @@ function ambiente({ ligada = true, agora = SEXTA } = {}) {
 
 test('agenda padrão: fecha seg 12:00, cotações ter 21:00, pagamento qua 12:00, coleta qua 14:00 (Brasília)', () => {
   const agenda = {
+    abertura: { dia: 3, hora: '15:00' },
     fechamento: { dia: 1, hora: '12:00' },
     divulgacao: { dia: 2, hora: '21:00' },
     pagamento: { dia: 3, hora: '12:00' },
     coleta: { dia: 3, hora: '14:00' },
   };
   const d = Listas.datasDaAgenda(agenda, SEXTA);
+  assert.equal(d.abertura, BRT('2026-12-16T15:00:00'), 'abriu na quarta anterior');
   assert.equal(d.fechamento, BRT('2026-12-21T12:00:00'));
   assert.equal(d.divulgacao, BRT('2026-12-22T21:00:00'));
   assert.equal(d.pagamento, BRT('2026-12-23T12:00:00'));
@@ -99,8 +101,22 @@ test('salvar datas: confere a ordem, reabre lista fechada e não deixa duas aber
 
 test('a cliente vê se a cotação já saiu e se o prazo do pagamento passou', () => {
   const l = { nome: 'Semana de 22/12', fechamento: 10, divulgacao: 20, pagamento: 30, coleta: 40 };
-  assert.deepEqual(Listas.paraCliente(l, 15), { ...l, liberada: false, atrasada: false });
+  assert.deepEqual(Listas.paraCliente({ ...l, status: 'aberta' }, 15), { ...l, abertura: 0, recebendo: false, liberada: false, atrasada: false });
+  assert.equal(Listas.paraCliente({ ...l, status: 'aberta' }, 5).recebendo, true);
   assert.equal(Listas.paraCliente(l, 20).liberada, true);
   assert.equal(Listas.paraCliente(l, 31).atrasada, true);
   assert.equal(Listas.paraCliente(null, 1), null);
+});
+
+test('abertura: fora da janela a lista não recebe pedidos; salvar sem abertura mantém a que estava', async () => {
+  const { ctx, relogio } = ambiente({ agora: BRT('2026-12-21T13:00:00') }); // segunda depois do fechamento
+  const a = await Listas.atual(ctx);
+  assert.equal(a.abertura, BRT('2026-12-23T15:00:00'));
+  assert.equal(Listas.recebendo(a, ctx.now()), false);
+  assert.equal(Listas.paraCliente(a, ctx.now()).recebendo, false);
+  relogio.agora = BRT('2026-12-23T15:00:00');
+  assert.equal(Listas.recebendo(await Listas.ler(ctx, a.id), ctx.now()), true);
+  const s = await Listas.salvar(ctx, a.id, { nome: a.nome, fechamento: a.fechamento, divulgacao: a.divulgacao, pagamento: a.pagamento, coleta: a.coleta });
+  assert.equal(s.abertura, a.abertura);
+  await assert.rejects(() => Listas.salvar(ctx, a.id, { ...s, abertura: a.fechamento }), (e) => e.codigo === 'ordem_invalida');
 });

@@ -61,6 +61,7 @@ function normalizarCentral(raw) {
 
 /* Dia da semana (0 = domingo) e hora (HH:MM, horário de Brasília) de cada passo da lista semanal. */
 const AGENDA_PADRAO = {
+  abertura: { dia: 3, hora: '15:00' },
   fechamento: { dia: 1, hora: '12:00' },
   divulgacao: { dia: 2, hora: '21:00' },
   pagamento: { dia: 3, hora: '12:00' },
